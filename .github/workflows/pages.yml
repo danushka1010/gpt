@@ -65,6 +65,9 @@ jobs:
           godot --headless --path giants_godot --export-release Web "$out/giants/play/index.html" 2>&1 | tee "$RUNNER_TEMP/giants-export.log"
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "$RUNNER_TEMP/giants-export.log"; then exit 1; fi
           for file in index.html play/index.html play/index.js play/index.wasm play/index.pck; do test -s "$out/giants/$file"; done
+          mkdir -p "$out/fish"
+          cp -R fish/. "$out/fish/"
+          for file in index.html main.mjs net.mjs fish.mjs reef.mjs ui.mjs; do test -s "$out/fish/$file"; done
           touch "$out/.nojekyll"
           for file in index.html play/index.html play/index.js play/index.wasm play/index.pck; do test -s "$out/$file"; done
       - uses: actions/upload-pages-artifact@v3

@@ -1,0 +1,278 @@
+// These four hand-drawn profile plates follow the mesh order in fish.mjs.
+const species = [
+  ["Рыба-клоун","Amphiprion ocellaris",`
+    <path fill="#f18532" stroke="#382836" stroke-width="2.8" d="M27 21C31 9 51 10 56 15Q69 13 72 25L69 39Q59 49 51 46L29 45Z"/>
+    <path fill="#f79837" stroke="#282738" stroke-width="2.8" d="M67 30Q83 16 91 21Q97 31 90 40Q80 43 67 34Z"/>
+    <path fill="url(#prism0)" d="M6 32Q20 13 41 16Q59 16 76 29L76 34Q57 46 30 45Q14 43 6 34Z"/>
+    <g fill="#fff7de" stroke="#382c3c" stroke-width="2.3"><path d="M22 20Q26 17 33 16Q28 32 36 45L26 44Q17 31 22 20Z"/><path d="M42 16L51 17Q56 21 54 24L58 29Q51 35 55 42L45 44Q44 38 41 33L38 29Q44 22 42 16Z"/><path d="M66 23L72 26Q70 32 74 35L68 38Q64 31 66 23Z"/></g>
+    <path fill="#f9a032" stroke="#452d2b" stroke-width="2" d="M31 32Q45 30 43 40Q36 43 31 32Z"/>
+    <circle cx="15" cy="30" r="3.1" fill="#22232a"/><circle cx="14.4" cy="29" r="1.1" fill="white"/>`],
+  ["Голубой хирург","Paracanthurus hepatus",`
+    <path fill="#152335" d="M67 29Q87 20 95 17Q87 31 95 44L66 34Z"/>
+    <path fill="#ffdc4c" d="M67 29L91 21Q84 30 91 40L67 34Z"/>
+    <path fill="url(#prism1)" stroke="#13243f" stroke-width="1.8" d="M5 32Q13 17 32 12Q58 6 69 22L78 29L77 34Q67 35 62 44Q49 55 25 46Q12 42 5 32Z"/>
+    <path fill="#0a203b" fill-rule="evenodd" d="M11 27Q27 13 46 17Q56 16 65 24L77 29L69 34Q56 32 46 34Q36 39 31 33Q29 26 20 26ZM36 21Q37 30 52 28Q58 26 48 22Q42 20 36 21Z"/>
+    <path fill="#ffd944" d="M26 32Q35 30 39 38Q31 40 26 32Z"/>
+    <circle cx="16" cy="28" r="3.6" fill="#151e32"/><circle cx="15.4" cy="27" r="1.2" fill="#e2f5ff"/>`],
+  ["Крылатка","Pterois volitans",`
+    <path fill="#da7655" d="M21 22L18 2L28 17L29 0L36 16L40 0L43 17L51 1L50 20L63 4L58 25L71 11L63 33L88 22Q95 32 87 43L62 35Q65 46 74 52L58 44L54 54L36 43Z"/>
+    <g stroke="#ffdab8" stroke-width="1.8" stroke-linecap="round"><path d="M26 25L18 2M34 23L29 1M41 23L40 1M47 25L51 1M53 27L63 4M58 31L72 11M67 33L88 23M67 33L92 32M67 33L88 42"/></g>
+    <path fill="url(#prism2)" d="M6 36L16 23L15 14L22 21Q46 12 66 28L76 30L76 35Q51 39 41 44Q19 50 6 36Z"/>
+    <path fill="none" stroke="#ffe5bc" stroke-width="3" d="M14 27L22 45M23 21L31 45M32 19L40 43M42 19L51 40M52 22L61 38M63 27L70 35"/>
+    <path fill="#af452f" d="M27 33Q52 25 67 41L60 52L40 57Z"/>
+    <path stroke="#ffdec0" stroke-width="1.6" d="M28 33L67 41M28 33L64 47M28 33L60 52M28 33L50 55M28 33L40 57"/>
+    <circle cx="17" cy="29" r="3.6" fill="#2b2325"/><circle cx="16.5" cy="28" r="1.2" fill="white"/>`],
+  ["Мавританский идол","Zanclus cornutus",`
+    <path fill="#122432" stroke="#f5eeda" d="M60 33L84 23Q78 34 84 46L60 37Z"/>
+    <path fill="#fff7db" d="M12 37Q23 33 26 22Q31 13 38 11C48 6 62 3 87 3Q53 7 51 13Q65 19 70 34Q63 45 55 49Q45 53 41 59Q40 49 26 44L13 41Z"/>
+    <path fill="#19202a" d="M20 33Q27 21 39 11Q30 31 47 54L41 59Q38 48 26 44Q21 42 20 33ZM51 13Q66 20 70 34Q65 45 55 49Q61 31 51 13Z"/>
+    <path fill="url(#prism3)" d="M40 11Q45 9 51 13Q61 31 55 49L49 53Q34 31 40 11Z"/>
+    <path fill="#ffcf34" d="M14 38L20 33L23 41Z"/>
+    <circle cx="27" cy="30" r="2.8" fill="#091622" stroke="#fabc52" stroke-width="1.2"/><circle cx="26.6" cy="29.6" r=".9" fill="#fffdf1"/>`]
+];
+const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"]];
+const $=id=>document.getElementById(id);
+const setText=(id,value)=>{
+  if(value===undefined || value===null) return;
+  const el=$(id), next=String(value);
+  if(el.textContent!==next) el.textContent=next;
+};
+const metric=n=>(Number.isFinite(n)?Math.abs(n):0).toFixed(1).replace(".",",");
+const codeFrom=value=>{
+  // Accept copied codes with ordinary spaces, a nonbreaking hyphen, or a Russian keyboard layout.
+  const latin="QWERTYUIOPASDFGHJKLZXCVBNM";
+  const raw=String(value).toUpperCase().replace(/[ЙЦУКЕНГШЩЗФЫВАПРОЛДЯЧСМИТЬ]/g,
+    ch=>latin["ЙЦУКЕНГШЩЗФЫВАПРОЛДЯЧСМИТЬ".indexOf(ch)])
+    .replace(/[\s\u2010-\u2015\u2212-]/g,"").replace(/^F(?=.{8}$)/,"");
+  return /^[A-Z0-9]{8}$/.test(raw) ? "F-"+raw : "";
+};
+
+export function createUI(callbacks={}) {
+  let view="loading", active=-1, phase="idle", toastTimer, sound, grade, mobilePointer=null;
+  const pressed=new Set();
+  const help=$("help"), input=$("roomInput"), output=$("roomCode");
+  function notify(text, duration=3300){
+    const toast=$("toast");
+    clearTimeout(toastTimer);
+    setText("toast",text || "");
+    toast.classList.toggle("show", Boolean(text));
+    if(text) toastTimer=setTimeout(()=>toast.classList.remove("show"),duration);
+  }
+  function setSpecies(index){
+    const i=Number(index);
+    if(!species[i] || i===active) return;
+    active=i;
+    setText("species",species[i][0]);
+    setText("latin",species[i][1]);
+    Array.from($("fishTabs").children).forEach((button,n)=>button.setAttribute("aria-pressed",String(n===i)));
+  }
+  function choose(index){
+    if((view!=="title" && view!=="lobby") || index===active) return;
+    setSpecies(index);
+    callbacks.onSpecies?.(index);
+  }
+  function nextFish(direction){ choose((active+direction+species.length)%species.length); }
+  for(const [i,[label,,drawing]] of species.entries()){
+    const el=document.createElement("button");
+    el.type="button";
+    el.className="specimen";
+    el.setAttribute("aria-label",label);
+    el.title=label;
+    const [top,bottom]=colors[i];
+    el.innerHTML='<svg viewBox="0 0 100 60" aria-hidden="true"><defs><linearGradient id="prism'+i+'" x1="0" y1="0" x2="0" y2="1"><stop stop-color="'+top+'"/><stop offset="1" stop-color="'+bottom+'"/></linearGradient></defs>'+drawing+'</svg>';
+    el.addEventListener("click",()=>choose(i));
+    $("fishTabs").append(el);
+  }
+  function setLobby({state="idle",code="",text="",role=""}={}){
+    phase=state;
+    const idle=state==="idle" || state==="error";
+    const connected=state==="connected";
+    $("lobby").dataset.state=state;
+    $("roomActions").hidden=!idle;
+    $("roomActive").hidden=idle;
+    $("shareCode").hidden=!code;
+    $("waiting").hidden=connected;
+    $("enter").hidden=!connected;
+    if(state==="idle") input.value="";
+    output.value=codeFrom(code) || code;
+    setText("lobbyText",state==="idle"?"Соберите все ракушки и зажгите два маяка.":text);
+    setText("waitLabel",state==="connecting"?"Подключение…":role==="guest"?"Ждём ведущего":"Ждём друга");
+    if(state==="error" && (view==="play" || view==="pause")) notify(text);
+  }
+  function setStatus({depth,speed,score,total,peer,goal,quality,sound:audio}={}){
+    if(depth!=null) setText("depth",metric(depth));
+    if(speed!=null) setText("speed",metric(speed));
+    setText("score",score);setText("total",total); 
+    if(goal!==undefined){
+      const direction="→↘↓↙←↖↑↗".indexOf(goal?.[0]);
+      const bearing=$("bearing");
+      bearing.toggleAttribute("hidden",direction<0);
+      if(direction>=0){
+        bearing.style.transform="rotate("+(direction*45)+"deg)";
+        bearing.setAttribute("aria-label",["Справа","Справа сзади","Сзади","Слева сзади","Слева","Слева впереди","Впереди","Справа впереди"][direction]);
+      }
+      setText("clue",direction<0?goal:goal.slice(1).trim());
+    }
+    setText("peer",peer);setText("pausedState",peer);
+    if(quality!==undefined && grade!==quality){
+      grade=quality;
+      const label=quality==="Высокое"?"Высокое качество":quality==="Плавнее"?"Плавная игра":"Качество: "+quality;
+      setText("qualityLabel",label);
+      $("qualityBtn").title=label+" (F1)";
+      $("qualityBtn").setAttribute("aria-label",label+". Сменить качество графики");
+    }
+    if(audio!==undefined && sound!==audio){
+      sound=audio;
+      $("soundBtn").setAttribute("aria-pressed",String(audio));
+      $("soundBtn").title=audio?"Выключить звук":"Включить звук";
+      $("soundGlyph").setAttribute("href",audio?"#sound-on":"#sound-off");
+    }
+  }
+  function setView(mode){
+    if(mode===view) return;
+    if(help.open) help.close();
+    document.activeElement?.blur?.();
+    stopTouch(); notify("");
+    view=mode;
+    $("fatal").hidden=mode!=="fatal";
+    document.body.dataset.view=mode;
+  }
+  function fatal(text){
+    setText("fatalText",text);setView("fatal");
+  }
+  const handlers={
+    solo:"onStart",multi:"onOpenLobby",leave:"onLeave",create:"onCreate",enter:"onEnter",
+    pauseBtn:"onPause",resume:"onResume",menu:"onMenu",qualityBtn:"onQuality",soundBtn:"onSound"
+  };
+  for(const [id,key] of Object.entries(handlers)){
+    $(id).addEventListener("click",()=>{
+      if(callbacks[key]) callbacks[key]();
+      else if(id==="multi") setView("lobby");
+      else if(id==="leave") setView("title");
+    });
+  }
+  if(!callbacks.onSound) $("soundBtn").hidden=true;
+  if(!callbacks.onQuality) $("qualityBtn").hidden=true;
+  $("retry").onclick=()=>location.reload();
+  $("prevFish").onclick=()=>nextFish(-1);
+  $("nextFish").onclick=()=>nextFish(1);
+  $("joinForm").addEventListener("submit",event=>{
+    event.preventDefault();
+    if(view!=="lobby" || !["idle","error"].includes(phase)) return;
+    const code=codeFrom(input.value);
+    if(!code){
+      setLobby({state:"error",text:"Проверь код: после F- должно быть 8 букв или цифр."});
+      input.focus();input.select();
+      return;
+    }
+    input.value=code;
+    input.blur();
+    callbacks.onJoin?.(code);
+  });
+  function selectCode(){ output.select();output.setSelectionRange(0,output.value.length); }
+  output.addEventListener("click",selectCode);
+  $("copyCode").onclick=async()=>{
+    if(!output.value) return;
+    let copied=false;
+    try { await navigator.clipboard.writeText(output.value);copied=true; }
+    catch {
+      output.focus();selectCode();
+      try { copied=document.execCommand("copy"); } catch {}
+    }
+    notify(copied?"Код скопирован":"Код выделен. Скопируй его и отправь другу.");
+  };
+  $("helpBtn").onclick=()=>help.showModal();
+  $("closeHelp").onclick=()=>help.close();
+  help.addEventListener("click",e=>{
+    if(e.target!==help) return;
+    const box=help.getBoundingClientRect();
+    if(e.clientX<box.left || e.clientX>box.right || e.clientY<box.top || e.clientY>box.bottom) help.close();
+  });
+  window.addEventListener("keydown",event=>{
+    if(help.open) {
+      event.stopImmediatePropagation();
+      if(event.key==="Escape"){event.preventDefault(); help.close();}
+      return;
+    }
+    if(event.target?.matches?.("input,textarea,select")) {
+      if(event.key==="Escape" && view==="lobby"){
+        event.preventDefault();event.stopImmediatePropagation();
+        event.target.blur();
+        callbacks.onLeave?.();
+      }
+      return;
+    }
+    if(view!=="title" && view!=="lobby") return;
+    if(event.altKey||event.ctrlKey||event.metaKey) return;
+    if(event.code==="ArrowLeft" || event.code==="ArrowRight"){
+      event.preventDefault();
+      if(!event.repeat) nextFish(event.code==="ArrowLeft"?-1:1);
+    }
+  },true);
+  if(!document.fullscreenEnabled) $("screenBtn").hidden=true;
+  $("screenBtn").onclick=async()=>{
+    try {
+      if(document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch { notify("Браузер не разрешил полноэкранный режим."); }
+  };
+  document.addEventListener("fullscreenchange",()=>{
+    const full=Boolean(document.fullscreenElement), label=full?"Выйти из полноэкранного режима":"На весь экран";
+    $("screenGlyph").setAttribute("href",full?"#collapse":"#expand");
+    $("screenBtn").title=label;
+    $("screenBtn").setAttribute("aria-label",label);
+  });
+
+  // The stick owns only its pointer. A second thumb can still orbit the camera or dive.
+  const stick=$("stick"), thumb=stick.firstElementChild;
+  function press(key,on){
+    on=!!on;
+    if(pressed.has(key)===on) return;
+    if(on) pressed.add(key);else pressed.delete(key);
+    callbacks.onTouch?.(key,on);
+  }
+  function moveStick(e){
+    if(e.pointerId!==mobilePointer) return;
+    const b=stick.getBoundingClientRect(), size=b.width*.38;
+    const dx=e.clientX-b.x-b.width/2, dy=e.clientY-b.y-b.height/2;
+    const scale=Math.max(size,Math.hypot(dx,dy));
+    const x=dx/scale, y=dy/scale;
+    thumb.style.transform="translate("+x*size+"px,"+y*size+"px)";
+    press("KeyW",y<-.31);press("KeyS",y>.31);
+    press("KeyA",x<-.31);press("KeyD",x>.31);
+  }
+  function releaseStick(e){
+    if(e && e.pointerId!==mobilePointer) return;
+    mobilePointer=null;thumb.style.transform="";
+    for(const k of ["KeyW","KeyA","KeyS","KeyD"]) press(k,false);
+  }
+  stick.addEventListener("pointerdown",e=>{
+    if(mobilePointer!==null) return;
+    e.preventDefault();stick.setPointerCapture(e.pointerId);mobilePointer=e.pointerId;moveStick(e);
+  });
+  stick.addEventListener("pointermove",moveStick);
+  const end_events=["pointerup","pointercancel","lostpointercapture"];
+  for(const type of end_events) stick.addEventListener(type,releaseStick);
+  const heldButtons=new Map();
+  for(const button of document.querySelectorAll("[data-key]")){
+    button.addEventListener("pointerdown",e=>{
+      e.preventDefault();
+      if(heldButtons.has(button)) return;
+      heldButtons.set(button,e.pointerId);button.setPointerCapture(e.pointerId);
+      button.classList.add("held");press(button.dataset.key,true);
+    });
+    for(const type of end_events) button.addEventListener(type,e=>{
+      if(heldButtons.get(button)!==e.pointerId) return;
+      button.classList.remove("held");heldButtons.delete(button);press(button.dataset.key,false);
+    });
+  }
+  function stopTouch(){
+    releaseStick();
+    for(const [button] of heldButtons){ button.classList.remove("held");press(button.dataset.key,false); }
+    heldButtons.clear();
+  }
+  window.addEventListener("blur",stopTouch);
+  document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
+  setLobby();setSpecies(0);setView("title");
+  return {setView,setLobby,setStatus,setSpecies,notify,fatal};
+}
