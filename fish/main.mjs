@@ -2,13 +2,14 @@ import {makeSharkPack} from "./shark_pack.mjs?v=10";
 import {makeFisher} from "./fisher.mjs?v=10";
 import {createUI} from "./ui.mjs?v=10";
 import {installOptics} from "./optics.mjs?v=10";
-import {makeSplashes} from "./splash.mjs?v=10";
+import {makeSplashes} from "./splash.mjs?v=11";
 import {makeSediment} from "./sediment.mjs?v=10";
+import {makePredation} from "./predation.mjs?v=11";
 import {makeBites} from "./bites.mjs?v=10";
 import {makePredator} from "./predator.mjs?v=10";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
-import {makeContacts} from "./contact.mjs?v=10";
+import {makeContacts} from "./contact.mjs?v=11";
 import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=10";
 
 const T=globalThis.THREE;
@@ -39,12 +40,24 @@ const BITERS=[
 ];
 const REEF_EATERS=new Set([6,7]);
 const PORTRAIT=[1,1,1.23,1.10,1.82,1.46,1.35,.86,2.95,4.42];
-const CHASE=[3.55,3.55,3.55,3.55,5.55,4.85,4.25,3.65,7.1,5.35];
+const CHASE=[3.55,3.55,3.55,3.55,5.55,4.85,4.25,3.65,7.1,9.7];
+const SPRAY_WIDTH=[.45,.49,.55,.48,.83,1.0,.60,.50,1.10,1.55];
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const easing=(lambda,dt)=>1-Math.exp(-lambda*dt);
 const turn=(a,b,w)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*w;
 const unitAngle=x=>Math.atan2(Math.sin(x),Math.cos(x));
+// Critically damped turn, integrated in seconds. Track angular momentum
+// separately from the bank, which is driven by the *accepted* hull pose.
+function followAngle(axis,angle,goal,rate,limit,dt){
+  let error=unitAngle(goal-angle);
+  // Keep the same side through a U-turn despite roundoff around +/- pi.
+  if(Math.abs(error)>3.04&&error*axis.v<-.4)error-=Math.sign(error)*2*Math.PI;
+  const decay=Math.exp(-rate*dt),slope=axis.v-rate*error;
+  const step=error*(1-decay)+slope*dt*decay;
+  axis.v=clamp((axis.v-slope*rate*dt)*decay,-limit,limit);
+  return angle+clamp(step,-limit*dt,limit*dt);
+}
 let options={fish:0,sound:false,economy:false,nick:""};
 try{const o=JSON.parse(localStorage.getItem(KEY)||"{}");if(Number.isInteger(o.fish))options.fish=clamp(o.fish,0,SPECIES_COUNT-1);options.sound=o.sound===true;options.economy=o.economy===true;options.nick=cleanNickname(o.nick);}catch{}
 const saveOptions=()=>{try{localStorage.setItem(KEY,JSON.stringify(options));}catch{}};
@@ -169,7 +182,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=10"),import("./fish.mjs?v=10")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=11"),import("./fish.mjs?v=10")]);
   renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:"high-performance",alpha:false});
   if(!renderer.capabilities.isWebGL2)throw Error("WebGL2 unavailable");
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
@@ -177,13 +190,15 @@ async function setup(){
   reef=createReef(T,scene);
   const contacts=makeContacts(T,reef),energy=makeEnergy();
   installOptics(T,scene,reef);
-  const splashes=makeSplashes(T,scene),sand=makeSediment(T,scene,reef),bites=makeBites(T,scene,reef);
+  const splashes=makeSplashes(T,scene,reef),sand=makeSediment(T,scene,reef),bites=makeBites(T,scene,reef);
   if(!scene.background)scene.background=new T.Color(0x195263);
   const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
   const p=v(), velocity=v(), vf=v(),side=v(),dir=v(),steer=v(),right=v(),wantedCam=v(),camLook=v(),baseLook=v(),goalLook=v(),lastPosition=v(),q=v(),pivot=v(),camSample=v(),shoulder=v();
   const fishStage=v(0,-4.45,-18), cameraMouse={yaw:0,pitch:.015,length:3.55};
   const defaultSpawn=v(0,-4.60,-18);
   let fish=null,other=null,otherSpecies=-1,heading=0,pitch=0,roll=0,speed=0,turnRate=0,tick=0,previous=0,stageTime=0;
+  const stroke=v(),yawMotion={v:0},diveMotion={v:0};
+  function resetMotion(){stroke.set(0,0,0);yawMotion.v=diveMotion.v=0;}
   let playTime=0,statusTime=0,netTime=0,snapCamera=true,lastStats="",drawFrames=0;
   let airborne=false,airCrossed=false,canBreach=true,waitBreach=0,breachCount=0,waterEntries=0,remoteWet=true;
   let eventState=null,sharkPack=null,fisher=null,liftHeld=false,lastEventAt=-100;
@@ -230,6 +245,7 @@ async function setup(){
   // a common 0..100 scale; the number of bites is decided by actual size.
   const skin=bites.anatomy;
   const preySet=[],nearShoal=scene.children.find(o=>o.isInstancedMesh&&o.name==="Стаи ставрид");
+  const feeding=makePredation(T,scene,nearShoal);
   const shoalSlots=[],eaten=new Map(),shoalMatrix=new T.Matrix4(),shoalCentre=v();
   const lengths=FISH_SPECIES.map(k=>k.length);lengths[APEX]=6.0;
   const jawSizes=[.109,.116,.14,.106,.225,.138,.184,.111,.263,0,.34];
@@ -259,9 +275,9 @@ async function setup(){
   };
   function resetHunt(){
     killed=damageDealt=deathCount=protectedUntil=hurtSerial=hurtBy=0;deadAt=-10;wound=null;
-    eaten.clear();resetSharedReef();skin.clear(fish);skin.clear(other);
+    feeding.clear();eaten.clear();resetSharedReef();skin.clear(fish);skin.clear(other);
     for(const s of preySet){
-      s.health=100;s.hurt=s.death=-100;skin.clear(s.actor);
+      s.health=100;s.hurt=s.death=-100;s.swallowed=false;skin.clear(s.actor);
       if(s.size&&s.type!==APEX)s.actor.root.scale.setScalar(s.size);
       if(s.type!==APEX)s.actor.root.visible=s.schoolIndex<0||!options.economy||s.schoolIndex%2===0;
     }
@@ -276,7 +292,10 @@ async function setup(){
         // The white shark supplies its own death animation and life cycle.
         if(type===APEX)continue;
         const age=tick-s.death;
-        if(age<2.55){
+        if(s.swallowed&&age<27){
+          // The catch animation owns the dead body until it clears the lips.
+          if(age>=.54)r.visible=false;
+        }else if(age<2.55){
           r.position.copy(s.spot).addScaledVector(s.kick,.24*(1-Math.exp(-age*3.2)));
           r.position.y=Math.max(reef.height(r.position.x,r.position.z)+.22,r.position.y-.27*age);
           r.quaternion.copy(s.tilt);r.rotateZ(2.76*(1-Math.exp(-age*2.5)));
@@ -284,7 +303,7 @@ async function setup(){
         }else if(age<27)r.visible=false;
         else{
           r.scale.setScalar(s.size);r.visible=s.schoolIndex<0||!options.economy||s.schoolIndex%2===0;
-          s.health=100;s.hurt=s.death=-100;skin.clear(actor);
+          s.health=100;s.hurt=s.death=-100;s.swallowed=false;skin.clear(actor);
         }
         continue;
       }
@@ -299,6 +318,7 @@ async function setup(){
         r.rotation.z+=.31*Math.sin(18*age)*Math.exp(-2.5*age);
       }
     }
+    feeding.update(tick);
     const now=oceanClock??tick;
     if(eaten.size)for(const [key,end] of eaten)if(end<now)eaten.delete(key);
     if(remoteSchoolDeaths.size)for(const [key,m] of remoteSchoolDeaths)if(m.until<now)remoteSchoolDeaths.delete(key);
@@ -323,7 +343,7 @@ async function setup(){
         nearShoal.getMatrixAt(n,shoalMatrix);
         shoalCentre.setFromMatrixPosition(shoalMatrix);
         if(eyeDistance(nearShoal,shoalCentre,origin)>(reach+.65)**2)continue;
-        consider(skin.small(origin,forward,reach,nearShoal,n,width),{key});
+        consider(skin.small(origin,forward,reach,nearShoal,n,width),{key,slot:n});
       }
     }
     return chosen;
@@ -331,6 +351,7 @@ async function setup(){
   function eyeDistance(mesh,point,origin){return point.applyMatrix4(mesh.matrixWorld).distanceToSquared(origin);}
   function struck(s,hit,idx,forward){
     if(s.key!=null){
+      feeding.take(fish.root,idx,null,0,s.slot,shoalMark(s.key),tick,hit.point);
       eaten.set(s.key,(oceanClock??tick)+26);
       if(inRoom&&roomLive)lobby.markEcology(shoalMark(s.key));
       killed++;damageDealt+=100;
@@ -353,7 +374,11 @@ async function setup(){
         if(inRoom&&oceanClock!==null&&id){
           s.actor.killShared?.(id,oceanClock);lobby.markEcology(apexMark(id));
         }else s.actor.kill?.();
-      }else if(inRoom&&roomLive)lobby.markEcology(preySet.indexOf(s)+1);
+      }else{
+        const mark=preySet.indexOf(s)+1;
+        s.swallowed=feeding.take(fish.root,idx,r,lengths[s.type]*s.size,null,mark,tick,hit.point);
+        if(inRoom&&roomLive)lobby.markEcology(mark);
+      }
       ui.actionFeedback?.(s.type===APEX?"Акула побеждена":"Добыча",790);
     }else{
       if(s.type===APEX)s.actor.repel?.();
@@ -365,6 +390,16 @@ async function setup(){
     const now=lobby.worldTime()??tick;
     if(mark&32768){
       remoteSchoolDeaths.set(mark,{until:now+26,x:packet.p[0],z:packet.p[2]});
+      // Reconstruct the visual from the existing kill mark, never from an
+      // unconfirmed attack. No extra damage or motion packets are needed.
+      if(other?.root.visible&&otherSpecies===packet.species&&nearShoal?.visible){
+        for(let n=0;n<nearShoal.count;n++){
+          const key=shoalSlots[n];if(!key||eaten.has(key)||shoalMark(key)!==mark)continue;
+          nearShoal.getMatrixAt(n,shoalMatrix);
+          if(eyeDistance(nearShoal,shoalCentre.setFromMatrixPosition(shoalMatrix),other.root.position)>25)continue;
+          feeding.take(other.root,otherSpecies,null,0,n,mark,tick);break;
+        }
+      }
       return;
     }
     if(mark&16384){sharedApexDeaths.set(mark,{t:now,applied:false});return;}
@@ -373,6 +408,7 @@ async function setup(){
     const r=state.actor.root;
     state.health=0;state.death=tick;state.spot.copy(r.position);state.tilt.copy(r.quaternion);state.size=r.scale.x;
     state.kick.set(0,0,0);
+    state.swallowed=r.visible&&feeding.take(otherSpecies===packet.species?other?.root:null,packet.species,r,lengths[state.type]*state.size,null,mark,tick,r.position);
   };
   function predatorBite(origin,direction,reach){
     if(mode!=="play"||health===0||airborne||tick<protectedUntil||tick-lastHurt<.40)return false;
@@ -391,6 +427,7 @@ async function setup(){
       }
       if(peerHealth===0&&was>0){
         peerDeath=true;
+        if(other?.root.visible)feeding.scatter(other.root.position,packet.hurtSerial??0,tick);
         if(peerAttack===options.fish&&tick-biteAt<2.4)killed++;
         ui.actionFeedback?.("Рыба соперника погибла",1350);
       }
@@ -439,10 +476,19 @@ async function setup(){
   function resetActions(){
     health=100;tiredUntil=0;healAfter=0;lastHurt=-10;biteAt=-10;biteUntil=0;biteSerial=0;stirAt=-10;stirPulseUntil=0;lastWake=-10;
     stirCount=0;chewCount=0;attackCount=0;damageTaken=0;trail.length=0;historyAt=-10;resetPeerAction();
-    sand.clear();bites.clear();resetHunt();
+    sand.clear();bites.clear();splashes.clear?.();resetHunt();
   }
   resetPeerAction=()=>{peerHealth=100;peerDeath=false;peerWound=peerInjury=-1;skin.clear(other);peerBiteAt=-10;peerBiteSeq=-1;peerStirArmed=true;peerWakeAt=-10;};
   const level=(x,z,t=tick)=>reef.surface?.(x,z,oceanClock===null?t:oceanClock+(t-tick))??0;
+  function splashCrossing(kind,time,dt,strength){
+    const a=lastPosition.y-level(lastPosition.x,lastPosition.z,time-dt);
+    const b=p.y-level(p.x,p.z,time), denom=a-b;
+    const f=Math.abs(denom)>.0001?clamp(a/denom,0,1):1;
+    const x=lerp(lastPosition.x,p.x,f),z=lerp(lastPosition.z,p.z,f);
+    const t=time-dt*(1-f), y=level(x,z,t);
+    splashes.emit(x,y,z,strength,{kind,vx:velocity.x,vy:velocity.y,vz:velocity.z,width:SPRAY_WIDTH[options.fish],
+      time:oceanClock===null?t:oceanClock+(t-tick)});
+  }
   const thunder=makeThunderAudio({
     context:()=>audio,
     isAudible:()=>options.sound&&mode==="play",
@@ -450,14 +496,41 @@ async function setup(){
   });
   reef.onLightning=event=>thunder.strike(event);
   const isFree=(x,y,z,clear=.48)=>Number.isFinite(x)&&Number.isFinite(z)&&y>reef.height(x,z)+clear&&reef.canSwim(x,y,z);
-  let gliding=false;
+  // A shallow reef overhang is a place to steer through deliberately. The
+  // open-wall helper would otherwise pick a side before the nose even enters.
+  function nearArch(q){
+    if(Math.abs(q.x)<8.6&&Math.abs(q.z)<4.8&&q.y>-13.5&&q.y<-6.25)return true;
+    for(const h of reef.refuges??[]){
+      if(Math.abs(q.y-h.y)>1.43)continue;
+      const x=q.x-h.x,z=q.z-h.z;
+      if(Math.abs(x*h.c-z*h.s)<2.35&&Math.abs(x*h.s+z*h.c)<3.7)return true;
+    }
+    return false;
+  }
+  function clearArchLine(x,y,z,dx,dz){
+    // In the middle of a pass, retain the actual centre/stone collision
+    // but do not let the anticipatory fin/nose envelope stall small fish.
+    const along=Math.hypot(dx,dz);
+    if(along<.00001||options.fish===WHALE||options.fish===MAKO)return false;
+    if(Math.abs(x)<.95&&Math.abs(z)<3.15&&y>-13.5&&y<-6.25&&Math.abs(dz)>.91*along)return true;
+    for(const h of reef.refuges??[]){
+      if(Math.abs(y-h.y)>1.37)continue;
+      const u=x-h.x,v=z-h.z;
+      if(Math.abs(u*h.c-v*h.s)<.75*h.scale&&Math.abs(u*h.s+v*h.c)<2.78&&
+        Math.abs(dx*h.s+dz*h.c)>.91*along)return true;
+    }
+    return false;
+  }
+  let gliding=false,manualPassage=false;
   function moveHorizontal(dt,clear,draft){
     // Never try to land a fish on a dry sandbank; its shoreline
     // clips the horizontal step rather than pinning it below the beach.
     const bodyGap=Math.max(clear,.51);
-    gliding=!airborne&&contacts.glide(velocity,steer,dt,bodyGap);
+    if(manualPassage)contacts.resetWall?.();
+    gliding=!manualPassage&&!airborne&&contacts.glide(velocity,steer,dt,bodyGap);
     let dx=velocity.x*dt,dz=velocity.z*dt;
-    const swimOK=(x,z)=>reef.height(x,z)+bodyGap<Math.min(p.y,level(x,z)-draft-.025)&&reef.canSwim(x,p.y,z)&&contacts.clearStep(x,p.y,z);
+    const swimOK=(x,z)=>reef.height(x,z)+bodyGap<Math.min(p.y,level(x,z)-draft-.025)&&reef.canSwim(x,p.y,z)&&
+      ((manualPassage&&clearArchLine(x,p.y,z,x-p.x,z-p.z))||contacts.clearStep(x,p.y,z));
     const advance=contacts.fraction(dx,0,dz);
     if(advance<1){
       // Stop at first contact. Preserve a free lateral component for strafing
@@ -537,6 +610,7 @@ async function setup(){
     velocity.addScaledVector(recoil.normalize(),1.3);
     bites.impactFish(hit.point,packet.yaw,1.22);splashSound(.47);
     if(health===0){
+      feeding.scatter(hit.point,hurtSerial,tick);
       deathCount++;deadAt=tick;tiredUntil=tick+3.2;biteUntil=stirPulseUntil=0;keys.clear();
       velocity.set(0,0,0);speed=0;ui.actionFeedback?.("Рыба погибла",1850,true);
       ui.notify("Возрождение на рифе через 3 секунды",3060);
@@ -709,7 +783,7 @@ async function setup(){
         species:idx,yaw:actorYaw,pitch:actorPitch,
         onLift:(point,yaw,raise=.23,bank=0)=>{
           if(!evt.local||!point)return;
-          liftHeld=true;keys.clear();velocity.set(0,0,0);speed=0;airborne=p.y>level(p.x,p.z);
+          liftHeld=true;keys.clear();velocity.set(0,0,0);resetMotion();speed=0;airborne=p.y>level(p.x,p.z);
           p.copy(point);heading=Number.isFinite(yaw)?yaw:heading;
           pitch=Number.isFinite(raise)?raise:0;roll=Number.isFinite(bank)?bank:0;
           fish.root.position.copy(p);fish.root.rotation.set(-pitch,heading,roll,"YXZ");
@@ -720,7 +794,7 @@ async function setup(){
           liftHeld=false;
           const sea=level(p.x,p.z);
           airborne=p.y>sea;airCrossed=airborne;velocity.y=-.64;
-          splashes.emit(p.x,sea,p.z,1.12);splashSound(.48);
+          if(!airborne){splashes.emit(p.x,sea,p.z,1.12);splashSound(.48);}
         }}
       });
     }
@@ -740,6 +814,7 @@ async function setup(){
       }
     }
     p.copy(at);lastPosition.copy(p);velocity.set(0,0,0);heading=0;pitch=0;roll=0;speed=0;turnRate=0;
+    resetMotion();
     cameraMouse.yaw=0;cameraMouse.pitch=.015;cameraMouse.length=CHASE[options.fish];snapCamera=true;
     airborne=false;airCrossed=false;canBreach=true;waitBreach=0;breachCount=0;waterEntries=0;
   }
@@ -780,6 +855,7 @@ async function setup(){
     if(sig!==lastStats){lastStats=sig;ui.setStatus(snapshot);}
   };
   function positionActor(dt,time){
+    manualPassage=nearArch(p);
     const key=k=>keys.has(k), z=(key("KeyW")||key("ArrowUp")?1:0)-(key("KeyS")||key("ArrowDown")?1:0);
     const x=(key("KeyD")||key("ArrowRight")?1:0)-(key("KeyA")||key("ArrowLeft")?1:0);
     const rise=key("Space"), dive=key("KeyC")||key("ControlLeft")||key("ControlRight");
@@ -799,7 +875,14 @@ async function setup(){
     lastPosition.copy(p);
     contacts.pose(options.fish,heading,pitch,roll);
     if(!airborne){
-      velocity.lerp(steer,easing(steer.lengthSq()>0?thrust:coast,dt));
+      // A fin stroke ramps into propulsion instead of stepping acceleration
+      // on every key edge. Solve both response stages together so 30/60/144
+      // Hz share a speed curve. Contacts still sweep the real velocity.
+      const loading=thrust*3.75,drive=(steer.lengthSq()>0?thrust:coast)*1.16;
+      const loadDecay=Math.exp(-loading*dt),drag=Math.exp(-drive*dt);
+      const carry=drive*(drag-loadDecay)/(loading-drive);
+      velocity.multiplyScalar(drag).addScaledVector(stroke,carry).addScaledVector(steer,1-drag-carry);
+      stroke.lerp(steer,1-loadDecay);
       const yCap=boost?7.7:5.6;
       velocity.y=clamp(velocity.y,-yCap,yCap);
       moveHorizontal(dt,clearance,floatDepth);
@@ -809,6 +892,7 @@ async function setup(){
         if(rise&&!dive&&velocity.y>.10&&canBreach&&waitBreach===0&&isFree(p.x,sea+1,p.z,clearance)
             &&contacts.fraction(0,ny-p.y,0)===1&&contacts.clearStep(p.x,ny,p.z)){
           p.y=Math.min(threshold,p.y);airborne=true;airCrossed=false;canBreach=false;breachCount++;
+          stroke.set(0,0,0);
           velocity.y=clamp(5.92+velocity.y*.26+(boost?.43:0)+(shark?.89:0),6.35,8.8);
           const hs=Math.hypot(velocity.x,velocity.z), launchCap=options.fish===WHALE?13.8:options.fish===MAKO?12.2:shark?8.95:8.2;
           if(hs>launchCap){velocity.x*=launchCap/hs;velocity.z*=launchCap/hs;}
@@ -826,40 +910,52 @@ async function setup(){
       velocity.x*=Math.exp(-.09*dt);velocity.z*=Math.exp(-.09*dt);
       const sea=level(p.x,p.z), relative=p.y-sea;
       if(!airCrossed&&relative>=0){
-        airCrossed=true;splashes.emit(p.x,sea,p.z,shark?1.16:.72);splashSound(shark?.75:.43);
+        airCrossed=true;splashCrossing("exit",time,dt,shark?1.16:.72);splashSound(shark?.75:.43);
       }
       if(relative<=0&&velocity.y<0){
+        const landed=airCrossed;
         airborne=false;airCrossed=false;waitBreach=.55;waterEntries++;
-        splashes.emit(p.x,sea,p.z,shark?1.65:1.1);splashSound(shark?1:.70);
+        if(landed){splashCrossing("entry",time,dt,shark?1.65:1.10);splashSound(shark?1:.70);}
         velocity.multiplyScalar(.72);
+      }
+      if(airborne&&relative>.07){
+        splashes.trackAir?.(p,velocity,SPRAY_WIDTH[options.fish],dt,oceanClock===null?time:oceanClock+(time-tick));
       }
     }
     speed=lerp(speed,p.distanceTo(lastPosition)/Math.max(dt,.0001),easing(11,dt));
     const hspeed=Math.hypot(velocity.x,velocity.z), yawBefore=heading;
     if(gliding)contacts.checkProgress(p.x-lastPosition.x,p.z-lastPosition.z,dt,steer);
-    if(!gliding&&tick-biteAt<.18)heading=turn(heading,attackYaw,easing(13,dt));
-    else if(hspeed>.23){
-      const target=turn(heading,Math.atan2(velocity.x,velocity.z),easing(gliding?Math.max(yawRate,6.4):yawRate,dt));
-      heading=gliding?heading+clamp(target-heading,-4.8*dt,4.8*dt):target;
-    }
-    else if(Math.abs(vertical)>.05)heading=turn(heading,cameraMouse.yaw,easing(2.0,dt));
+    if(!gliding&&tick-biteAt<.18){
+      yawMotion.v=0;heading=turn(heading,attackYaw,easing(13,dt));
+    }else if(manualPassage){
+      // A tight arch can clip one component of velocity. Never mistake that
+      // collision response for a request to turn into the side of the arch.
+      if(x||z)heading=followAngle(yawMotion,heading,Math.atan2(steer.x,steer.z),yawRate*2,Math.min(6.5,1.7+yawRate*.77),dt);
+      else yawMotion.v=0;
+    }else if(hspeed>.23){
+      const goal=Math.atan2(velocity.x,velocity.z);
+      heading=followAngle(yawMotion,heading,goal,gliding?Math.max(yawRate*2,14):yawRate*2,
+        gliding?4.8:Math.min(6.5,1.7+yawRate*.77),dt);
+    }else if(vertical)heading=followAngle(yawMotion,heading,cameraMouse.yaw,4,3.1,dt);
+    else yawMotion.v=0;
     // Turning or diving in place also sweeps a long snout. Try each axis
     // separately if the combined turn would lever a fin through the wall.
-    const nextPitch=lerp(pitch,clamp(Math.atan2(velocity.y,Math.max(.9,hspeed)),-1.36,1.36),easing(airborne?10:7,dt));
+    const nextPitch=followAngle(diveMotion,pitch,clamp(Math.atan2(velocity.y,Math.max(.9,hspeed)),-1.36,1.36),airborne?20:14,airborne?8:5,dt);
     if(contacts.clearTurn(options.fish,heading,nextPitch,roll))pitch=nextPitch;
     else{
       if(!contacts.clearTurn(options.fish,heading,pitch,roll)){
-        heading=yawBefore;
+        heading=yawBefore;yawMotion.v=0;
         if(gliding)contacts.makeRoom();
       }
       if(contacts.clearTurn(options.fish,heading,nextPitch,roll))pitch=nextPitch;
+      else diveMotion.v=0;
     }
     turnRate=lerp(turnRate,clamp(unitAngle(heading-yawBefore)/Math.max(dt,.002),-2.6,2.6),easing(9,dt));
     const bank=lerp(roll,clamp(-turnRate*(shark?.20:.15),-.44,.44),easing(7,dt));
     if(contacts.clearTurn(options.fish,heading,pitch,bank))roll=bank;
     fish.root.rotation.set(-pitch,heading,roll,"YXZ");fish.root.position.copy(p);
     const dry=p.y>level(p.x,p.z)+.07;
-    fish.update(dt,speed,time,{turn:turnRate,pitch,outOfWater:dry,bite:biteAnim(tick-biteAt)});
+    fish.update(dt,speed,time,{turn:turnRate,pitch,outOfWater:dry,bite:Math.max(biteAnim(tick-biteAt),feeding.jaw(fish.root,tick))});
     if(!dry&&speed>1.80&&!airborne&&tick-lastWake>.24){
       lastWake=tick;stirAtPoint(p,heading,clamp(.15+speed*.032,.20,.45));
     }
@@ -883,13 +979,21 @@ async function setup(){
             }
           });
         }
+        if(!other.root.visible){other.previousYaw=m.yaw;other.bendRate=0;}
         other.root.visible=true;other.root.position.fromArray(m.p);other.root.rotation.set(-m.pitch,m.yaw,0,"YXZ");
-        const wet=m.p[1]<level(m.p[0],m.p[2])+.05;
-        if(remoteWet!==wet&&other.root.position.distanceToSquared(p)<54*54)splashes.emit(m.p[0],level(m.p[0],m.p[2]),m.p[2],wet?1.0:.65);
+        const sea=level(m.p[0],m.p[2]),wet=m.p[1]<sea+(remoteWet?.14:-.075);
+        if(remoteWet!==wet&&other.root.position.distanceToSquared(p)<54*54){
+          const horizontal=Math.cos(m.pitch)*m.speed;
+          splashes.emit(m.p[0],sea,m.p[2],wet?1.0:.65,{kind:wet?"entry":"exit",
+            vx:Math.sin(m.yaw)*horizontal,vy:Math.sin(m.pitch)*m.speed,vz:Math.cos(m.yaw)*horizontal,width:SPRAY_WIDTH[m.species]??.55});
+        }
         remoteWet=wet;
-        const turnOther=clamp(unitAngle((m.yaw)-(other.previousYaw??m.yaw))/Math.max(dt,.005),-2.6,2.6);
+        // Interpolation already owns the peer's position. Filter only the
+        // derivative driving fins and roll, not the shared contact point.
+        const rawTurn=clamp(unitAngle(m.yaw-(other.previousYaw??m.yaw))/Math.max(dt,.005),-2.6,2.6);
+        const turnOther=other.bendRate=lerp(other.bendRate??0,rawTurn,easing(9,dt));
         other.previousYaw=m.yaw;other.root.rotation.z=-.11*turnOther;
-        other.update(dt,m.speed,t,{turn:turnOther,pitch:m.pitch,outOfWater:!wet,bite:biteAnim(tick-peerBiteAt)});
+        other.update(dt,m.speed,t,{turn:turnOther,pitch:m.pitch,outOfWater:!wet,bite:Math.max(biteAnim(tick-peerBiteAt),feeding.jaw(other.root,tick))});
         if(wet&&m.speed>1.9&&tick-peerWakeAt>.31&&other.root.position.distanceToSquared(p)<32*32){peerWakeAt=tick;stirAtPoint(other.root.position,m.yaw,.26);}
       }else if(other)other.root.visible=false;
     }else if(other)other.root.visible=false;
@@ -918,59 +1022,57 @@ async function setup(){
       mat.emissiveIntensity=Math.max(.85,intensity);
     }
   }
+  function animatePortrait(dt,t){
+    fish.root.position.copy(fishStage);
+    fish.root.position.y+=.10*Math.sin(t*1.19);
+    fish.root.rotation.set(-.03,-.19+Math.sin(t*.33)*.28,.038*Math.sin(t*1.11),"YXZ");
+    fish.update(dt,1.65,t,{turn:.13*Math.sin(t),pitch:0,menu:true});
+  }
   function drawCamera(dt,t){
     const chase=mode==="play"||mode==="pause";
-    const dry=chase&&p.y>level(p.x,p.z)+.09;
     function cameraSafe(point){
-      const sea=level(point.x,point.z);
-      if(dry?point.y<sea+.04:point.y>sea-.085)return false;
       return isFree(point.x,point.y,point.z,.57);
     }
     if(chase){
       const a=cameraMouse.yaw,e=cameraMouse.pitch,dist=cameraMouse.length;
       const whale=options.fish===WHALE,shark=isShark(options.fish);
-      const aimWeight=whale?.65:options.fish===MAKO?1.04:shark?.88:.64;
-      const lateral=whale?(mini()?.79:.87):.105, lift=whale?.34:.14;
-      const back=(whale?.32:1)*Math.cos(e);
-      dir.set(-Math.sin(a)*back+lateral*Math.cos(a),-.89*Math.sin(e)+lift,-Math.cos(a)*back-lateral*Math.sin(a)).normalize();
-      if(dry){dir.y=Math.max(.085,dir.y);dir.normalize();}
+      const aimWeight=whale?1.31:options.fish===MAKO?1.04:shark?.88:.64;
+      const back=Math.cos(e);
+      dir.set(-Math.sin(a)*back+.105*Math.cos(a),-.89*Math.sin(e)+.14,-Math.cos(a)*back-.105*Math.sin(a)).normalize();
       // Sweep from the actual fish, never from its look target through a wall.
       // Pull the camera inward along the boom instead of lifting it over rock.
+      // Water is not a wall for the camera. Do not pitch, shorten, or snap
+      // the boom just to put it on the same side of the surface as the fish.
       pivot.copy(p);
-      pivot.y+=dry?.24:Math.min(.16,Math.max(0,level(p.x,p.z)-p.y-.15));
+      pivot.y+=.16;
       if(whale){
-        // Track the front half of the body. An axial view behind this long
-        // animal is otherwise obscured by its crescent tail at neutral pitch.
-        shoulder.set(0,.16,3.10).applyQuaternion(fish.root.quaternion);
+        // Keep the original wide rear view, nudging its anchor just 34 cm
+        // toward the head (the whole animal is 7.5 m long).
+        shoulder.set(.34*Math.sin(heading),0,.34*Math.cos(heading));
         baseLook.copy(pivot).add(shoulder);
         q.copy(pivot);
-        for(let i=1;i<=8;i++){
-          camSample.copy(q).lerp(baseLook,i/8);
-          const sea=level(camSample.x,camSample.z);
-          camSample.y=dry?Math.max(camSample.y,sea+.10):Math.min(camSample.y,sea-.14);
+        for(let i=1;i<=3;i++){
+          camSample.copy(q).lerp(baseLook,i/3);
           if(!cameraSafe(camSample))break;
           pivot.copy(camSample);
         }
       }
-      goalLook.copy(whale?pivot:p);
+      goalLook.copy(p);
+      if(whale){goalLook.x=pivot.x;goalLook.z=pivot.z;}
       goalLook.x+=Math.sin(a)*Math.cos(e)*aimWeight;
-      goalLook.y+=(whale?.08:.30)+Math.sin(e)*aimWeight;
+      goalLook.y+=.30+Math.sin(e)*aimWeight;
       goalLook.z+=Math.cos(a)*Math.cos(e)*aimWeight;
       wantedCam.copy(pivot);
       for(let i=1;i<=16;i++){
         camSample.copy(pivot).addScaledVector(dir,dist*i/16);
-        const sea=level(camSample.x,camSample.z);
-        camSample.y=dry?Math.max(camSample.y,sea+.10):Math.min(camSample.y,sea-.14);
         if(!cameraSafe(camSample))break;
         wantedCam.copy(camSample);
       }
-      camera.fov=whale?(mini()?61:55):mini()?56:51;
+      camera.fov=mini()?56:51;
     }else{
       const facing=.45+Math.sin(t*.53)*.28, x=mini()?2.20:2.65,z=mini()?1.23:1.70;
       const portraitScale=(mini()?clamp(.83/camera.aspect,1.10,2.10):1.0)*PORTRAIT[options.fish];
-      fish.root.position.copy(fishStage);fish.root.position.y+=.10*Math.sin(t*1.19);
-      fish.root.rotation.set(-.03, -.19+Math.sin(t*.33)*.28, .038*Math.sin(t*1.11),"YXZ");
-      fish.update(dt,1.65,t,{turn:.13*Math.sin(t),pitch:0,menu:true});
+      animatePortrait(dt,t);
       wantedCam.copy(fishStage).add(v(x*Math.cos(facing)*.9*portraitScale,options.fish===WHALE?2.85:options.fish===5?1.72:.45,(z+Math.sin(facing)*.88)*portraitScale));
       baseLook.copy(fish.root.position);
       dir.subVectors(baseLook,wantedCam).normalize();
@@ -1002,7 +1104,7 @@ async function setup(){
   // contact correction from last frame), never jump to the offset target.
   function shySwim(entry,actor,px,py,pz,yaw,pace,dt,phase){
     const r=actor.root.position;
-    const a=entry.shy??(entry.shy={x:0,z:0,vx:0,vz:0,set:false});
+    const a=entry.shy??(entry.shy={x:0,z:0,vx:0,vz:0,set:false,yaw:{v:0},pace});
     if(!a.set){
       a.set=true;r.set(px,py,pz);actor.root.rotation.y=yaw;
       return pace;
@@ -1044,8 +1146,13 @@ async function setup(){
     const yy=r.y+clamp(py-r.y,-.85*dt,.85*dt);
     if(isFree(r.x,yy,r.z,.24))r.y=yy;
     const sx=r.x-ox,sz=r.z-oz,moved=Math.hypot(sx,sz);
-    actor.root.rotation.y=turn(actor.root.rotation.y,moved>.001?Math.atan2(sx,sz):yaw,easing(alert?7.1:4.7,dt));
-    return moved/Math.max(.001,dt);
+    // Keep the last bearing when blocked instead of flicking between the
+    // orbit tangent and a barely measurable push away from the wall.
+    const actual=moved/Math.max(.001,dt);
+    if(actual>.055)actor.root.rotation.y=followAngle(a.yaw,actor.root.rotation.y,Math.atan2(sx,sz),alert?15:9.4,alert?7.5:4.8,dt);
+    else a.yaw.v=0;
+    a.pace=lerp(a.pace,actual,easing(alert?13:9,dt));
+    return a.pace;
   }
   function smoothPanic(distance,reach){return .98+2.56*Math.pow(clamp(1-distance/reach,0,1),.64);}
   function animateProps(t,dt=.016){
@@ -1073,6 +1180,7 @@ async function setup(){
         const r=actor.root.position;
         if(!entry.placed){
           r.set(px,Math.min(-1.72,floor+depth),pz);
+          entry.bearing={v:0};actor.root.rotation.y=Math.atan2(Math.cos(a),-.67*Math.sin(a));
           entry.placed=true;continue;
         }
         const ox=r.x,oy=r.y,oz=r.z;
@@ -1091,9 +1199,10 @@ async function setup(){
         const rise=clamp(cruise-oy,-.61*dt,.64*dt);
         if(isFree(r.x,oy+rise,r.z,.65))r.y+=rise;
         const vx=r.x-ox,vz=r.z-oz,dist=Math.hypot(vx,vz);
-        const heading=dist>.002?Math.atan2(vx,vz):Math.atan2(Math.cos(a),-.67*Math.sin(a));
-        actor.root.rotation.y=turn(actor.root.rotation.y,heading,easing(3.4,dt));
-        actor.root.rotation.x=-clamp(Math.atan2(r.y-oy,.20+dist),-.19,.19);
+        if(dist>.06*dt)actor.root.rotation.y=followAngle(entry.bearing,actor.root.rotation.y,Math.atan2(vx,vz),6.8,3.5,dt);
+        else entry.bearing.v=0;
+        const slope=-clamp(Math.atan2(r.y-oy,12*dt+dist),-.19,.19);
+        actor.root.rotation.x=lerp(actor.root.rotation.x,slope,easing(7,dt));
         actor.root.rotation.z=.052*Math.sin(a);
         actor.update(dt,dist/Math.max(.001,dt),t+i*.83,{pitch:-actor.root.rotation.x,turn:.13,outOfWater:false});
         continue;
@@ -1134,7 +1243,7 @@ async function setup(){
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;lookBy(dx,dy);
   });
   for(const n of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(n,()=>drag=null);
-  canvas.addEventListener("wheel",e=>{if(mode==="play"){e.preventDefault();cameraMouse.length=clamp(cameraMouse.length*Math.exp(e.deltaY*.0011),options.fish===WHALE?3.55:options.fish===MAKO?4.5:isShark(options.fish)?3.3:1.9,options.fish===WHALE?12.5:options.fish===MAKO?12:isShark(options.fish)?10:7.3);}},{passive:false});
+  canvas.addEventListener("wheel",e=>{if(mode==="play"){e.preventDefault();cameraMouse.length=clamp(cameraMouse.length*Math.exp(e.deltaY*.0011),options.fish===WHALE?6.6:options.fish===MAKO?4.5:isShark(options.fish)?3.3:1.9,options.fish===WHALE?17:options.fish===MAKO?12:isShark(options.fish)?10:7.3);}},{passive:false});
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail("Потеряна связь с видеокартой. Обнови страницу, чтобы вернуться на риф.",e);});
   addEventListener("keydown",e=>{
@@ -1162,11 +1271,18 @@ async function setup(){
   function render(now){
     requestAnimationFrame(render);
     if(mode==="lobby"){
-      // A held camera/scene removes the stepped waves and parallax that used
-      // to move the entire menu at 10.5fps. The lobby transport stays live.
-      previous=now;if(!lobbyDirty)return;lobbyDirty=false;
-      snapCamera=true;drawCamera(0,stageTime);reef.setSwimmer?.(null);reef.update(0,tick,camera);
-      animateProps(tick,0);renderer.render(scene,camera);drawFrames++;return;
+      // Hold the camera and water phase: animate fish, not menu parallax.
+      // Cap idle redraws without making the model or the network stand still.
+      const delta=previous?(now-previous)*.001:.03;
+      if(!lobbyDirty&&delta<.029)return;
+      const dt=clamp(delta,0,.073);
+      previous=now;stageTime+=dt;
+      if(lobbyDirty){
+        lobbyDirty=false;snapCamera=true;drawCamera(dt,stageTime);
+        reef.setSwimmer?.(null);reef.update(0,tick,camera);
+      }else animatePortrait(dt,stageTime);
+      animateProps(stageTime,dt);reef.animateLobbyFauna?.(dt,stageTime,camera);
+      renderer.render(scene,camera);drawFrames++;return;
     }
     if(previous&&mode==="pause"&&now-previous<65)return;
     const dt=previous?clamp((now-previous)*.001,.001,.089):.016;previous=now;tick+=dt;stageTime+=dt;
@@ -1212,7 +1328,7 @@ async function setup(){
         peerFlag.position.y+=otherSpecies===MAKO?1.47:otherSpecies===4?1.17:otherSpecies===5?.52:.87;
       }
     }
-    splashes.update(dt);sand.update(dt,tick,camera);bites.update(dt,tick);
+    splashes.update(dt,oceanTime,camera);sand.update(dt,tick,camera);bites.update(dt,tick);
     drawPeerSignal();
     statusTime+=dt;if(statusTime>.145){statusTime=0;actorStatus();}
     renderer.render(scene,camera);drawFrames++;
@@ -1222,7 +1338,7 @@ async function setup(){
   if(/^(?:localhost|127\.0\.0\.1)$/.test(location.hostname)&&new URLSearchParams(location.search).get("qa")==="1"){
     globalThis.reefTest={
       state:()=>({mode,drawFrames,weather,peerName,nickname:options.nick,netRole:lobby.role(),species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,remoteSpecies:other?.root.visible?otherSpecies:null,keys:[...keys],speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,pointerLocked:document.pointerLockElement===canvas,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime,health,energy:energy.amount,boosting:energy.boosting,recharging:energy.recharging,damageTaken,damageDealt,killed,deathCount,protected:tick<protectedUntil,peerHealth,wounds:skin.marks(fish),otherWounds:skin.marks(other),chewCount,stirCount,attackCount,sediment:sand.inspect(),impacts:bites.inspect()}),
-      setPosition:(x,y,z)=>{if(!isFree(x,y,z))return false;p.set(x,y,z);velocity.set(0,0,0);airborne=false;canBreach=true;waitBreach=0;snapCamera=true;return true;},
+      setPosition:(x,y,z)=>{if(!isFree(x,y,z))return false;p.set(x,y,z);velocity.set(0,0,0);resetMotion();airborne=false;canBreach=true;waitBreach=0;snapCamera=true;return true;},
       look:(yaw,y)=>{cameraMouse.yaw=yaw;cameraMouse.pitch=y;},
       sandAt:(x,z)=>({level:reef.height(x,z),sand:reef.sandAt(x,z)}),
       usableSand:(x,z)=>{const y=reef.height(x,z)+.89;return isFree(x,y,z)&&sand.canStir(x,y,z,1.6)?[x,y,z]:null;},
@@ -1230,8 +1346,11 @@ async function setup(){
       renderRemote:(packet)=>{remotePose=packet;if(timeline.push(packet,performance.now()))onPeerAction(packet);},
       timeline:()=>timeline,
       thunder:()=>thunder.played,
+      splashes:()=>splashes.inspect?.(),
+      passage:()=>({manual:nearArch(p),gliding}),
       admin:()=>({allowed:lobby.adminAllowed(),granted:lobby.granted(),worldTime:lobby.worldTime(),event:eventState?{kind:eventState.kind,target:eventState.target,local:eventState.local,struck:eventState.struck,phase:eventState.fx.inspect().phase}:null,held:liftHeld}),
       peerSignal:()=>({glow:peerGlow.visible,label:peerFlag.visible,opacity:peerGlow.material.opacity,text:lastPeerBadge}),
+      feeding:()=>feeding.inspect(fish.root,tick),
       fauna:()=>preySet.map(s=>({species:s.type,visible:s.actor.root.visible,hp:s.health,pos:s.actor.root.position.toArray(),marks:skin.marks(s.actor)})),
       shy:()=>school.map(({index,individual,shy})=>({index,position:individual.root.position.toArray(),offset:[shy?.x??0,shy?.z??0]})),
       shoal:()=>Array.from({length:nearShoal?.count??0},(_,n)=>{nearShoal.getMatrixAt(n,shoalMatrix);return {id:shoalSlots[n],pos:shoalCentre.setFromMatrixPosition(shoalMatrix).toArray()};}),

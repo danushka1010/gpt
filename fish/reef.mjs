@@ -15,7 +15,7 @@ function tex(T,bytes,n,repeat=true){
   map.generateMipmaps=true; map.needsUpdate=true;
   return map;
 }
-import {makeRefuges} from "./refuges.mjs?v=10";
+import {makeRefuges} from "./refuges.mjs?v=11";
 import {makeKelpBrush} from "./kelp.mjs?v=10";
 
 // Periodic value noise, with independent scales for the long ridges and fine mineral grain.
@@ -1665,7 +1665,8 @@ function buildWorld(T,scene,sun,mat,kelp){
     [-16.3,-6.8,-18.7,'Янтарная отмель'],
     [0,-9.1,29.5,'Бирюзовый пролив']
   ].map(([x,y,z,label])=>({x,y:Math.max(y,height(x,z)+1.6),z,label}));
-  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal:(pair)=>{roomShoal=pair;}};
+  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,
+    setRoomShoal:(pair)=>{roomShoal=pair;},menuShoals:(cam,t,low,dt)=>shoalUpdate(cam,t,low,dt,null)};
 }
 
 // Motes are anchored in world space and wrap beyond their visibility range.
@@ -1796,7 +1797,7 @@ function roamingShoals(T,scene,floor,canSwim){
   // by a GPU slot. The path itself keeps moving, so the school can reunite
   // after a pass without snapping to a different point in the orbit.
   function avoid(g,k,x,y,z,yaw,pitch,t,dt,swimmer){
-    const p=swimmer.position;
+    const p=swimmer?.position;
     if(!p)return null;
     let s=g.flight?.[k];
     const rx=x-p.x,ry=y-p.y,rz=z-p.z;
@@ -2100,7 +2101,7 @@ export function createReef(THREE,scene){
   const mat=new T.ShaderMaterial({vertexShader:reefVertex,fragmentShader:reefFragment,side:T.DoubleSide,uniforms});
   mat.defaultAttributeValues.frondBend=[0,0,0];
   const kelp=makeKelpBrush(T);
-  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal}=buildWorld(T,scene,sun,mat,kelp);
+  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal,menuShoals}=buildWorld(T,scene,sun,mat,kelp);
   const dust=plankton(T,scene,uniforms,height,bubbles);
   function setLowQuality(low){
     uniforms.uLow.value=!!low;
@@ -2129,6 +2130,7 @@ export function createReef(THREE,scene){
     }
   }
   return {height,sandAt,canSwim,coralBlocked,update,sites,setSwimmer,setRoomShoal,setLowQuality,region,zoneAt:region,
+    animateLobbyFauna:(dt,t,camera)=>menuShoals(camera,t,uniforms.uLow.value,dt),
     refugeAt:refuges.at,findRefuge:refuges.closest,refuges:refuges.locations,
     islandsNear,shallows:shore.map,shoreOrigin:shore.origin};
 }

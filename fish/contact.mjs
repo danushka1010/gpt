@@ -283,5 +283,6 @@ export function makeContacts(T,reef){
       else{matrix.setPosition(sample);shoal.setMatrixAt(index,matrix);shoal.instanceMatrix.needsUpdate=true;}
     }
   }
-  return {begin,pose,fraction,clearStep,clearTurn,glide,makeRoom,checkProgress,finish};
+  function resetWall(){wall.hold=wall.turning=wall.lock=wall.blocked=wall.peel=0;}
+  return {begin,pose,fraction,clearStep,clearTurn,glide,makeRoom,checkProgress,finish,resetWall};
 }

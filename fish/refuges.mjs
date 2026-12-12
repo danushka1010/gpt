@@ -14,7 +14,11 @@ export function makeRefuges({Batch,ground,solid,commit,decorate}){
     for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++)samples.push(ground(cx+i*.8,cz+j*.8));
     if(floor> -5||floor< -25||Math.max(...samples)-Math.min(...samples)>1.37)continue;
     const model=new Batch();
-    const scale=.90+.15*Math.sin(id*2.46+.7), span=1.56*scale, lift=1.52*scale;
+    // A little more shoulder and head room; the visible rock lip and its
+    // capsules widen together, so a clean approach needs no forced braking.
+    const scale=.90+.15*Math.sin(id*2.46+.7), span=1.80*scale;
+    const approach=Math.max(ground(cx+s*3.2,cz+c*3.2),ground(cx-s*3.2,cz-c*3.2));
+    const lift=Math.max(2.09*scale,1.61+clamp(approach-floor,0,.81));
     const tint=[.83+.08*Math.sin(id),.90+.05*Math.sin(id+.9),.87];
     for(let row=0;row<2;row++){
       const at=(row-.5)*1.29;
@@ -52,7 +56,7 @@ export function makeRefuges({Batch,ground,solid,commit,decorate}){
     for(const p of places){
       const dx=x-p.x,dz=z-p.z;
       const width=Math.abs(dx*p.c-dz*p.s),depth=Math.abs(dx*p.s+dz*p.c);
-      if(width<.87*p.scale&&depth<1.21&&y>p.y-.34&&y<p.y+.63)return p;
+      if(width<.96*p.scale&&depth<1.21&&y>p.y-.34&&y<p.y+.81)return p;
     }
     return null;
   }
