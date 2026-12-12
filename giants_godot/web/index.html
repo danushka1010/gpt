@@ -21,7 +21,7 @@
 <div class="row"><button id="start-room" type="button" hidden>Войти в игру →</button><button id="leave-room" type="button" class="subtle" hidden>Покинуть лобби</button></div>
 <p class="fine">Друг открывает этот же сайт и вводит код. Лобби живёт, пока у хозяина открыта вкладка.</p>
 </dialog>
-<script src="./lobby.js"></script>
+<script src="./lobby.js?v=3.0.2"></script>
 <script>
 (() => {const button=document.getElementById('play'), home=document.getElementById('home');function launch(){if(home.hidden)return;let iframe=document.createElement('iframe');iframe.src='./play/';iframe.title='Великаны: Каменная колыбель';iframe.allow='fullscreen; autoplay; gamepad';iframe.allowFullscreen=true;iframe.addEventListener('load',()=>iframe.focus(),{once:true});home.hidden=true;document.body.append(iframe);}button.addEventListener('click',launch,{once:true});if(!new URLSearchParams(location.search).has('menu'))requestAnimationFrame(launch);})();
 </script></body></html>

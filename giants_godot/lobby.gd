@@ -26,6 +26,7 @@ var _stride := 0.0
 var _time := 0.0
 var _remote_active := false
 var _last_local: Dictionary = {}
+var _modal_holds_3d := false
 
 func _ready() -> void:
 	if OS.has_feature("web"):
@@ -89,6 +90,12 @@ func _process(dt0: float) -> void:
 	_buffer += dt0
 	if _buffer > SEND_STEP:
 		_buffer = fmod(_buffer,SEND_STEP)
+		# The browser dialog is native HTML. While it is open, suspend only
+		# the heavy 3D viewport; events, UI, and the lobby keep running.
+		var modal_now := bool(_bridge.modalOpen()) if _bridge.modalOpen != null else false
+		if modal_now != _modal_holds_3d:
+			_modal_holds_3d = modal_now
+			get_viewport().disable_3d = modal_now
 		var incoming: Variant = _bridge.take()
 		if incoming is String and incoming.length() < 85000:
 			var events: Variant = JSON.parse_string(incoming)
@@ -109,6 +116,10 @@ func _process(dt0: float) -> void:
 	_puppet.rotation.y = lerp_angle(_puppet.rotation.y,_target_yaw,amount)
 	_puppet.scale = _puppet.scale.lerp(Vector3.ONE*_target_scale,amount)
 	_puppet.update_pose(dt,_stride/_target_scale,_time)
+
+func _exit_tree() -> void:
+	if _modal_holds_3d:
+		get_viewport().disable_3d = false
 
 func _dispatch(event: Dictionary) -> void:
 	match event.get("k"):

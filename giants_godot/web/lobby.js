@@ -141,6 +141,7 @@
   window.addEventListener('pagehide',()=>depart(false));
   window.GiantsNet=Object.freeze({
     show,close,
+    modalOpen:()=>dialog.open,
     take:()=>JSON.stringify(queue.splice(0,queue.length)),
     status:()=>state,
     send(source){
