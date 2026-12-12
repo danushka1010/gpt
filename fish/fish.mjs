@@ -5,7 +5,8 @@ export const FISH_SPECIES = Object.freeze([
   {id:0, name:'Рыба-клоун',     color:'#ff7622', length:1.88, latin:'Amphiprion ocellaris'},
   {id:1, name:'Голубой хирург', color:'#3586ff', length:2.16, latin:'Paracanthurus hepatus'},
   {id:2, name:'Крылатка',        color:'#c55c38', length:2.14, latin:'Pterois volitans'},
-  {id:3, name:'Мавританский идол', color:'#ffcc32', length:1.94, latin:'Zanclus cornutus'}
+  {id:3, name:'Мавританский идол', color:'#ffcc32', length:1.94, latin:'Zanclus cornutus'},
+  {id:4, name:'Рифовая акула', color:'#8fa7b2', length:3.51, latin:'Carcharhinus melanopterus'}
 ].map(Object.freeze));
 
 const {sin,cos,pow,abs,sqrt,PI,max,min,floor,exp}=Math, TAU=2*PI;
@@ -131,6 +132,7 @@ function albedo(id,z,y,dust){
   return paint(c,0x151522,smooth(.872,.879,z+.15*y));
 }
 function prepareSkin(T,id) {
+  if(id===4)return blacktipSkin(T);
   const plan=plans[id], w=768,h=480, data=new Uint8Array(w*h*4),z0=plan.profile[0][0],z1=plan.profile.at(-1)[0];
   let column=0;
   function paintColumn(x){
@@ -178,7 +180,7 @@ function entryFor(T,id){
   return list[id]??=prepareSkin(T,id);
 }
 export function prewarmFish(THREE,species=0){
-  const id=limit(Number(species)|0,0,3),skin=entryFor(THREE,id);
+  const id=limit(Number(species)|0,0,4),skin=entryFor(THREE,id);
   if(skin.hero)return Promise.resolve();
   return skin.task??=new Promise((resolve,reject)=>{
     function step(){
@@ -222,7 +224,188 @@ function batch(T) {
   }
   return {vertex,grid,finish};
 }
+// Carcharhinus melanopterus. Fractional flank coordinates follow the curved
+// body, so the countershading and the fine denticles taper with the tail.
+const blacktip={profile:[
+  [-1.147,.001,.002,.070],[-1.13,.019,.030,.062],[-1.095,.043,.054,.047],
+  [-1.034,.070,.079,.031],[-.933,.075,.086,.022],[-.81,.078,.091,.018],
+  [-.71,.09,.094,.014],[-.56,.107,.119,.008],[-.37,.135,.149,.006],
+  [-.14,.168,.185,.004],[.091,.192,.204,.009],[.39,.222,.238,.017],
+  [.597,.237,.245,.012],[.77,.244,.237,.005],[.945,.233,.221,-.004],
+  [1.12,.222,.194,-.009],[1.25,.211,.170,-.016],[1.343,.189,.153,-.015],
+  [1.417,.177,.125,-.015],[1.50,.152,.094,-.011],[1.557,.139,.081,-.009],
+  [1.605,.124,.07,-.005],[1.669,.102,.054,-.005],[1.73,.062,.031,-.005],
+  [1.747,.026,.013,-.008],[1.754,.0001,.0002,-.009]
+]};
+function blacktipSkin(T){
+  const w=1024,h=256,data=new Uint8Array(w*h*4);
+  const tex=new T.DataTexture(data,w,h,T.RGBAFormat,T.UnsignedByteType);
+  tex.name='Blacktip • countershade & dermal denticles';
+  tex.colorSpace=T.SRGBColorSpace;tex.generateMipmaps=true;
+  tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.anisotropy=4;
+  let column=0;
+  const z0=blacktip.profile[0][0],z1=blacktip.profile.at(-1)[0];
+  function stripe(x){
+    const z=mix(z0,z1,(x+.5)/w);
+    const line=-.207+.054*sin(z*3.8)+.118*gauss((z-.038)*3.6)+.073*gauss((z-1.54)*7)+.102*gauss((z+.9)*5);
+    const lateral=.133-.046*sin(z*4.5)-.071*gauss((z-.79)*4.2);
+    const shade=gauss((z-.773)*13),nose=smooth(1.26,1.58,z);
+    for(let j=0;j<h;j++){
+      const t=-1+2*(j+.5)/h,salt=noise(x,j)-.5;
+      const grain=(sin(186*z+sin(43*t)*2.1)*sin(56*t+sin(41*z)))*.16+salt;
+      const mottling=(sin(z*33+2.04*sin(9*t+z*7.4))*sin(22*t+z*13.8)+.57*sin(19*t+z*39.3))*.5;
+      const seam=line+.007*mottling+.008*grain+.011*sin(29*z);
+      const band=gauss((t-lateral)*75)*smooth(1.15,.51,z)*smooth(-1.11,-.87,z);
+      const dorsum=paint(0x93a9b1,0x526872,smooth(-.16,.82,t));
+      let c=paint(dorsum,0x766e56,.28*smooth(.23,.98,t)+.08*mottling);
+      c=paint(c,0x3e504f,.15*shade*gauss((t+.27)*3.9));
+      c=paint(c,0xe6e9e2,.34*smooth(seam+.17,seam-.007,t));
+      c=paint(c,0xeef2ea,smooth(seam+.013,seam-.034,t)*.96);
+      const barb=gauss((t+.61+.14*cos(z*4))*6.4)*smooth(.69,.541,z)*smooth(.05,.47,z);
+      c=paint(c,0x97a6a7,.34*barb);
+      c=paint(c,0x748a92,.87*smooth(-.804,-1.145,z));
+      // Sensory pores become visible by the tip of the snout.
+      const pore=nose*smooth(.935,.998,noise(x>>1,j>>1))*smooth(.77,.56,abs(t));
+      const k=1+.057*grain+.021*mottling+.04*band-.205*pore;
+      const i=(j*w+x)*4;
+      data[i]=limit((c>>16)*k+.5,0,255);
+      data[i+1]=limit((c>>8&255)*k+.5,0,255);
+      data[i+2]=limit((c&255)*k+.5,0,255);
+      data[i+3]=limit((.5+.131*grain+.026*mottling-.098*band-.18*pore)*255,0,255);
+    }
+  }
+  return {tex,get ready(){return column===w},advance(n=w){
+    if(column===w)return;
+    const end=min(column+n,w);while(column<end)stripe(column++);
+    if(column===w)tex.needsUpdate=true;
+  }};
+}
+function makeBlacktip(T,small){
+  const skin=batch(T),plan=blacktip;
+  const z0=plan.profile[0][0],z1=plan.profile.at(-1)[0];
+  const eyeZ=1.362,eyeY=.023;
+  function body(z,t,s,delta=0){
+    const [w,h,c]=section(plan,z),y=c+h*t,cs=sqrt(max(0,1-t*t));
+    // The flattened rostrum blends into a rounder gill basket. Brow ridges
+    // sit in front of the five branchial slits, not on a bony gill cover.
+    let x=w*(1-.062*t+smooth(1.15,1.65,z)*(.086-.124*t*t));
+    x+=gauss((z-eyeZ)*12)*(.022*gauss((y-eyeY-.027)*24)-.007*gauss((y-eyeY)*40));
+    x+=.004*gauss((z-.796)*9)*gauss((t+.25)*3);
+    return [s*(x+delta)*cs,y+t*delta,z];
+  }
+  const at=(z,y,s,d=0)=>{const [,h,c]=section(plan,z);return body(z,limit((y-c)/h,-1,1),s,d)};
+  skin.grid(small?34:116,small?16:52,(u,a)=>{
+    const z=mix(z0,z1,.5-.5*cos(u*PI)),t=sin(a*TAU);
+    skin.vertex(body(z,t,cos(a*TAU)<0?-1:1),WHITE,[(z-z0)/(z1-z0),.5+.5*t],[0,0,1]);
+  },true);
+  // Every hydrofoil has a rounded thick leading edge and a fine trailing
+  // edge. The unequal caudal lobes share one continuous cross-section.
+  function foil(nodes,width,paired,style,flap=0){
+    const count=nodes.length-1,side=paired||1;
+    const descending=nodes[0][0]>nodes.at(-1)[0];
+    const reverse=paired?side>0:descending;
+    const rings=small?count:count*4;
+    skin.grid(rings,small?7:20,(u,v)=>{
+      const [span,front,back,thick,d=0]=spline(nodes,u);
+      const t=.5+.5*cos(v*TAU),k=sin(v*TAU),z=mix(back,front,t);
+      const camber=max(.0001,thick)*k*(.44+.75*t);
+      const pos=paired?[side*span,d+camber+.012*sin(PI*t)*(1-u),z]:[camber,span,z];
+      skin.vertex(pos,style(u,t,k,pos),[0,0],[flap*paired*u*u,u*width,0]);
+    },true,reverse);
+  }
+  function tip(c,u,t,edge,blend=.81){
+    const sweep=u+.043*(1-t)+.014*sin(t*6.11);
+    c=tint(c,0xe9eadc,smooth(edge-.091,edge-.035,sweep)*blend);
+    return tint(c,0x101d26,smooth(edge-.019,edge+.014,sweep));
+  }
+  const dorsal=(u,t)=>tip(tint(0x495f68,0x8e9b9e,.23*u+.32*smooth(.36,.01,t)),u,t,.658,.96);
+  const dark=(u,t)=>tip(tint(0x596e76,0xaababa,.39*(1-t)+.13*u),u,t,.774,.43);
+  const low=(u,t)=>tip(tint(0x92a5a6,0xd6e0d9,.48+.42*(1-t)),u,t,.772,.57);
+  foil([[.156,.522,-.154,.049],[.226,.454,-.165,.044],[.256,.415,-.122,.04],
+    [.302,.35,-.068,.034],[.397,.265,-.054,.028],[.512,.161,-.079,.021],
+    [.614,.061,-.114,.014],[.681,-.045,-.153,.009],[.694,-.112,-.155,.004],
+    [.689,-.154,-.158,.0004]],.12,0,dorsal);
+  foil([[.072,-.459,-.773,.027],[.116,-.491,-.761,.022],[.141,-.54,-.702,.017],
+    [.179,-.594,-.692,.010],[.218,-.652,-.720,.005],[.224,-.72,-.724,.0003]],.15,0,dark);
+  foil([[-.058,-.559,-.821,.025],[-.103,-.584,-.788,.018],[-.132,-.63,-.753,.013],
+    [-.169,-.694,-.761,.009],[-.19,-.778,-.781,.0003]],.16,0,low);
+  foil([[-.414,-1.45,-1.454,.0002],[-.407,-1.401,-1.451,.006],[-.376,-1.334,-1.437,.012],
+    [-.293,-1.249,-1.412,.022],[-.188,-1.167,-1.374,.032],[-.105,-1.097,-1.323,.042],
+    [-.045,-1.015,-1.269,.057],[.005,-.972,-1.243,.067],[.058,-.95,-1.207,.062],
+    [.134,-1.066,-1.237,.047],[.217,-1.135,-1.33,.041],[.303,-1.237,-1.46,.033],
+    [.383,-1.344,-1.578,.026],[.424,-1.413,-1.558,.022],[.45,-1.452,-1.624,.016],
+    [.503,-1.531,-1.689,.01],[.548,-1.635,-1.737,.006],[.566,-1.711,-1.751,.003],
+    [.567,-1.756,-1.758,.0002]],.43,0,(u,t,k,p)=>{
+      const height=p[1],dorsal=height>=0;
+      const c=tint(0x596e76,0xa9b9bc,.45*(1-t)+.31*smooth(.16,-.3,height));
+      return tip(c,abs(height)/(dorsal?.567:.414),t,dorsal?.877:.706,.55);
+    });
+  for(const s of [-1,1]){
+    const pec=(u,t,k)=>{const top=tint(0x5a707b,0x9caeb6,.21+.21*(1-t)+.13*u);
+      return tip(tint(0xe2e6dc,top,smooth(-.3,.15,k)),u,t,.784,.69)};
+    foil([[.139,.808,.337,.05,-.098],[.219,.735,.328,.048,-.112],[.284,.658,.308,.041,-.126],
+      [.374,.558,.277,.032,-.142],[.481,.431,.222,.026,-.164],[.585,.296,.142,.019,-.183],
+      [.686,.144,.041,.013,-.207],[.762,-.007,-.066,.009,-.218],
+      [.784,-.081,-.106,.004,-.221],[.794,-.132,-.135,.0003,-.219]],.071,s,pec,1);
+    foil([[.035,-.092,-.393,.032,-.137],[.087,-.116,-.411,.031,-.155],[.166,-.206,-.403,.025,-.173],
+      [.222,-.306,-.423,.017,-.19],[.256,-.375,-.456,.009,-.202],[.264,-.455,-.457,.0002,-.204]],.12,s,low,.24);
+    // Recessed lateral mouth, lips and nasal valves on underside of snout.
+    function line(path,size,color,n=17,m=6){
+      const pts=Array.from({length:n+1},(_,i)=>path(i/n));
+      skin.grid(n,m,(u,v,i)=>{
+        const axis=nrm(vsub(pts[min(i+1,n)],pts[max(i-1,0)]));
+        const a=nrm(cross(axis,[0,1,0])),b=cross(axis,a);
+        const p=vadd(pts[i],mul(vadd(mul(a,cos(TAU*v)),mul(b,sin(TAU*v))),size(u)));
+        skin.vertex(p,typeof color==='function'?color(u):color);
+      },true);
+    }
+    if(!small){
+      const jaw=(u,tweak=0)=>{
+        const z=1.548-.327*u*u,t=-cos(1.045*u)+tweak*sin(PI*u)-.018*gauss((u-.89)*12);
+        return body(z,t,s,.0029);
+      };
+      line(u=>jaw(u,-.095),u=>.001+.009*sin(PI*u),0xe4ded0,30);
+      line(u=>jaw(u),u=>.004-.001*u+.005*sin(PI*u),0x252831,30);
+      line(u=>body(1.573+.035*u,-.747+.136*u,s,.0015),u=>.001+.006*sin(u*PI),0x253339,9);
+      line(u=>body(1.573+.035*u,-.82+.135*u,s,.002),u=>.001+.0037*sin(u*PI),0xd9d5c9,9);
+      // Gills are folded strips embedded in the curved surface: a narrow
+      // charcoal cleft, bevel, then a soft glint on the leading edge.
+      for(let i=0;i<5;i++){
+        skin.grid(20,5,(u,v,j,k)=>{
+          const f=i/4, z=1.078-.0611*i+.032*(2*u-1)**2+.031*u;
+          const t=mix(.456-.137*f,-.656+.108*f,u);
+          const w=.013*sin(u*PI)**.74;
+          const pt=body(z+(v-.45)*w*2,t,s,.0016+sin(PI*u)*[.002,.003,.003,.009,.006,.0004][k]);
+          const ink=[0x778f99,0x29353b,0x192b31,0x40515a,0xb2bfbf,0x98aab2][k];
+          skin.vertex(pt,tint(ink,0xd7dfd5,smooth(-.17,-.27,t)*(k<1||k>3?.95:.43)));
+        },false,s>0);
+      }
+    }
+    const r=.0345,axis=nrm([s,.132,.344]);
+    const along=nrm(cross(axis,[0,1,0])).map(v=>s*v);
+    const up=nrm(cross(along,axis)).map(v=>s*v);
+    const center=at(eyeZ,eyeY,s,-.007);
+    function lens(x,y,d){return vadd(center,mul(vadd(mul(axis,d),vadd(mul(along,x*1.08),mul(up,y*.92))),r))}
+    const rings=small?[[1.16,-.05,0x46565b],[.77,.42,0x99acb1],[.58,.59,0x09151f],[0,.72,0x06101a]]:
+      [[1.30,-.47,0x577175],[1.21,.046,0x72888b],[1.11,.229,0x49585d],[.98,.33,0x1c2e34],[.85,.428,0xb6b7a2],
+      [.753,.497,0x818e84],[.704,.531,0x495d5d],[.663,.55,0x0b161f],[.342,.674,0x06111a],[0,.724,0x0c1721]];
+    skin.grid(rings.length-1,small?10:42,(u,v,i,j)=>{
+      const a=v*TAU,[rad,d,c]=rings[i];
+      const shade=mul(rgb(c),i>=4&&i<=6?.64+.59*noise(j,974):1);
+      skin.vertex(lens(rad*cos(a),rad*sin(a),d),shade,[0,0],[0,0,2]);
+    },true,s<0);
+    if(!small){
+      skin.grid(1,13,(t,v)=>{
+        const x=.241+t*.149*cos(TAU*v),y=.32+t*.098*sin(TAU*v);
+        skin.vertex(lens(x,y,.758-.346*(x*x+y*y)),0xe2fbff,[0,0],[0,0,3]);
+      },true,s>0);
+    }
+  }
+  return [skin.finish()];
+}
+
 function makeGeometry(T,id,small){
+  if(id===4)return makeBlacktip(T,small);
   const plan=plans[id],p=plan.profile, z0=p[0][0], z1=p.at(-1)[0];
   const solid=batch(T),filmy=small?solid:batch(T);
   const pressure=id===2?.024:.011;
@@ -441,34 +624,140 @@ function makeGeometry(T,id,small){
   }
   return small?[solid.finish()]:[solid.finish(),filmy.finish()];
 }
-// The travelling curvature wave is evaluated in object space and applied to
-// all connected pieces. Its derivative also tilts the normal, so specular
-// reflections travel along the flexing peduncle instead of staying frozen.
+// The fin and body rhythms are not phase-locked. Tang and idol use broad
+// paired-fin strokes at low speed, while a reef shark powers nearly every
+// stroke with its tail. Rates are cycles/s, all delays use game seconds.
+const swimStyles=[
+ // head, tail, shoulder, gill, rest Hz, fast Hz, resting bend, tail bend, phase lag, wing reach, wing Hz, gill Hz, powered interval
+ [ .876,-1.01,.266,.35,.59,2.65,.139,.925,5.54,.091,1.13,1.24,2.54],
+ [ .981,-1.17,.401,.485,.49,2.29,.119,.84,4.89,.120,1.46,1.01,3.4],
+ [1.023,-1.12,.297,.381,.27,1.72,.083,.728,5.21,.168,.53,.75,4.3],
+ [ .954,-1.01,.217,.301,.42,2.04,.105,.791,4.82,.11,1.36,1.04,3.14],
+ [1.754,-1.758,.708,.944,.32,1.54,.237,.716,5.92,.019,.33,.61,5.47]
+];
+function swimRig(T,id,seed){
+  const [head,tail,hinge,gill,slow,fast,idleBend,fullBend,lag,throwWidth,scullRate,gillRate,period]=swimStyles[id];
+  const shark=id===4,lion=id===2,disk=id===1||id===3;
+  const spine=Array.from({length:17},()=>new T.Vector4());
+  const ds=(head-tail)/16,mid=Math.round(head/ds),timescale=1+.071*cos(seed*2.3);
+  // Spine entries are x/y/z displacements relative to the undeformed
+  // centreline and the tangent yaw. Pitch lag is reconstructed in shader.
+  const shape=new T.Vector4(head,1/ds,hinge,gill);
+  const swim=new T.Vector4(),fin=new T.Vector4(),detail=new T.Vector4();
+  const uniforms={uSpine:{value:spine},uShape:{value:shape},uSwim:{value:swim},
+    uFin:{value:fin},uFishDetail:{value:detail},uWaterClock:{value:0}};
+  let travel=seed,fan=seed*.813,breathPhase=seed*1.7,cycle=seed,elapsed=0;
+  let cruise=0,steer=0,tilt=0,active=0,flight=0,lastCruise=0,bank=0;
+  function update(dt,speed,t,options={}){
+    dt=limit(Number(dt)||0,0,.12);
+    elapsed+=dt;
+    const follow=rate=>1-exp(-rate*dt);
+    const request=limit((abs(Number(speed))||0)/(shark?10.7:9.25));
+    const acceleration=limit((request-lastCruise)/max(.001,dt)*.27,-1,1);
+    lastCruise=request;
+    cruise+=(request-cruise)*follow(request>cruise?7.8:3.96);
+    active+=(acceleration-active)*follow(acceleration>active?9.31:4.05);
+    const turn=limit((Number(options.turn)||0)*.63,-1,1);
+    steer+=(turn-steer)*follow(shark?5.2:7.87);
+    const pitch=limit(Number(options.pitch)||0,-1.5,1.5);
+    tilt+=(pitch-tilt)*follow(shark?4.7:6.9);
+    const vertical=limit(pitch-tilt,-.65,.65);
+    flight+=(limit(+options.outOfWater||0)-flight)*follow(13.9);
+    cycle=(cycle+dt*TAU/period*timescale*(.84+.47*cruise))%TAU;
+    const flutter=.5+.5*sin(cycle+.32*sin(cycle*.69+seed));
+    const glide=smooth(.63,.993,flutter)*(shark?.43:lion?.85:.65)*(1-.81*cruise);
+    const drive=limit(1-glide+.47*active+.32*abs(steer),.19,1.25);
+    // Deceleration creates a stretched glide; re-enter the next power
+    // stroke continuously, so a stopped player never snaps back to neutral.
+    const load=limit(cruise+.32*max(0,active)+.142*abs(steer));
+    const frequency=mix(slow,fast,load**.77)*timescale*(.65+.35*drive);
+    travel=(travel+dt*TAU*frequency*(1-.44*flight))%TAU;
+    fan=(fan+dt*TAU*scullRate*timescale*(1+.48*load+.15*abs(steer))*(1-.68*flight))%TAU;
+    breathPhase=(breathPhase+dt*TAU*gillRate*timescale*(1+.33*cruise)*(1-.71*flight))%TAU;
+    const amp=(idleBend+(fullBend-idleBend)*load**.72)*drive*(1-.54*flight);
+    const headSwing=-amp*(shark?.114:.086)*sin(travel-lag*.79);
+    const tailForce=shark?1.58:lion?2.63:disk?2.37:1.93;
+    const lagPitch=vertical*.94+(shark?.014:.021)*sin(travel-.4)+.026*flight*sin(travel+1.2);
+    const turnFlex=steer*(shark?.81:.69)*(1-.49*flight);
+    const antiRoll=-(turn-steer)*.095;
+    bank+=(antiRoll+.024*(1-.86*cruise)*sin(fan+1.1)+sin(travel)*amp*.04-bank)*follow(7.68);
+    for(let n=0;n<=16;n++){
+      const u=n*.0625,a=u**tailForce;
+      // The peduncle leads the tip of the caudal fin. The upper skull
+      // counter-yaws at a much smaller amplitude than the tail.
+      const theta=headSwing+amp*a*sin(travel-lag*u)+turnFlex*(.44-u);
+      const point=spine[n];point.w=theta;
+      if(!n){point.x=point.y=point.z=0;continue}
+      const before=spine[n-1],yaw=.5*(before.w+theta),angle=lagPitch*(.45-(n-.5)*.0625);
+      const projected=ds*cos(angle);
+      point.x=before.x-projected*sin(yaw);
+      point.y=before.y-ds*sin(angle);
+      point.z=before.z+ds-projected*cos(yaw);
+    }
+    const {x:cx,y:cy,z:cz}=spine[mid];
+    for(const v of spine){v.x-=cx;v.y-=cy;v.z-=cz}
+    swim.set(travel,lagPitch,bank,steer);
+    const paddle=throwWidth*(1-(shark?.63:.50)*cruise)*(1-.86*flight);
+    const tuck=(shark?.012:lion?.207:.075)*limit(cruise*.79+.92*flight);
+    fin.set(fan,paddle,tuck,tilt);
+    const breath=(shark?.011:.034)*(1-flight)*(.54*sin(breathPhase)+.21*sin(2*breathPhase-.57)+.42);
+    detail.set(breath,flight,cruise,shark?2:lion?1:0);
+    uniforms.uWaterClock.value=Number.isFinite(t)?t:elapsed;
+  }
+  update(0,0,0);
+  return {uniforms, update};
+}
 const vertexRig=`
 attribute vec3 aFishRig;
-uniform vec4 uFish;   // phase, cruise ratio, turn, ascent
+uniform vec4 uSpine[17];
+uniform vec4 uShape;   // anatomical limits and gill/pectoral placement
+uniform vec4 uSwim;    // phase, pitch lag, bank, cornering
+uniform vec4 uFin;     // sculling phase, stroke width, tuck, angle of attack
+uniform vec4 uFishDetail; // breathing, air fraction, cruise, morphology
 uniform float uWaterClock;
 varying vec3 vFishRig;
 varying vec3 vFishWorld;
-float bendFish(float z){
-  float b=clamp((.72-z)*.54,0.,1.06);
-  float reach=b*b*(.89+.14*b);
-  float amp=(.113+.226*uFish.y)*reach;
-  return amp*sin(uFish.x-b*4.57)-reach*.25*uFish.z+.014*sin(uFish.x-.85)*(1.-b);
-}
+`;
+const alignVertex=`
+float wing=abs(aFishRig.x);
+float shoulder=mix(position.z,uShape.z,wing);
+float station=clamp((uShape.x-shoulder)*uShape.y,0.,16.);
+int jointIdx=int(min(15.,floor(station)));
+vec4 jointPose=mix(uSpine[jointIdx],uSpine[jointIdx+1],station-float(jointIdx));
+float theta=jointPose.w;
+float pitchLag=uSwim.y*(.45-station*.0625);
+float bankAngle=uSwim.z*(1.-.56*station*.0625);
+vec3 cR=cos(vec3(theta,pitchLag,bankAngle)),sR=sin(vec3(theta,pitchLag,bankAngle));
+mat3 fishRot=mat3(cR.x,0.,-sR.x,0.,1.,0.,sR.x,0.,cR.x)
+            *mat3(1.,0.,0.,0.,cR.y,-sR.y,0.,sR.y,cR.y)
+            *mat3(cR.z,sR.z,0.,-sR.z,cR.z,0.,0.,0.,1.);
+objectNormal=fishRot*objectNormal;
 `;
 const moveVertex=`
 vFishRig=aFishRig;
-float tail=clamp((.45-position.z)*.63,0.,1.);
-float stroke=sin(uFish.x*.76+position.z*3.8+position.y*1.74);
-float fan=sin(uFish.x*1.37+position.z*6.8+position.y*4.7);
-float fanning=abs(aFishRig.x);
-float flex=aFishRig.y;
-transformed.x+=bendFish(position.z)+aFishRig.x*(stroke*.082-.041*uFish.y)
-              +flex*.023*fan;
-transformed.y+=tail*tail*(.024*sin(uFish.x-2.)-.11*uFish.w)+fanning*(.044*stroke+.013*fan);
-transformed.z+=tail*tail*(.019+.052*uFish.y)*(.5+.5*cos(uFish.x*2.-tail*7.8))
-              +fanning*.026*stroke;
+float membrane=aFishRig.y;
+float handed=sign(aFishRig.x);
+float shark=step(1.5,uFishDetail.w);
+float lion=1.-step(.49,abs(uFishDetail.w-1.));
+float cadence=uFin.x+2.2*position.z+position.y*(1.6+1.9*lion)+.22*handed;
+float stroke=sin(cadence),recovery=cos(cadence);
+float flutter=sin(2.*uFin.x+4.2*position.z+6.7*position.y);
+float tension=1.-.27*uSwim.w*handed;
+float gliding=uFishDetail.z;
+float swing=uFin.y*tension;
+float gills=(position.z-uShape.w)*8.1;
+float ventilate=uFishDetail.x*exp(-gills*gills);
+transformed.x*=1.+ventilate;
+transformed.y*=1.+.47*ventilate;
+transformed.x+=aFishRig.x*(swing*(.75*stroke+.12*flutter)-uFin.z)
+              +membrane*(.013+.015*lion)*flutter*(1.-.63*shark);
+transformed.y+=wing*(swing*(.57*recovery+.105*flutter)-(.036+.045*shark)*uFin.w
+              +handed*uSwim.w*(.036+.051*shark)-uFishDetail.y*(.058+.045*lion));
+transformed.z+=wing*(swing*(.44*recovery-.07*stroke)-uFin.z*.65);
+// Rotation about the sampled centreline (rather than independently
+// waving each membrane) keeps fin bases, cornea and mouth attached.
+transformed=fishRot*(transformed-vec3(0.,0.,shoulder))
+  +vec3(0.,0.,shoulder)+jointPose.xyz;
 vFishWorld=(modelMatrix*vec4(transformed,1.)).xyz;
 `;
 const fragHeader=`
@@ -508,7 +797,7 @@ float sZ=vFishWorld.z-.32*vFishWorld.y;
 float waterA=sin(sX*5.3+sZ*2.1+sin(sZ*4.+uWaterClock*.64)*1.43+uWaterClock*.85);
 float waterB=sin(sZ*6.1-sX*.7+sin(sX*4.7-uWaterClock*.51)*1.5-uWaterClock*.49);
 float sunWeb=smoothstep(.771,.991,waterA*.52+waterB*.48);
-outgoingLight*=1.+sunWeb*.23;
+outgoingLight*=1.+sunWeb*.23*(1.-smoothstep(-.22,.06,vFishWorld.y));
 outgoingLight+=diffuseColor.rgb*(.106+.081*fishWing)+fishFlash*vec3(1.8,2.0,2.1);
 outgoingLight+=vec3(.18,.36,.42)*glimmer*(.17+.23*fishBody+.25*fishEye);
 `;
@@ -516,11 +805,11 @@ function material(T,tex,uniforms,fin,small){
   const m=new T.MeshStandardMaterial({map:tex,vertexColors:true,side:T.DoubleSide,roughness:fin?.57:.49,metalness:.035,
     transparent:fin,depthWrite:!fin});
   m.forceSinglePass=true;
-  m.customProgramCacheKey=()=>small?'reef-school-v2':'reef-hero-v2';
+  m.customProgramCacheKey=()=>small?'reef-school-v3':'reef-hero-v3';
   m.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
     shader.vertexShader=vertexRig+shader.vertexShader
-      .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nobjectNormal.z-=objectNormal.x*(bendFish(position.z+.008)-bendFish(position.z-.008))*62.5;')
+      .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n'+alignVertex)
       .replace('#include <begin_vertex>','#include <begin_vertex>\n'+moveVertex);
     shader.fragmentShader=fragHeader+shader.fragmentShader
       .replace('#include <map_fragment>',fishColor)
@@ -533,34 +822,18 @@ function material(T,tex,uniforms,fin,small){
 const libraries=new WeakMap();
 let serial=0;
 function spawn(T,value,small){
-  const id=limit(Number(value)|0,0,3);
+  const id=limit(Number(value)|0,0,4);
   const entry=entryFor(T,id);
   entry.advance();
   const geoKey=small?'school':'hero',geometries=entry[geoKey]??=makeGeometry(T,id,small);
   const root=new T.Group();root.name=FISH_SPECIES[id].name;
-  const state=new T.Vector4(((serial++*.61803398875)%1)*TAU,0,0,0);
-  const uniforms={uFish:{value:state},uWaterClock:{value:0}};
+  const {uniforms,update}=swimRig(T,id,((serial++*.61803398875)%1)*TAU);
   const materials=[];
   geometries.forEach((geo,i)=>{
     const mat=material(T,entry.tex,uniforms,i>0,small);
     const child=new T.Mesh(geo,mat);child.name=i?'Fin membranes':'Body';child.renderOrder=i?2:0;
     materials.push(mat);root.add(child);
   });
-  const rate=[1.01,1.04,.76,.89][id];
-  let elapsed=0;
-  function update(dt,speed,t,options={}){
-    dt=limit(Number(dt)||0,0,.12);
-    elapsed+=dt;
-    const time=Number.isFinite(t)?t:elapsed;
-    const target=limit((Math.abs(speed)||0)/11);
-    state.y+=(target-state.y)*(1-exp(-6.75*dt));
-    state.z+=(limit(Number(options.turn)||0,-1,1)-state.z)*(1-exp(-8.2*dt));
-    state.w+=(limit(Number(options.pitch)||0,-1,1)-state.w)*(1-exp(-5.7*dt));
-    state.x+=dt*rate*(3.78+11.49*state.y+.46*sin(time*1.2)+.49*abs(state.z));
-    // 100 whole cycles avoid losing floating-point phase precision in long sessions.
-    if(state.x>TAU*100)state.x-=TAU*100;
-    uniforms.uWaterClock.value=time;
-  }
   function dispose(){
     root.removeFromParent();
     for(const m of materials)m.dispose();

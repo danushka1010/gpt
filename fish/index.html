@@ -7,10 +7,10 @@
 <meta name="description" content="Выбери рыбу и исследуй коралловую лагуну. Сыграй один или пригласи друга в свой риф по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=2">
 </head>
 <body data-view="loading">
-<canvas id="scene" aria-label="Подводная лагуна"></canvas>
+<canvas id="scene" aria-label="Подводный мир"></canvas>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <defs>
     <symbol id="crest" viewBox="0 0 110 66">
@@ -70,7 +70,7 @@
   <section id="title" class="panel" aria-labelledby="gameName">
     <svg class="icon emblem"><use href="#crest"/></svg>
     <h1 id="gameName">Тихий <i>риф</i></h1>
-    <p class="intro">Исследуй лагуну и собирай<br>светящиеся ракушки.</p>
+    <p class="intro">Открытый океан без заданий.<br>От солнечных отмелей до глубоких ущелий.</p>
     <div class="actions">
       <button class="action primary" type="button" id="solo"><svg class="icon"><use href="#fish"/></svg>Играть одному<svg class="icon arrow"><use href="#next"/></svg></button>
       <button class="action" type="button" id="multi"><svg class="icon"><use href="#school"/></svg>Мультиплеер<svg class="icon arrow"><use href="#next"/></svg></button>
@@ -128,11 +128,7 @@
 
   <section id="hud" aria-label="Показатели погружения">
     <div class="mission">
-      <div class="progress">
-        <svg class="icon"><use href="#shell"/></svg>
-        <strong id="score">0</strong><span class="fraction">/ <span id="total">0</span></span>
-        <span class="prize-label">Ракушки</span>
-      </div>
+      <div class="progress"><svg class="icon"><use href="#depthIcon"/></svg><span class="prize-label">Открытый океан</span></div>
       <div id="goal"><svg id="bearing" class="icon" role="img" hidden><use href="#next"/></svg><span id="clue"></span></div>
     </div>
     <div class="hud-tools">
@@ -147,7 +143,7 @@
       <div id="stick" role="group" aria-label="Двигай джойстик, чтобы плыть"><span></span></div>
       <div class="touch-buttons">
         <button id="sprintBtn" type="button" data-key="ShiftLeft" aria-label="Ускорение"><svg class="icon"><use href="#sprint"/></svg></button>
-        <button type="button" data-key="Space" aria-label="Всплыть"><svg class="icon"><use href="#rise"/></svg></button>
+        <button type="button" data-key="Space" aria-label="Всплыть и выпрыгнуть"><svg class="icon"><use href="#rise"/></svg></button>
         <button type="button" data-key="KeyC" aria-label="Нырнуть"><svg class="icon invert"><use href="#rise"/></svg></button>
       </div>
     </div>
@@ -164,23 +160,23 @@
   <button class="tool round" id="closeHelp" type="button" aria-label="Закрыть"><svg class="icon"><use href="#close"/></svg></button>
   <h2 id="helpTitle">Управление</h2>
   <dl class="pointer">
-    <div><dt>Плыть и поворачивать</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
-    <div><dt>Всплыть</dt><dd><kbd>Пробел</kbd></dd></div>
+    <div><dt>Плыть по взгляду / в стороны</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
+    <div><dt>Всплыть и выпрыгнуть</dt><dd><kbd>Пробел</kbd></dd></div>
     <div><dt>Нырнуть</dt><dd><kbd>C</kbd> или <kbd>Ctrl</kbd></dd></div>
     <div><dt>Ускориться</dt><dd><kbd>Shift</kbd></dd></div>
-    <div><dt>Осмотреться</dt><dd>Мышь или Q / E</dd></div>
+    <div><dt>Осмотреться</dt><dd>Мышь · клик по воде фиксирует курсор</dd></div>
     <div><dt>Приблизить / отдалить</dt><dd>Колесо мыши</dd></div>
     <div><dt>Пауза</dt><dd><kbd>Esc</kbd></dd></div>
   </dl>
   <dl class="touch">
-    <div><dt>Плыть и поворачивать</dt><dd>Левый джойстик</dd></div>
+    <div><dt>Плыть по взгляду / в стороны</dt><dd>Левый джойстик</dd></div>
     <div><dt>Всплыть / нырнуть</dt><dd>Стрелки справа</dd></div>
     <div><dt>Ускориться</dt><dd><svg class="icon"><use href="#sprint"/></svg></dd></div>
     <div><dt>Осмотреться</dt><dd>Проведи по воде</dd></div>
   </dl>
-  <p>Подплывай к светящимся ракушкам. В игре вдвоём у вас общий счёт.</p>
+  <p>Смотри мышью, а W ведёт рыбу в направлении взгляда. Для прыжка удерживай пробел при подъёме к поверхности.</p>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./main.mjs"></script>
+<script type="module" src="./main.mjs?v=2"></script>
 </body>
 </html>

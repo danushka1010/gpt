@@ -1,4 +1,4 @@
-// These four hand-drawn profile plates follow the mesh order in fish.mjs.
+// These five hand-drawn profile plates follow the mesh order in fish.mjs.
 const species = [
   ["Рыба-клоун","Amphiprion ocellaris",`
     <path fill="#f18532" stroke="#382836" stroke-width="2.8" d="M27 21C31 9 51 10 56 15Q69 13 72 25L69 39Q59 49 51 46L29 45Z"/>
@@ -28,9 +28,17 @@ const species = [
     <path fill="#19202a" d="M20 33Q27 21 39 11Q30 31 47 54L41 59Q38 48 26 44Q21 42 20 33ZM51 13Q66 20 70 34Q65 45 55 49Q61 31 51 13Z"/>
     <path fill="url(#prism3)" d="M40 11Q45 9 51 13Q61 31 55 49L49 53Q34 31 40 11Z"/>
     <path fill="#ffcf34" d="M14 38L20 33L23 41Z"/>
-    <circle cx="27" cy="30" r="2.8" fill="#091622" stroke="#fabc52" stroke-width="1.2"/><circle cx="26.6" cy="29.6" r=".9" fill="#fffdf1"/>`]
+    <circle cx="27" cy="30" r="2.8" fill="#091622" stroke="#fabc52" stroke-width="1.2"/><circle cx="26.6" cy="29.6" r=".9" fill="#fffdf1"/>`],
+  ["Рифовая акула","Carcharhinus melanopterus",`
+    <path fill="#97b4be" d="M31 25Q41 12 51 9Q47 16 50 24L66 28L74 23L73 29L78 29Q85 18 98 14L94 20L91 20L92 22L84 31Q89 37 91 46Q87 46 78 35L68 36L72 41L61 37L44 40L25 39L7 35Q2 35 2 32Q13 25 31 25Z"/>
+    <path fill="url(#prism4)" d="M2 32Q18 19 41 22Q54 23 78 29L83 31L78 34Q55 36 30 39Q14 39 7 35Q2 35 2 32Z"/>
+    <path fill="#eff5ee" d="M2 33Q17 32 37 34Q53 34 78 32Q65 34 55 37Q20 44 7 35Q2 35 2 33Z"/>
+    <path fill="#d4e2df" d="M37 32Q45 37 51 47L47 47L30 35Z"/>
+    <path fill="#233541" d="M41 14Q46 10 51 9L49 15Z M88 19Q92 15 98 14L94 20Z M86 41L90 41L91 46Q88 46 86 41Z M44 44L49 44L51 47L47 47Z"/>
+    <path fill="none" stroke="#3c5560" stroke-width="1.2" d="M20 28Q24 32 21 35M23 27Q27 31 24 35M26 27Q30 31 27 35M29 27Q33 31 30 35M32 27Q36 31 33 35M7 34Q10 36 14 34"/>
+    <circle cx="13" cy="30.5" r="1.95" fill="#132936"/><circle cx="12.7" cy="29.8" r=".67" fill="#f6ffff"/>`]
 ];
-const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"]];
+const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"]];
 const $=id=>document.getElementById(id);
 const setText=(id,value)=>{
   if(value===undefined || value===null) return;
@@ -95,7 +103,7 @@ export function createUI(callbacks={}) {
     $("enter").hidden=!connected;
     if(state==="idle") input.value="";
     output.value=codeFrom(code) || code;
-    setText("lobbyText",state==="idle"?"Соберите все ракушки и зажгите два маяка.":text);
+    setText("lobbyText",state==="idle"?"Создайте лобби или введите код друга.":text);
     setText("waitLabel",state==="connecting"?"Подключение…":role==="guest"?"Ждём ведущего":"Ждём друга");
     if(state==="error" && (view==="play" || view==="pause")) notify(text);
   }

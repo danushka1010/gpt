@@ -1,6 +1,6 @@
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/room";
-const sign="#f132ab", WRAP=0x1000000;
+const sign="#f263bc", sharkSign="#80acb6", WRAP=0x1000000, WORLD_SCALE=4;
 const bound=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(a,b,t)=>a+(b-a)*t;
 const valid=(x,a,b)=>typeof x==="number"&&Number.isFinite(x)&&x>=a&&x<=b;
 const unitAngle=(x)=>Math.atan2(Math.sin(x),Math.cos(x));
@@ -13,18 +13,18 @@ function decode(v){
     !Number.isInteger(v.l[3])||v.l[3]<0||v.l[3]>3||
     !Array.isArray(v.p)||v.p.length!==3||!v.p.every(a=>valid(a,-64,64))||
     !valid(v.y,-10,10)||!valid(v.g,1,2)||!valid(v.s,0,16)||typeof v.a!=="boolean")return null;
-  return {p:v.p.slice(), yaw:v.y, pitch:(v.g-1.5)*Math.PI, speed:v.s, species:v.l[3], tick:parseInt(v.l[1].slice(1),16),active:v.a};
+  return {p:v.p.map(n=>n*WORLD_SCALE), yaw:v.y, pitch:(v.g-1.5)*Math.PI, speed:v.s, species:v.l[2]===sharkSign?4:v.l[3], tick:parseInt(v.l[1].slice(1),16),active:v.a};
 }
 function encode(x,clock){
-  const v={k:"pose",p:x.p.map(n=>Math.round(n*100)/100),y:unitAngle(x.yaw),g:1.5+bound(x.pitch, -Math.PI/2,Math.PI/2)/Math.PI,
-    s:bound(x.speed,0,16),a:!!x.active,l:[sign,"#"+((Math.floor(clock)&(WRAP-1)).toString(16).padStart(6,"0")),"#ffffff",bound(x.species|0,0,3),0,0,0]};
+  const v={k:"pose",p:x.p.map(n=>Math.round((n/WORLD_SCALE)*100)/100),y:unitAngle(x.yaw),g:1.5+bound(x.pitch, -Math.PI/2,Math.PI/2)/Math.PI,
+    s:bound(x.speed,0,16),a:!!x.active,l:[sign,"#"+((Math.floor(clock)&(WRAP-1)).toString(16).padStart(6,"0")),x.species===4?sharkSign:"#ffffff",x.species===4?0:bound(x.species|0,0,3),0,0,0]};
   return decode(v)?v:null;
 }
 export class SwimmerTimeline {
   constructor(){this.reset();}
   reset(){this.samples=[];this.lastTick=-1;this.lastArrival=0;this.stream=0;this.offset=0;this.delay=390;this.playhead=NaN;this.display=null;this.duplicates=0;}
   push(s,at){
-    if(!s||!Array.isArray(s.p)||s.p.length!==3||!s.p.every(n=>valid(n,-60,60)))return false;
+    if(!s||!Array.isArray(s.p)||s.p.length!==3||!s.p.every(n=>valid(n,-250,250)))return false;
     const last=this.samples.at(-1);
     const delta=this.lastTick<0?0:((s.tick-this.lastTick+WRAP/2+WRAP)%WRAP)-WRAP/2;
     if(last&&delta<=0){this.duplicates++;return false;}
@@ -76,7 +76,7 @@ export class SwimmerTimeline {
         const elapsed=bound(drawTime-latest.t,0,210);
         const d=Math.max(60,latest.t-a.t),e=elapsed*(1-elapsed/420);
         const dv=latest.p.map((p,j)=>(p-a.p[j])*1000/d);
-        const scale=Math.min(1,11/(Math.hypot(...dv)||1));
+        const scale=Math.min(1,12.2/(Math.hypot(...dv)||1));
         for(let j=0;j<3;j++)goal.p[j]+=dv[j]*scale*e/1000;
         if(elapsed>=209)goal.speed*=Math.exp(-(drawTime-latest.t-209)/160);
       }
@@ -179,3 +179,5 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onCo
     beacon:i=>{if(own(i))event({k:"damage",id:i});},
     sync:(ids)=>event({k:"sync",p:[...ids].filter(own).slice(0,64),d:[]})};
 }
+
+export const poseWire={encode,decode};
