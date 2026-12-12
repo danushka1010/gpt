@@ -345,11 +345,12 @@ function whiteShark(T,mako=false){
   };
   const mesh=new T.Mesh(geometry,material);mesh.name='Body';if(mako)mesh.scale.set(.71,.77,.80);root.add(mesh);
   let cycle=1.17,flex=0,drive=0;
-  function animate(dt,t,speed,yawRate,gape,opacity,live=1){
-    drive=mix(drive,clamp((speed-1)/(mako?13.2:8.7)),1-exp(-dt*8));
-    flex=mix(flex,clamp(yawRate*.85,-1,1),1-exp(-dt*6));
+  function animate(dt,t,speed,yawRate,gape,opacity,live=1,sharedPhase){
+    const wantDrive=clamp((speed-1)/(mako?13.2:8.7)),wantFlex=clamp(yawRate*.85,-1,1);
+    drive=sharedPhase==null?mix(drive,wantDrive,1-exp(-dt*8)):wantDrive;
+    flex=sharedPhase==null?mix(flex,wantFlex,1-exp(-dt*6)):wantFlex;
     // Keep both halves of the slower vertical cycle continuous.
-    cycle=(cycle+dt*2*PI*live*(.42+(mako?1.65:1.18)*drive**.78)*(1+.08*sin(1.31*t)))%(4*PI);
+    cycle=(sharedPhase??(cycle+dt*2*PI*live*(.42+(mako?1.65:1.18)*drive**.78)*(1+.08*sin(1.31*t))))%(4*PI);
     const a=live*(.293+.417*drive**.61)*(.88+.12*sin(1.41*t));
     const sweep=((mako?.225:.19)+.09*(1-drive))*(1-.56*abs(flex));
     // Integrating joint tangents rather than translating the tail keeps
@@ -404,12 +405,39 @@ export function makeMako(T){
 // Each 80 m territory covers five reef tiles on a side. The nursery and
 // the route out to the first sinkhole are naturally outside hunting grounds.
 const GROUND_SIZE=80, OCCUPANCY=.16, APPROACH_DELAY=1.75;
-function hasResident(i,j){
+function residentHash(i,j){
   let s=(Math.imul(i,0x9e3779b1)+Math.imul(j,0x85ebca77)+0xaca1f00d)|0;
   s=Math.imul(s^(s>>>16),0x7feb352d);
   s=Math.imul(s^(s>>>15),0x846ca68b);
-  return ((s^(s>>>16))>>>0)<4294967296*OCCUPANCY;
+  return (s^(s>>>16))>>>0;
 }
+const hasResident=(i,j)=>residentHash(i,j)<4294967296*OCCUPANCY;
+
+// A co-op territory has an authored-by-seed route rather than a private
+// chase. The chart consults the permanent seabed, not each camera's
+// streamed coral/collision grid. Both clients choose the same clear route.
+function sharedRoute(reef,i,j){
+  const h=residentHash(i,j);
+  if(h>=4294967296*OCCUPANCY)return null;
+  const angle=(h&1023)/1024*2*PI,c=cos(angle),s=sin(angle);
+  const turn=(h&1024)?1:-1, phase0=(h>>>11)%1024/1024*2*PI;
+  const cx=i*GROUND_SIZE,cz=j*GROUND_SIZE;
+  for(let k=0;k<9;k++){
+    const offset=(k?8+(k>4?6:0):0),bearing=angle+(k-1)*PI*.64;
+    const x=cx+offset*sin(bearing),z=cz+offset*cos(bearing);
+    const rx=k>4?9.8:12.6,rz=k>4?7.7:10.3;
+    let highest=-Infinity;
+    for(let n=0;n<48;n++){
+      const a=n*PI/24,u=rx*sin(a),v=rz*cos(a),X=x+c*u-s*v,Z=z+s*u+c*v;
+      // Include a strip around the centreline for the nose and fins.
+      highest=max(highest,reef.height(X,Z),reef.height(X+(X-x)*.22,Z+(Z-z)*.22));
+      if(highest> -9.3)break;
+    }
+    if(highest<= -9.3)return {x,y:max(-6.8,highest+3.55),z,rx,rz,c,s,turn,phase0};
+  }
+  return null;
+}
+const SHARED_SINK=5.12,SHARED_REST=180,TWO_PI=2*PI;
 
 // Predation is local fauna, not another network peer. A charge locks its
 // bearing; moving across its path after the tell is a reliable dodge.
@@ -421,6 +449,8 @@ export function makePredator(T,scene,reef){
   let signed=1,pursuit=0,deathRoll=0;
   let ground=null,resident=null,elapsed=0,dwell=0;
   const quietUntil=new Map();
+  let shared=false,sharedId=null,route=null,showing=false,sharedNow=0,lastHit='',lastWarn=-Infinity;
+  const sharedDeaths=new Map();
   function locate(p){
     const i=Math.floor(p.x/GROUND_SIZE+.5),j=Math.floor(p.z/GROUND_SIZE+.5);
     if(ground?.i===i&&ground.j===j)return;
@@ -460,6 +490,7 @@ export function makePredator(T,scene,reef){
     rest=wait=warn=speed=jaw=bank=pitch=yaw=bites=passes=pursuit=stuck=opacity=0;
     turnBias=0;side=signed=1;
     ground=resident=null;elapsed=dwell=0;quietUntil.clear();
+    shared=false;sharedId=route=null;showing=false;sharedNow=0;lastHit='';lastWarn=-Infinity;sharedDeaths.clear();
   }
   function enter(p,heading){
     // Pick a submerged approach from outside close view. On a shelf
@@ -494,11 +525,99 @@ export function makePredator(T,scene,reef){
   }
   function repel(){
     if(!root.visible||root.userData.dead)return false;
+    // A local bite must not bend the shared route on only one screen.
+    if(shared)return true;
     retreat(true);speed=max(speed,4.7);return true;
   }
   function kill(){
     if(!root.visible||root.userData.dead)return false;
+    if(shared)return killShared(sharedId,sharedNow);
     root.userData.dead=true;deathRoll=bank;set('dead');return true;
+  }
+  function killShared(id,at){
+    if(typeof id!=='string'||!/^[-]?\d{1,9}:[-]?\d{1,9}$/.test(id)||!Number.isFinite(at))return false;
+    const old=sharedDeaths.get(id);
+    // Repeated packets may be late or reordered; use the first impact.
+    if(old!=null&&(at<=old-SHARED_REST||(at>=old&&at-old<SHARED_REST)))return false;
+    if(sharedDeaths.size>=96&&!sharedDeaths.has(id))sharedDeaths.delete(sharedDeaths.keys().next().value);
+    sharedDeaths.set(id,at);
+    if(shared&&sharedId===id&&at<=sharedNow){root.userData.dead=true;set('dead');}
+    return true;
+  }
+  function applySharedPose(t){
+    const q=t*.224+route.phase0,w=sin(q);
+    const a=route.turn*(q-.56*cos(q)),rate=route.turn*.224*(1+.56*w);
+    const u=route.rx*sin(a),v=route.rz*cos(a);
+    const du=route.rx*cos(a),dv=-route.rz*sin(a);
+    const drift=2*a+route.phase0,dy=1.86*cos(drift)*rate;
+    pos.set(route.x+route.c*u-route.s*v,route.y+.93*sin(drift),route.z+route.s*u+route.c*v);
+    // The vertical motion also has to close seamlessly each orbit.
+    yaw=atan2((route.c*du-route.s*dv)*rate,(route.s*du+route.c*dv)*rate);
+    pitch=atan2(dy,abs(rate)*hypot(du,dv));
+    course(yaw,pitch);
+    speed=hypot(rate*du,rate*dv,dy);
+    const angular=rate*route.rx*route.rz/(du*du+dv*dv);
+    bank=clamp(-angular*.55,-.38,.38)+.035*sin(t*.96);
+    const strike=smooth(.67,.93,w);
+    jaw=.041+.025*sin(t*2.3)+.76*strike;
+    return {angular,phase:t*4.37-1.48*cos(q)+route.phase0,strike,lap:Math.floor((q+PI*.5)/TWO_PI)};
+  }
+  function updateShared(dt,t,opts){
+    if(!Number.isFinite(t)||!Number.isFinite(dt)||dt<=0)return;
+    shared=true;sharedNow=t;time=t;
+    const a=opts?.anchor,p=opts?.position;
+    const x=a?.x??a?.[0],z=a?.z??a?.[2];
+    if(!Number.isFinite(x)||!Number.isFinite(z)){
+      root.visible=false;root.userData.dead=false;set('absent');return;
+    }
+    const i=Math.floor(x/GROUND_SIZE+.5),j=Math.floor(z/GROUND_SIZE+.5),id=i+':'+j;
+    if(id!==sharedId){
+      sharedId=id;route=sharedRoute(reef,i,j);showing=false;lastHit='';lastWarn=-Infinity;
+      root.userData.dead=false;
+    }
+    const deathAt=sharedDeaths.get(id);
+    const since=deathAt==null||t<deathAt?-1:t-deathAt;
+    const resting=since>=SHARED_SINK&&since<SHARED_REST;
+    if(!route||resting){
+      if(state!=='absent')set('absent');
+      root.visible=false;root.userData.dead=resting;showing=false;return;
+    }
+    const dead=since>=0&&since<SHARED_SINK;
+    const next=applySharedPose(dead?deathAt:t);
+    if(!showing){root.userData.life++;showing=true;}
+    const edge=GROUND_SIZE*.5-max(abs(x-i*GROUND_SIZE),abs(z-j*GROUND_SIZE));
+    const reveal=smooth(0,5,edge);
+    root.visible=reveal>.01;root.userData.dead=dead;opacity=reveal;
+    let live=1;
+    if(dead){
+      if(state!=='dead')set('dead');
+      age=since;
+      const coast=exp(-since*1.82),drift=(1-coast)/1.82;
+      pos.addScaledVector(forward,drift*speed);
+      speed*=coast;
+      pos.y=max(reef.height(pos.x,pos.z)+1.05,pos.y-(.11+.19*smooth(.2,1.7,since))*since);
+      pitch=mix(pitch,-.154,smooth(0,1.6,since));
+      bank=mix(bank,route.turn*2.74,smooth(0,2.4,since));
+      jaw=mix(jaw,.31,smooth(0,.74,since));opacity*=1-smooth(3,SHARED_SINK,since);
+      live=exp(-since*3);
+    }else{
+      const attack=next.strike>.28;
+      const nextState=attack?'lunge':'patrol';
+      if(state!==nextState){set(nextState);if(attack)passes++;}
+      age+=dt;
+      if(reveal>.55&&p&&opts.alive){
+        const distance=pos.distanceToSquared(p);
+        if(distance<196&&t-lastWarn>12){lastWarn=t;opts.onWarn?.();}
+        const key=id+':'+next.lap;
+        if(attack&&distance<23.04&&key!==lastHit&&!reef.refugeAt?.(p.x,p.y,p.z)){
+          jawOrigin.copy(pos).addScaledVector(forward,1.72);jawOrigin.y-=.04;
+          if(opts.onBite?.(jawOrigin,forward,.99+speed*min(.04,dt)*.86)){lastHit=key;bites++;}
+        }
+      }
+    }
+    clearance=pos.y-bottom(pos.x,pos.z);
+    root.rotation.set(-pitch,yaw,bank,'YXZ');
+    shark.animate(dt,t,speed,next.angular,jaw,opacity,live,next.phase);
   }
   function step(dt,opts){
     const p=opts.position,V=opts.velocity;
@@ -631,6 +750,7 @@ export function makePredator(T,scene,reef){
   }
   function update(dt,t,opts){
     if(!opts?.position||!Number.isFinite(dt)||dt<=0)return;
+    if(shared)clear();
     dt=min(.12,dt);time=t;elapsed+=dt;locate(opts.position);
     const steps=Math.ceil(dt*31),before=yaw;
     for(let i=0;i<steps;i++)step(dt/steps,opts);
@@ -641,7 +761,7 @@ export function makePredator(T,scene,reef){
   function inspect(){
     return {state,age,visible:root.visible,position:pos.toArray(),yaw,pitch,bank,speed,jaw,life:root.userData.life,
       dead:root.userData.dead,passes,bites,clearance,stuck,opacity,ground:ground&&{...ground},resident,
-      dwell,wait:max(0,wait)};
+      dwell,wait:max(0,wait),sharedId:shared&&route?sharedId:null};
   }
-  return {root,update,clear,repel,kill,inspect,dispose:shark.dispose};
+  return {root,update,updateShared,clear,repel,kill,killShared,inspect,dispose:shark.dispose};
 }

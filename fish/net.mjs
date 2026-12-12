@@ -194,14 +194,23 @@ export class SwimmerTimeline {
 }
 
 const messages={missing:"Комната не найдена. Проверьте код и оставьте вкладку хозяина открытой.",full:"В комнате уже два игрока.",busy:"Сервер занят. Попробуйте ещё раз.",closed:"Хозяин закрыл комнату. Создайте новую.",service:"Не удалось связаться с сервером лобби."};
-export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{}}={}){
+export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{},onAdmin=()=>{},onAdminAccess=()=>{},onEcology=()=>{}}={}){
   let room=null, mode="idle", role="", linked=false, peerEpoch="", serial=0, timer=0, fails=0, lastTick="";
   let outbound=null, weather=0, remoteWeather=-1, nick="", chunks=profileChunks(""), chunkNo=0, remoteNick="";
   let lifeFrame=0,lifeKey="",woundDue=false;
+  let adminOut=null,adminSerial=0,lastAdmin=-1;
+  let grant=false,leased=false,grantSent=0,grantEpoch=0;
+  let guestWeatherOut=null,guestWeatherSeq=0,lastGuestWeather=-1,metaFrame=0;
+  let roomZero=0,worldOffset=null,lastWorldStamp=-1,unwrapped=0;
+  const ecologyOut=[],seenEcology=new Map();
   const incoming=new ProfileIn();
   const restPose={p:[0,-4.6,-18],yaw:0,pitch:0,speed:0,species:0,active:false};
   function resetPeer(){
-    lastTick="";remoteWeather=-1;incoming.reset();lifeFrame=0;lifeKey="";woundDue=false;
+    lastTick="";remoteWeather=-1;incoming.reset();lifeFrame=0;lifeKey="";woundDue=false;adminOut=null;lastAdmin=-1;
+    const hadAdmin=grant||leased;
+    grant=leased=false;grantSent=metaFrame=grantEpoch=0;guestWeatherOut=null;lastGuestWeather=-1;
+    ecologyOut.length=0;seenEcology.clear();worldOffset=null;lastWorldStamp=-1;unwrapped=0;
+    if(hadAdmin)onAdminAccess(false);
     if(remoteNick){remoteNick="";onProfile("");}
   }
   function setNickname(input){
@@ -209,8 +218,57 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     nick=value;chunks=profileChunks(nick);chunkNo=0;
   }
   function setWeather(mode){
-    if(!room||role!=="host")return false;
-    weather=bound(Number(mode)|0,0,3);return true;
+    if(!room)return false;
+    const next=bound(Number(mode)|0,0,3);
+    if(role==="host"){weather=next;return true;}
+    if(role!=="guest"||!linked||!leased)return false;
+    guestWeatherSeq=guestWeatherSeq%1023+1;
+    guestWeatherOut={value:(guestWeatherSeq<<2)|next,until:performance.now()+2400,frames:0};
+    return true;
+  }
+  function grantAdmin(on){
+    if(role!=="host"||!room||!linked)return false;
+    grant=!!on;grantEpoch=grantEpoch%2047+1;grantSent=0;onAdminAccess(grant);
+    return true;
+  }
+  function adminCommand(value){
+    const seq=value&1023,kind=(value>>>10)&3,target=(value&4096)?"guest":"host";
+    if(!seq||(kind!==1&&kind!==2)||(value&57344))return null;
+    let seed=2166136261^Math.imul(seq+kind,0x9e3779b9);
+    for(const glyph of room.code)seed=Math.imul(seed^glyph.charCodeAt(0),16777619);
+    return {seq,kind,target,seed:seed>>>0};
+  }
+  function sendAdmin(kind,target){
+    if(!room||!linked||(role!=="host"&&!(role==="guest"&&leased))||(kind!==1&&kind!==2)||(target!=="host"&&target!=="guest"))return null;
+    if(adminOut&&performance.now()<adminOut.until)return null;
+    adminSerial=adminSerial%1023+1;
+    const value=adminSerial|(kind<<10)|(target==="guest"?4096:0);
+    adminOut={value,until:performance.now()+4350,frames:0};
+    return adminCommand(value);
+  }
+  function observeWorldClock(stamp,now){
+    if(lastWorldStamp<0)unwrapped=stamp;
+    else{
+      const delta=((stamp-lastWorldStamp+WRAP/2+WRAP)%WRAP)-WRAP/2;
+      if(delta<0)return;
+      unwrapped+=delta;
+    }
+    lastWorldStamp=stamp;
+    const guess=unwrapped+72-now;
+    if(worldOffset===null)worldOffset=guess;
+    else worldOffset+=bound((guess-worldOffset)*.17,-28,28);
+  }
+  function worldTime(){
+    if(!room)return null;
+    if(role==="host")return Math.max(0,performance.now()-roomZero)*.001;
+    return worldOffset===null?null:Math.max(0,performance.now()+worldOffset)*.001;
+  }
+  function markEcology(mark){
+    if(!room||!linked||!Number.isInteger(mark)||mark<=0||mark>65535)return false;
+    if(ecologyOut.some(s=>s.mark===mark))return true;
+    if(ecologyOut.length===8)ecologyOut.shift();
+    ecologyOut.push({mark,until:performance.now()+3300,next:0});
+    return true;
   }
   function packet(){
     // Advance on transport ticks, not animation frames: every fragment really gets sent.
@@ -226,8 +284,22 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
       }
       lifeFrame++;
     }
+    // Use one existing metadata slot. Health, weather and names still
+    // interleave; repeats survive a skipped relay sample, not replayed damage.
+    metaFrame++;
+    const now=performance.now();
+    for(let i=ecologyOut.length-1;i>=0;i--)if(ecologyOut[i].until<=now)ecologyOut.splice(i,1);
+    const eco=ecologyOut.find(s=>s.next<=now);
+    if(eco&&metaFrame%3===0){m={i:31,value:eco.mark};eco.next=now+500;}
+    if(adminOut&&performance.now()<adminOut.until&&adminOut.frames++%4===0)m={i:28,value:adminOut.value};
+    if(role==="guest"&&guestWeatherOut&&performance.now()<guestWeatherOut.until&&guestWeatherOut.frames++%4===0){
+      m={i:30,value:guestWeatherOut.value};
+    }
+    if(role==="host"&&grantEpoch>0&&(grantSent<3||metaFrame%10===0)){
+      m={i:29,value:(grantEpoch<<1)|Number(grant)};grantSent++;
+    }
     if(!m){const i=chunkNo++%chunks.length;m={i,value:chunks[i]};}
-    return {p:encode(x,performance.now(),{...m,weather:role==="host"?weather:0}),e:[]};
+    return {p:encode(x,Math.max(0,performance.now()-roomZero),{...m,weather:role==="host"?weather:0}),e:[]};
   }
   function tell(state,text){mode=state;onLobby({state,text,role,code:room?"F-"+room.code:""});}
   function updatePresence(state){if(state!==linked){linked=state;onPresence(state);}}
@@ -256,7 +328,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
       const v=await ask(task==="create"?{a:"create"}:{a:"join",code:key});
       if(id!==serial){if(v.token)ask({...v,a:"leave"},true).catch(()=>{});return;}
       if(!CODE.test(v.code)||typeof v.token!=="string"||v.role!==role)throw Error("invalid");
-      room={code:v.code,token:v.token,role};
+      room={code:v.code,token:v.token,role};roomZero=performance.now();
       if(role==="host")tell("waiting","Передайте код другу. Он зайдёт по этой же ссылке.");
       timerFor(id,0);
     }catch(e){if(id===serial)fail(messages[e.code]||"Не удалось связаться с сервером. Проверьте интернет и попробуйте ещё раз.");}
@@ -280,6 +352,8 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
         const a=decode(v.frame?.p);
         if(a&&(`${a.tick}/${a.active}`!==lastTick)){
           lastTick=`${a.tick}/${a.active}`;
+          const now=performance.now();
+          if(role==="guest")observeWorldClock(a.tick,now);
           const name=incoming.push(a.meta);
           if(name!==remoteNick){remoteNick=name;onProfile(name);}
           // Only the relay's host peer may set weather. Guest packets never change the host's world.
@@ -287,6 +361,23 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
             remoteWeather=a.meta.weather;onWeather(remoteWeather);
           }
           onRemote(a,performance.now());
+          if((role==="guest"||role==="host"&&grant)&&a.meta?.i===28){
+            const event=adminCommand(a.meta.value);
+            if(event&&event.seq!==lastAdmin){lastAdmin=event.seq;onAdmin(event);}
+          }
+          if(role==="guest"&&a.meta?.i===29&&a.meta.value>=2&&a.meta.value<4096){
+            const next=!!(a.meta.value&1);
+            if(leased!==next){leased=next;if(!leased){guestWeatherOut=null;adminOut=null;}onAdminAccess(leased);}
+          }
+          if(role==="host"&&grant&&a.meta?.i===30&&a.meta.value>=4&&a.meta.value<4096){
+            const id=a.meta.value>>>2;
+            if(id!==lastGuestWeather){lastGuestWeather=id;weather=a.meta.value&3;onWeather(weather);}
+          }
+          if(a.meta?.i===31&&a.meta.value>0){
+            const mark=a.meta.value,prior=seenEcology.get(mark)??-Infinity;
+            if(now-prior>5000){seenEcology.set(mark,now);onEcology(mark,a);}
+            if(seenEcology.size>160)seenEcology.delete(seenEcology.keys().next().value);
+          }
         }
       }
       timerFor(id,connected?152:960);
@@ -298,7 +389,9 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   }
   addEventListener("pagehide",()=>leave(false));
   return {create:()=>start("create"),join:v=>start("join",String(v).toUpperCase().replace(/[\s-]/g,"").replace(/^F(?=.{8}$)/,"")),
-    leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,nickname:setNickname,weather:setWeather,pose:x=>{outbound=x;}};
+    leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,nickname:setNickname,weather:setWeather,admin:sendAdmin,
+    grantAdmin,worldTime,markEcology,adminAllowed:()=>role==="host"||role==="guest"&&leased,granted:()=>role==="host"?grant:leased,
+    pose:x=>{outbound=x;}};
 }
 
 export const poseWire={encode,decode,profileChunks};

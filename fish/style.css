@@ -544,3 +544,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 @media (max-height:430px) and (pointer:coarse){#energyHud{margin-top:4px}}
 
 .weather-audio{margin-top:12px;display:inline-flex;align-items:center;gap:7px;}
+
+.admin-events{margin-top:14px;padding:11px 12px;border:1px solid #73c1bc55;border-radius:15px;background:#69c9bd11;color:#d7f2ef}
+.admin-events[hidden]{display:none}
+.admin-events label{font-size:13px;font-weight:650;margin-right:8px}
+.admin-events select{background:#092b35;color:#e9fbf9;border:1px solid #8fc9bd70;border-radius:8px;padding:5px 8px;font:inherit;font-size:13px;max-width:61%}
+.admin-event-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.admin-event-grid button{padding:7px 8px;background:#2e706b73;border:1px solid #8ac4b97c;border-radius:9px;color:#effdf4;text-align:left;cursor:pointer}
+.admin-event-grid button:hover{background:#458b8099}
+.admin-event-grid button[disabled]{opacity:.52;cursor:default}
+.admin-event-grid small,.admin-event-grid b{display:block}.admin-event-grid small{margin-top:2px;color:#c5e7df}
+#adminEventStatus:empty{display:none}
+#adminEventStatus{display:block;margin:6px 0 0}
+
+.admin-grant{margin-top:7px;padding:7px 10px;border:1px solid #8bc6bb5a;border-radius:9px;}
+.admin-grant[hidden]{display:none;}
+.admin-grant[aria-pressed=true]{color:#ffe3a0;}

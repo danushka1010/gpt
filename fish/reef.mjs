@@ -15,8 +15,8 @@ function tex(T,bytes,n,repeat=true){
   map.generateMipmaps=true; map.needsUpdate=true;
   return map;
 }
-import {makeRefuges} from "./refuges.mjs?v=8";
-import {makeKelpBrush} from "./kelp.mjs?v=9";
+import {makeRefuges} from "./refuges.mjs?v=10";
+import {makeKelpBrush} from "./kelp.mjs?v=10";
 
 // Periodic value noise, with independent scales for the long ridges and fine mineral grain.
 function noise(n,L,rand){
@@ -1652,8 +1652,9 @@ function buildWorld(T,scene,sun,mat,kelp){
       if(slot.bed)slot.bed.visible=slot.bed.geometry.boundingBox.distanceToPoint(cam.position)<reach;
       if(slot.life)showGarden(slot.life,cam.position,tiers);
     }
-    shoalUpdate(cam,t,low,dt,swimmer);
+    shoalUpdate(cam,t,low,dt,roomShoal?roomShoal[0]:swimmer,roomShoal?roomShoal[1]:undefined);
   }
+  let roomShoal=null;
   const shoalUpdate=roamingShoals(T,scene,height,canSwim);
 
   const sites=[
@@ -1664,7 +1665,7 @@ function buildWorld(T,scene,sun,mat,kelp){
     [-16.3,-6.8,-18.7,'Янтарная отмель'],
     [0,-9.1,29.5,'Бирюзовый пролив']
   ].map(([x,y,z,label])=>({x,y:Math.max(y,height(x,z)+1.6),z,label}));
-  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges};
+  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal:(pair)=>{roomShoal=pair;}};
 }
 
 // Motes are anchored in world space and wrap beyond their visibility range.
@@ -1856,13 +1857,112 @@ function roamingShoals(T,scene,floor,canSwim){
     }
     return s;
   }
+  // Room fish are not simulated from the view's last frame: a fish behind
+  // one player's camera must take exactly the same path as on the other.
+  // Evaluate a short wake from the two shared tracks, including samples
+  // before the pass. Camera culling and frame rate then cannot change a
+  // member's world position or assign it a different bite identity.
+  const offsets=[0,.16,.40,.72,1.0],weights=[.18,.31,.28,.17,.06];
+  const hostSamples=offsets.map(()=>({})),guestSamples=offsets.map(()=>({}));
+  const roomTracks=[hostSamples,guestSamples];
+  const left={},right={},roomPose={};
+  function samples(out,swimmer){
+    const current=swimmer?.position,v=swimmer?.velocity;
+    for(let i=0;i<out.length;i++){
+      const age=offsets[i],sample=i?swimmer?.history?.[i-1]:swimmer;
+      const position=sample===undefined?current:sample?.position;
+      const point=out[i];point.active=!!position;
+      if(!position)continue;
+      const vel=sample?.velocity??v;
+      const dx=vel?.x??0,dy=vel?.y??0,dz=vel?.z??0,speed=Math.hypot(dx,dy,dz);
+      const lead=Math.min(.18,1.55/Math.max(.01,speed));
+      // Missing history during the first few room packets: a short,
+      // bounded backward projection avoids jumping to a full dodge.
+      const time=lead-(sample===undefined?Math.min(age,3.75/Math.max(.01,speed)):0);
+      point.x=position.x+dx*time;point.y=position.y+dy*time;point.z=position.z+dz*time;
+      point.range=3.02+Math.min(1.22,speed*.115);
+      point.hx=speed>.5?dx/speed:sin(sample?.heading??swimmer?.heading??0);
+      point.hz=speed>.5?dz/speed:cos(sample?.heading??swimmer?.heading??0);
+    }
+  }
+  function alarm(to,swimmer,x,y,z,side,lift){
+    to.f=0;
+    if(!swimmer.active)return;
+    const {hx,hz,range}=swimmer;
+    const ax=x-swimmer.x,ay=y-swimmer.y,az=z-swimmer.z,dist2=ax*ax+ay*ay+az*az;
+    if(dist2>=range*range)return;
+    const dist=Math.sqrt(dist2),u=ax/(dist+.72),v=ay/(dist+.72),w=az/(dist+.72);
+    const toward=u*hx+w*hz;
+    // When passing through the school, resolve each fish along its own
+    // left/right lane instead of flipping the vector at zero distance.
+    const pace=3.3/(1+.62*Math.abs(toward)),f=smooth(range,.67,dist);
+    to.f=f;to.x=(u*.81+side*(.55*w+1.12*hz))*pace;
+    to.y=(v*.52+lift)*pace;to.z=(w*.81-side*(.55*u+1.12*hx))*pace;
+  }
+  function roomAvoid(g,k,a,x,y,z,bottom,pitch,yaw,spread,dy,da,t){
+    // Early reject across both tracks; far shoals pay only a few adds.
+    let near=false;
+    for(const track of roomTracks){
+      for(const s of track)if(s.active&&Math.abs(s.x-x)<9&&Math.abs(s.y-y)<7&&Math.abs(s.z-z)<9){near=true;break;}
+      if(near)break;
+    }
+    if(!near)return null;
+    const side=sin(g.seed*4.5+k*7.97),lane=(side<0?-.36:.36)+side*.49;
+    const lift=sin(g.seed*13.6+4.16*k)*.38;
+    let dx=0,dyWake=0,dz=0,effort=0;
+    for(let i=0;i<offsets.length;i++){
+      const lag=offsets[i],past=t-lag;
+      const u=a-lag*(.23+.05*sin(g.seed))+da+.05*sin(past*.9+k);
+      const bx=i?g.x+cos(u)*(g.rx+spread):x,bz=i?g.z+sin(u)*(g.rz+spread):z;
+      const by=i?Math.min(-.68,Math.max(bottom+.8,g.y+dy+.46*sin(2*u+.53*past+k*.27))):y;
+      alarm(left,hostSamples[i],bx,by,bz,lane,lift);alarm(right,guestSamples[i],bx,by,bz,lane,lift);
+      const f=Math.max(left.f,right.f);
+      if(f<=0)continue;
+      // The closer swimmer wins smoothly. Both use the same weights on
+      // either side of the network; equidistant swimmers don't snap it.
+      const l=left.f**3,r=right.f**3,m=weights[i]*f/(l+r);
+      dx+=m*((l?left.x*l:0)+(r?right.x*r:0));
+      dyWake+=m*((l?left.y*l:0)+(r?right.y*r:0));
+      dz+=m*((l?left.z*l:0)+(r?right.z*r:0));
+      effort+=weights[i]*f;
+    }
+    if(effort<.0001)return null;
+    const drop=Math.min(1,2.90/Math.max(.001,Math.hypot(dx,dyWake,dz)));
+    dx*=drop;dyWake=Math.min(-.48-y,dyWake*drop);dz*=drop;
+    // Clip the lateral wake at the first solid instead of moving a
+    // frightened member through a coral fan or behind a reef face.
+    const size=Math.hypot(dx,dyWake,dz);
+    let limit=1;
+    if(size>.001){
+      const steps=Math.ceil(size/.23);
+      for(let j=1;j<=steps;j++){
+        const f=j/steps;
+        if(canSwim(x+dx*f,y+dyWake*f,z+dz*f,.067,.20))continue;
+        let lo=(j-1)/steps,hi=f;
+        for(let k=0;k<4;k++){
+          const m=(lo+hi)*.5;
+          if(canSwim(x+dx*m,y+dyWake*m,z+dz*m,.067,.20))lo=m;else hi=m;
+        }
+        limit=Math.max(0,lo-.043/size);break;
+      }
+    }
+    const sideways=cos(yaw)*dx-sin(yaw)*dz,forward=sin(yaw)*dx+cos(yaw)*dz;
+    const orient=Math.min(1,limit*1.25),tilt=clamp(dyWake*.36,-.52,.52);
+    roomPose.x=x+dx*limit;roomPose.y=y+dyWake*limit;roomPose.z=z+dz*limit;
+    roomPose.yaw=yaw+orient*Math.atan2(.83*sideways,Math.max(.45,1.2+forward*.62));
+    roomPose.pitch=clamp(pitch-tilt*orient,-.67,.67);
+    roomPose.effort=effort;
+    return roomPose;
+  }
   const school=new T.InstancedMesh(geo,material,capacity);
   school.name='Стаи ставрид';school.count=0;school.frustumCulled=false;
   school.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(school);
-  return (camera,t,low,dt,swimmer)=>{
+  return (camera,t,low,dt,swimmer,otherSwimmer)=>{
     let n=0;
-    const cam=camera.position,p=swimmer.position,proj=camera.projectionMatrix?.elements;
+    const cam=camera.position,p=swimmer?.position,proj=camera.projectionMatrix?.elements;
+    const room=otherSwimmer!==undefined,q=otherSwimmer?.position;
+    if(room){samples(hostSamples,swimmer);samples(guestSamples,otherSwimmer);}
     const cone=proj?1/Math.sqrt(1+1/(proj[0]*proj[0])+1/(proj[5]*proj[5])):0;
     if(cone)look.set(0,0,-1).applyQuaternion(camera.quaternion);
     const extra=nearbyFarSchools(cam.x,cam.z),reach=low?40:49,limit=low?128:capacity;
@@ -1891,14 +1991,16 @@ function roamingShoals(T,scene,floor,canSwim){
         // Keep a complete interaction sphere, even behind a zoomed camera.
         const dist=Math.sqrt(d2+(cam.y-y)**2);
         if(cone&&dist>18&&(!p||(p.x-x)**2+(p.y-y)**2+(p.z-z)**2>13*13)&&
+          (!q||(q.x-x)**2+(q.y-y)**2+(q.z-z)**2>13*13)&&
           (x-cam.x)*look.x+(y-cam.y)*look.y+(z-cam.z)*look.z<dist*cone-3)continue;
         const pitch=-.11*cos(2*u+.53*t+k*.27),yaw=Math.atan2(-(g.rx+spread)*s,(g.rz+spread)*c);
-        const f=avoid(g,k,x,y,z,yaw,pitch,t,dt,swimmer);
+        const f=room?roomAvoid(g,k,a,x,y,z,bottom,pitch,yaw,spread,dy,da,t):
+          avoid(g,k,x,y,z,yaw,pitch,t,dt,swimmer);
         const fade=smooth(reach,reach-10,dist)*smooth(-1.22,-1.89,bottom);
         if(fade<.015||school.userData.skipFish?.(g,k,t,n))continue;
         tmp.position.set(f?.x??x,f?.y??y,f?.z??z);tmp.scale.setScalar(scale*fade);
         tmp.rotation.set(f?.pitch??pitch,f?.yaw??yaw,-.18+.08*wobble,'YXZ');
-        const effort=f?clamp(.38*Math.hypot(f.fx,f.fy,f.fz)):0;
+        const effort=f?(room?f.effort:clamp(.38*Math.hypot(f.fx,f.fy,f.fz))):0;
         stroke.setXY(n,(t*(12.2-1.81*scale)+g.seed+2.4*k)%tau,.092+.020*effort);
         tmp.updateMatrix();school.setMatrixAt(n++,tmp.matrix);
       }
@@ -1998,7 +2100,7 @@ export function createReef(THREE,scene){
   const mat=new T.ShaderMaterial({vertexShader:reefVertex,fragmentShader:reefFragment,side:T.DoubleSide,uniforms});
   mat.defaultAttributeValues.frondBend=[0,0,0];
   const kelp=makeKelpBrush(T);
-  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges}=buildWorld(T,scene,sun,mat,kelp);
+  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal}=buildWorld(T,scene,sun,mat,kelp);
   const dust=plankton(T,scene,uniforms,height,bubbles);
   function setLowQuality(low){
     uniforms.uLow.value=!!low;
@@ -2026,7 +2128,7 @@ export function createReef(THREE,scene){
       m.visible=sphere.center.distanceToSquared(camera.position)<(sphere.radius+(low?70:86))**2;
     }
   }
-  return {height,sandAt,canSwim,coralBlocked,update,sites,setSwimmer,setLowQuality,region,zoneAt:region,
+  return {height,sandAt,canSwim,coralBlocked,update,sites,setSwimmer,setRoomShoal,setLowQuality,region,zoneAt:region,
     refugeAt:refuges.at,findRefuge:refuges.closest,refuges:refuges.locations,
     islandsNear,shallows:shore.map,shoreOrigin:shore.origin};
 }

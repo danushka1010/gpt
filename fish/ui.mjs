@@ -106,11 +106,31 @@ export function createUI(callbacks={}) {
   function setWeather(value){
     for(const opt of weatherDialog.querySelectorAll("[data-weather]"))opt.setAttribute("aria-pressed",String(+opt.dataset.weather===value));
   }
-  function setWeatherAccess(allow,shared=false){
-    setText("weatherKicker",shared?"ХОЗЯИН ЛОББИ · Y":"АДМИН-МЕНЮ · Y");
+  function setWeatherAccess(allow,shared=false,role=""){
+    setText("weatherKicker",shared?(role==="host"?"ХОЗЯИН ЛОББИ · Y":"АДМИН ЛОББИ · Y"):"АДМИН-МЕНЮ · Y");
     setText("weatherHint",shared?"Выбранный режим увидят оба игрока.":"Меняй освещение и погоду в одиночной игре.");
     $("weatherBtn").hidden=!allow;
     if(!allow&&weatherDialog.open)weatherDialog.close();
+  }
+  function setAdminEvents(allow,friend=false,name="",busy=false,role="host",canGrant=false,granted=false){
+    const section=$("adminEvents"),target=$("adminTarget");
+    const own=role==="guest"?"guest":"host",peer=own==="host"?"guest":"host";
+    if(allow&&section.hidden&&friend)target.value=peer;
+    section.hidden=!allow;
+    $("adminFriend").disabled=!friend&&own==="host";
+    $("adminHost").disabled=!friend&&own==="guest";
+    setText("adminHost",own==="host"?"Себя":name||"Хозяина");
+    setText("adminFriend",own==="guest"?"Себя":name||"Друга");
+    if(!friend&&target.value===peer)target.value=own;
+    for(const button of section.querySelectorAll("[data-admin-event]"))button.disabled=busy||!allow;
+    setText("adminEventStatus",busy?"Событие уже идёт.":"");
+    const grant=$("adminGrant");grant.hidden=!canGrant;
+    grant.setAttribute("aria-pressed",String(granted));
+    setText("adminGrant",granted?"Забрать админку у друга":"Выдать админку другу");
+  }
+  $("adminGrant").onclick=()=>callbacks.onAdminGrant?.();
+  for(const button of $("adminEvents").querySelectorAll("[data-admin-event]")){
+    button.onclick=()=>callbacks.onAdminEvent?.(+button.dataset.adminEvent,$("adminTarget").value);
   }
   function toggleWeather(value){
     if(weatherDialog.open){weatherDialog.close();return false;}
@@ -380,5 +400,5 @@ export function createUI(callbacks={}) {
   window.addEventListener("blur",stopTouch);
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
   setLobby();setSpecies(0);setView("title");
-  return {actionFeedback,setNickname,setWeather,setWeatherAccess,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,notify,fatal};
+  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setAdminEvents,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,notify,fatal};
 }

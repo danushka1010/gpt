@@ -1,8 +1,8 @@
 // Reef fish. Measured in game metres; forward +Z, dorsal +Y.
 // One shared loft and albedo/relief map per species and LOD. The caller owns
 // the root transform; only the skin and fin membranes move in the shader.
-import {makeMako} from "./predator.mjs?v=9";
-import {makeWhaleShark} from "./whale.mjs?v=9";
+import {makeMako} from "./predator.mjs?v=10";
+import {makeWhaleShark} from "./whale.mjs?v=10";
 
 export const FISH_SPECIES = Object.freeze([
   {id:0, name:'Рыба-клоун',     color:'#ff7622', length:1.88, latin:'Amphiprion ocellaris'},
