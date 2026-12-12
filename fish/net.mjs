@@ -62,6 +62,19 @@ function encodeMeta(x,m){
   return fmtHex((((x.species|0)>=4?1:0)<<23)|((m.weather&3)<<21)|((m.i&31)<<16)|(m.value&65535));
 }
 
+// Profile indices 0..25 are reserved by V3/4. Multiplex occasional
+// owner-verified health and a quantised *skin* location in unused metadata
+// slots 26/27. No extra messages or new fields go to the lobby service.
+function lifeMeta(x,coordinate=false) {
+  if(coordinate&&Number.isInteger(x.wound))return {i:27,value:x.wound&65535};
+  const hp=bound(Math.ceil(x.health),0,100);
+  return {i:26,value:hp|((x.hurtSerial&15)<<7)|((x.hurtBy&15)<<11)|(Number.isInteger(x.wound)?32768:0)};
+}
+function lifeFrom(m){
+  if(m?.i===26&&(m.value&127)<=100)return {health:m.value&127,hurtSerial:(m.value>>>7)&15,hurtBy:(m.value>>>11)&15,hasWound:!!(m.value&32768)};
+  if(m?.i===27)return {wound:m.value&65535};
+  return {};
+}
 // Whole sectors ride in a color field kept by the same relay; coordinates
 // within each sector retain the original four-centimetre precision.
 function decode(v){
@@ -80,9 +93,10 @@ function decode(v){
     pp[2]+=((packed&4095)-SECTOR_BIAS)*SECTOR_SIZE;
   }
   return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:v.s,species:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
-    stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3};
+    stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3,...lifeFrom(meta)};
 }
 function encode(x,clock,m=null){
+  if(!m&&Number.isFinite(x.health))m=lifeMeta(x);
   const local=x.p.slice(), sid=axis=>{
     const i=Math.floor((local[axis]+SECTOR_SIZE*.5)/SECTOR_SIZE);
     local[axis]-=SECTOR_SIZE*i;return i+SECTOR_BIAS;
@@ -99,6 +113,9 @@ export class SwimmerTimeline {
   reset(){this.samples=[];this.lastTick=-1;this.lastArrival=0;this.stream=0;this.offset=0;this.delay=390;this.playhead=NaN;this.display=null;this.duplicates=0;}
   push(s,at){
     if(!s||!Array.isArray(s.p)||s.p.length!==3||!s.p.every((n,k)=>valid(n,k===1?-250:-POSITION_LIMIT,k===1?250:POSITION_LIMIT)))return false;
+    // A dead fish is hidden. Its successor starts a fresh track instead of
+    // being interpolated at high speed all the way back from the deep sea.
+    if(s.active&&!this.samples.at(-1)?.active&&this.samples.length)this.reset();
     const last=this.samples.at(-1);
     const delta=this.lastTick<0?0:((s.tick-this.lastTick+WRAP/2+WRAP)%WRAP)-WRAP/2;
     if(last&&delta<=0){this.duplicates++;return false;}
@@ -176,10 +193,11 @@ const messages={missing:"Комната не найдена. Проверьте 
 export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{}}={}){
   let room=null, mode="idle", role="", linked=false, peerEpoch="", serial=0, timer=0, fails=0, lastTick="";
   let outbound=null, weather=0, remoteWeather=-1, nick="", chunks=profileChunks(""), chunkNo=0, remoteNick="";
+  let lifeFrame=0,lifeKey="",woundDue=false;
   const incoming=new ProfileIn();
   const restPose={p:[0,-4.6,-18],yaw:0,pitch:0,speed:0,species:0,active:false};
   function resetPeer(){
-    lastTick="";remoteWeather=-1;incoming.reset();
+    lastTick="";remoteWeather=-1;incoming.reset();lifeFrame=0;lifeKey="";woundDue=false;
     if(remoteNick){remoteNick="";onProfile("");}
   }
   function setNickname(input){
@@ -192,8 +210,20 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   }
   function packet(){
     // Advance on transport ticks, not animation frames: every fragment really gets sent.
-    const i=chunkNo%chunks.length;chunkNo++;
-    return {p:encode(outbound??restPose,performance.now(),{i,value:chunks[i],weather:role==="host"?weather:0}),e:[]};
+    const x=outbound??restPose;
+    const key=(x.hurtSerial??0)+"/"+(x.health===0)+"/"+(x.health===100);
+    let m=null;
+    if(Number.isFinite(x.health)){
+      // Send new contacts immediately, then repeat the pair to survive loss.
+      if(key!==lifeKey||lifeFrame%4===0||x.health===0){
+        m=lifeMeta(x);lifeKey=key;woundDue=Number.isInteger(x.wound);
+      }else if(woundDue){
+        m=lifeMeta(x,true);woundDue=false;
+      }
+      lifeFrame++;
+    }
+    if(!m){const i=chunkNo++%chunks.length;m={i,value:chunks[i]};}
+    return {p:encode(x,performance.now(),{...m,weather:role==="host"?weather:0}),e:[]};
   }
   function tell(state,text){mode=state;onLobby({state,text,role,code:room?"F-"+room.code:""});}
   function updatePresence(state){if(state!==linked){linked=state;onPresence(state);}}

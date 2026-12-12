@@ -1,0 +1,271 @@
+// Bite contact and healing are per individual, never per shared fish geometry.
+// The marked coordinates are in the skin's rest frame. This keeps the tooth
+// marks on the *same scales* as the tail, spine, gills and fins move in GLSL.
+const MAX=4;
+const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+const header=`
+varying vec3 vJawRest;
+uniform vec4 uJawCentres[${MAX}];
+uniform vec4 uJawNormals[${MAX}];
+uniform int uJawCount;
+`;
+const dent=`
+vJawRest=position;
+for(int j=0;j<${MAX};j++){
+  if(j>=uJawCount)break;
+  vec3 q=(position-uJawCentres[j].xyz)/uJawCentres[j].w;
+  float footprint=dot(q,q);
+  if(footprint<1.){
+    // Slightly depressed scales. Avoid a through-hole on narrow fish or fins.
+    float bevel=1.-smoothstep(.11,.88,footprint);
+    transformed-=uJawNormals[j].xyz*bevel*uJawNormals[j].w*uJawCentres[j].w*.095;
+  }
+}
+`;
+const paint=`
+for(int j=0;j<${MAX};j++){
+  if(j>=uJawCount)break;
+  vec3 q=(vJawRest-uJawCentres[j].xyz)/uJawCentres[j].w;
+  if(dot(q,q)>1.35)continue;
+  vec3 n=uJawNormals[j].xyz;
+  vec3 u=normalize(cross(abs(n.y)>.89?vec3(1.,0.,0.):vec3(0.,1.,0.),n));
+  vec3 v=cross(n,u);
+  vec2 xy=vec2(dot(q,u),dot(q,v));
+  // Opposing jaw arcs with individual punctures, scale chips and a raised lip.
+  xy.y-=.12*xy.x+.037*sin(8.*xy.x+float(j)*1.6);
+  float grain=.43*sin(xy.x*42.+sin(xy.y*73.))+.57*sin(xy.y*61.+xy.x*19.);
+  float x=xy.x, y=xy.y;
+  float tooth=abs(fract(3.95*x+.09*sign(y)+.075*grain)-.5);
+  float gap=smoothstep(.25,.5,tooth);
+  float edge=.51-.515*x*x-.084*gap+.013*grain;
+  float arc=abs(y)-edge;
+  float capsule=abs(arc)-.132+.064*gap+.043*x*x;
+  float wear=1.-smoothstep(.74,.985,abs(x));
+  float press=wear*(1.-smoothstep(.25,.62,abs(dot(q,n))));
+  float border=1.-smoothstep(.016,.085,capsule);
+  float cut=1.-smoothstep(-.032,.008,capsule);
+  float toothMark=1.-smoothstep(.061,.12,length(vec2(tooth*.47,arc+.044)));
+  float bed=(1.-smoothstep(-.12,.05,arc))*(.22+.12*grain);
+  vec3 matte=mix(outgoingLight*.32,vec3(.134,.041,.031),.59);
+  vec3 lip=mix(vec3(.35,.225,.124),vec3(.98,.78,.55),.68+.26*grain);
+  vec3 inner=mix(vec3(.074,.012,.015),vec3(.46,.066,.047),.48+.24*grain+.29*sign(arc));
+  vec3 injured=mix(mix(outgoingLight,matte,bed),lip,border);
+  injured=mix(injured,inner,cut);
+  injured=mix(injured,vec3(.042,.009,.013),toothMark*.82);
+  outgoingLight=mix(outgoingLight,injured,press*uJawNormals[j].w);
+}
+`;
+
+export function makeAnatomy(T,trace){
+  const info=new WeakMap(),scratch=new WeakMap(),v=()=>new T.Vector3();
+  const eye=v(),dir=v(),a=v(),b=v(),c=v(),q=v(),p=v(),normal=v(),line=v();
+  const ray=new T.Ray(),inv=new T.Matrix4(),world=new T.Matrix4(),tmp=new T.Matrix4();
+  const tri=new T.Triangle(),lambda=v(),box=new T.Box3();
+  const mats=new WeakMap();
+  function prepare(actor){
+    let data=info.get(actor);if(data)return data;
+    const centres=Array.from({length:MAX},()=>new T.Vector4(0,0,0,.1));
+    const normals=Array.from({length:MAX},()=>new T.Vector4(0,1,0,0));
+    const count={value:0};
+    data={centres,normals,count,meshes:[],box:new T.Box3()};info.set(actor,data);
+    actor.root.traverse(child=>{
+      const mat=child.material,g=child.geometry;
+      if(!child.isMesh||!g?.attributes.position||!mat||Array.isArray(mat))return;
+      if(!mat.isMeshStandardMaterial&&!mat.isMeshPhongMaterial)return;
+      data.meshes.push(child);
+      if(!g.boundingBox)g.computeBoundingBox();
+      data.box.union(g.boundingBox);
+      if(mats.has(mat))return;
+      const previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+      mats.set(mat,{});
+      mat.customProgramCacheKey=()=>key+'-jaw-v3';
+      mat.onBeforeCompile=function(shader,renderer){
+        previous.call(this,shader,renderer);mats.set(this,shader.uniforms);
+        Object.assign(shader.uniforms,{uJawCentres:{value:centres},uJawNormals:{value:normals},uJawCount:count});
+        shader.vertexShader=header+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+dent);
+        shader.fragmentShader=header+shader.fragmentShader.replace('#include <opaque_fragment>',paint+'\n#include <opaque_fragment>');
+      };
+      mat.needsUpdate=true;
+    });
+    return data;
+  }
+  function clear(actor){if(actor&&info.has(actor))info.get(actor).count.value=0;}
+  function heal(actor,health){
+    if(!actor||!info.has(actor))return;
+    if(health>=100){clear(actor);return;}
+    const {normals,count}=info.get(actor);
+    for(let i=0;i<count.value;i++)normals[i].w=clamp((100-health)*.074,0,1);
+  }
+  function wound(actor,hit,size){
+    if(!actor||!hit?.rest||!hit?.localNormal)return null;
+    const {centres,normals,count,box:bb}=prepare(actor);
+    const s=clamp(size/(Math.abs(actor.root.scale.x)||1),.067,(bb.max.z-bb.min.z)*.166);
+    for(let i=0;i<count.value;i++){
+      const z=centres[i];
+      if((z.x-hit.rest.x)**2+(z.y-hit.rest.y)**2+(z.z-hit.rest.z)**2<.105*s*s){
+        centres.splice(i,1);normals.splice(i,1);centres.push(z);normals.push(new T.Vector4());count.value--;break;
+      }
+    }
+    if(count.value===MAX){centres.push(centres.shift());normals.push(normals.shift());count.value--;}
+    const i=count.value++,r=hit.rest,n=hit.localNormal;
+    centres[i].set(r.x,r.y,r.z,s);normals[i].set(n.x,n.y,n.z,1);
+    // A bounded, body-relative coordinate independent of world coordinates.
+    bb.getParameter(r,q);
+    return (clamp(Math.round(q.x*31),0,31)<<11)|(clamp(Math.round(q.y*31),0,31)<<6)|clamp(Math.round(q.z*63),0,63);
+  }
+  function marks(actor){
+    const d=info.get(actor);
+    return d?d.centres.slice(0,d.count.value).map(x=>x.toArray()):[];
+  }
+
+  // Mirror the swim rig only for a nearby click. A ray against a rigid T.Mesh
+  // otherwise bites thin air where a turning tail was before the fin stroke.
+  function deform(mesh){
+    if(mesh.userData?.poseForBite)return mesh.userData.poseForBite();
+    const g=mesh.geometry,attr=g.attributes,src=attr.position.array;
+    const u=mats.get(mesh.material);
+    if(!attr.aFishRig||!u?.uSpine)return src;
+    let out=scratch.get(g);if(!out){out=new Float32Array(src.length);scratch.set(g,out);}
+    const rig=attr.aFishRig.array,joints=u.uSpine.value,s=u.uShape.value,
+      swim=u.uSwim.value,fin=u.uFin.value,detail=u.uFishDetail.value,
+      species=u.uSpecies.value,attack=u.uBite.value,shark=species===4,lion=species===2;
+    const {sin,cos,abs,sign,exp}=Math;
+    for(let i=0;i<src.length;i+=3){
+      const x=src[i],y=src[i+1],z=src[i+2];
+      const side=rig[i],wing=abs(side),flex=rig[i+1],jaw=rig[i+2]>=5.5,
+        shoulder=z+(s.z-z)*wing,station=clamp((s.x-shoulder)*s.y,0,16),j=Math.min(15,station|0),
+        f=station-j,j0=joints[j],j1=joints[j+1],theta=j0.w+(j1.w-j0.w)*f,
+        pitch=swim.y*(.45-station*.0625),bank=swim.z*(1-.56*station*.0625),
+        gill=(z-s.w)*8.1,breath=detail.x*exp(-gill*gill);
+      let X=x*(1+breath),Y=y*(1+.47*breath),Z=z;
+      if(wing||(flex&&!jaw)){
+        const hand=sign(side),swing=fin.y*(1-.27*swim.w*hand),
+          cadence=fin.x+2.2*z+y*(lion?3.5:1.6)+.22*hand,
+          stroke=sin(cadence),recover=cos(cadence),flutter=sin(2*fin.x+4.2*z+6.7*y);
+        X+=side*(swing*(.75*stroke+.12*flutter)-fin.z)+(jaw?0:flex)*(lion?.028:.013)*flutter*(shark?.37:1);
+        Y+=wing*(swing*(.57*recover+.105*flutter)-(shark?.081:.036)*fin.w+hand*swim.w*(shark?.087:.036)-detail.y*(lion?.103:.058));
+        Z+=wing*(swing*(.44*recover-.07*stroke)-fin.z*.65);
+      }
+      if(species===5&&abs(x)>.17){
+        const o=abs(x)-.17,ph=swim.x+4.52*z-2.24*o,w=sin(ph)+.106*sin(2*ph+.15),
+          lift=(.211+.191*detail.z)*(1-.72*detail.y)*(1-.24*swim.w*sign(x))*o*o;
+        X-=sign(x)*lift*.32*w*w;Y+=lift*w;
+      }
+      if(attack>0){
+        const open=(shark?.147:species===6?.106:species===7?.045:.061)*attack*(jaw?flex:0);
+        const r=clamp((z+.24)/(s.x+.24),0,1),lunge=attack*r*r*(3-2*r);
+        Y-=open;Z+=open*(shark?.18:-.19);Y+=lunge*(shark?.032:.016);Z+=lunge*(shark?.08:.039);
+      }
+      const X1=cos(bank)*X-sin(bank)*Y,Y1=sin(bank)*X+cos(bank)*Y,Z1=Z-shoulder;
+      const Y2=cos(pitch)*Y1+sin(pitch)*Z1,Z2=-sin(pitch)*Y1+cos(pitch)*Z1;
+      out[i]=cos(theta)*X1+sin(theta)*Z2+j0.x+(j1.x-j0.x)*f;
+      out[i+1]=Y2+j0.y+(j1.y-j0.y)*f;
+      out[i+2]=-sin(theta)*X1+cos(theta)*Z2+shoulder+j0.z+(j1.z-j0.z)*f;
+    }
+    return out;
+  }
+
+  // A small, widening bite volume assists the player with fast little fish.
+  // A direct skin hit always wins over a nearby scale at the same distance.
+  function pickMesh(mesh,m,p0,d,reach,width,which=null){
+    const g=mesh.geometry;
+    inv.copy(m).invert();
+    eye.copy(p0).applyMatrix4(inv);dir.copy(d).transformDirection(inv);
+    const units=inv.getMaxScaleOnAxis(),limit=reach*units;
+    if(!g.boundingSphere)g.computeBoundingSphere();
+    ray.set(eye,dir);
+    const reachR=g.boundingSphere.radius*1.25+width*units;
+    if(ray.distanceSqToPoint(g.boundingSphere.center)>reachR*reachR||
+       eye.distanceToSquared(g.boundingSphere.center)>(reachR+limit)**2)return null;
+    const pos=which==null?deform(mesh):g.attributes.position.array,index=g.index?.array;
+    const max=index?index.length:pos.length/3;
+    let best=Infinity,face=-1,nearest=-1,bestSide=Infinity;
+    const rest=()=>g.attributes.position.array;
+    let aa,bb,cc;
+    for(let i=0;i<max;i+=3){
+      const ia=index?index[i]:i,ib=index?index[i+1]:i+1,ic=index?index[i+2]:i+2;
+      a.fromArray(pos,3*ia);b.fromArray(pos,3*ib);c.fromArray(pos,3*ic);
+      if(!ray.intersectTriangle(a,b,c,false,q))continue;
+      const along=eye.distanceTo(q);
+      if(along>limit||along>=best)continue;
+      best=along;face=i;aa=ia;bb=ib;cc=ic;p.copy(q);
+    }
+    if(face<0&&width>0){
+      // The nearest reachable vertex is still a real material point, not
+      // an approximation on an invisible spherical hitbox.
+      for(let i=0;i<pos.length;i+=3){
+        a.fromArray(pos,i);b.subVectors(a,eye);
+        const along=dir.dot(b);
+        if(along<=0||along>limit||b.lengthSq()>limit*limit)continue;
+        const side=Math.max(0,b.lengthSq()-along*along);
+        const jaw=width*units*(.66+.34*along/limit);
+        const cost=side+.0028*along*along;
+        if(side>jaw*jaw||cost>=bestSide)continue;
+        nearest=i/3;bestSide=cost;best=b.length();p.copy(a);
+      }
+      if(nearest<0)return null;
+    }
+    const pt=p.clone().applyMatrix4(m),binding=v(),n=v();
+    if(face>=0){
+      a.fromArray(pos,3*aa);b.fromArray(pos,3*bb);c.fromArray(pos,3*cc);
+      T.Triangle.getBarycoord(p,a,b,c,lambda);
+      a.fromArray(rest(),3*aa);b.fromArray(rest(),3*bb);c.fromArray(rest(),3*cc);
+      binding.copy(a).multiplyScalar(lambda.x).addScaledVector(b,lambda.y).addScaledVector(c,lambda.z);
+      T.Triangle.getNormal(a,b,c,n);
+    }else{
+      binding.fromArray(rest(),3*nearest);
+      if(g.attributes.normal)n.fromBufferAttribute(g.attributes.normal,nearest);
+    }
+    if(n.lengthSq()<.001)n.copy(dir).negate();
+    if(n.dot(dir)>0)n.negate();
+    const distance=pt.distanceTo(p0);
+    return {distance,point:pt,rest:binding,localNormal:n.normalize(),score:distance+(face>=0?0:Math.sqrt(bestSide)/units*.72),kind:'fish',direct:face>=0};
+  }
+  function cast(origin,direction,reach,actor,width=.25,rewind=null){
+    if(!actor?.root||!actor.root.visible)return null;
+    const r=actor.root;
+    r.updateWorldMatrix(true,true);
+    let best=null;
+    for(const child of prepare(actor).meshes){
+      if(!child.visible)continue;
+      world.copy(child.matrixWorld);
+      if(rewind)world.setPosition(q.setFromMatrixPosition(world).sub(r.position).add(rewind));
+      const h=pickMesh(child,world,origin,direction,reach,width);
+      if(h&&(!best||h.score<best.score))best=h;
+    }
+    return best&&clearPath(origin,best)?best:null;
+  }
+  function small(origin,direction,reach,mesh,idx,width){
+    mesh.getMatrixAt(idx,tmp);world.multiplyMatrices(mesh.matrixWorld,tmp);
+    const h=pickMesh(mesh,world,origin,direction,reach,width,idx);
+    return h&&clearPath(origin,h)?h:null;
+  }
+  function clearPath(origin,hit){
+    line.subVectors(hit.point,origin);
+    return hit.distance<=.01||!trace(origin,line.normalize(),hit.distance-.008);
+  }
+  function restore(actor,key,size){
+    // The peer owns its health. A compact rest-coordinate traverses the
+    // existing relay; snap it back onto the closest skin triangle.
+    if(!Number.isInteger(key)||key<0||key>65535)return false;
+    const {box:bb,meshes}=prepare(actor);
+    bb.getSize(p).multiply(q.set((key>>>11)/31,((key>>>6)&31)/31,(key&63)/63)).add(bb.min);
+    const rest=v(),n=v();let min=Infinity;
+    for(const {geometry:g} of meshes){
+      const idx=g.index?.array,pos=g.attributes.position.array;
+      const end=idx?idx.length:pos.length/3;
+      for(let j=0;j<end;j+=3){
+        const ia=idx?idx[j]:j,ib=idx?idx[j+1]:j+1,ic=idx?idx[j+2]:j+2;
+        tri.a.fromArray(pos,ia*3);tri.b.fromArray(pos,ib*3);tri.c.fromArray(pos,ic*3);
+        tri.closestPointToPoint(p,q);
+        const d=q.distanceToSquared(p);
+        if(d<min){min=d;rest.copy(q);tri.getNormal(n);}
+      }
+    }
+    if(!Number.isFinite(min))return false;
+    if(n.dot(p.sub(bb.getCenter(q)))<0)n.negate();
+    if(n.lengthSq()<.5)n.set(1,0,0);
+    wound(actor,{rest,localNormal:n},size);return true;
+  }
+  return {prepare,clear,heal,wound,cast,small,marks,restore};
+}

@@ -7,7 +7,7 @@
 <meta name="description" content="Выбери рыбу и исследуй коралловую лагуну. Сыграй один или пригласи друга в свой риф по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=4">
+<link rel="stylesheet" href="./style.css?v=5">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -73,7 +73,7 @@
   <section id="title" class="panel" aria-labelledby="gameName">
     <svg class="icon emblem"><use href="#crest"/></svg>
     <h1 id="gameName">Тихий <i>риф</i></h1>
-    <p class="intro">Открытый океан без заданий.<br>От солнечных отмелей до глубоких ущелий.</p>
+    <p class="intro">Океан без границ: песчаные острова, глубокие каньоны и большая белая акула.</p>
     <div class="actions">
       <button class="action primary" type="button" id="solo"><svg class="icon"><use href="#fish"/></svg>Играть одному<svg class="icon arrow"><use href="#next"/></svg></button>
       <button class="action" type="button" id="multi"><svg class="icon"><use href="#school"/></svg>Мультиплеер<svg class="icon arrow"><use href="#next"/></svg></button>
@@ -182,7 +182,7 @@
     <div><dt>Нырнуть</dt><dd><kbd>C</kbd> или <kbd>Ctrl</kbd></dd></div>
     <div><dt>Ускориться</dt><dd><kbd>Shift</kbd></dd></div>
     <div><dt>Взворошить песок возле дна</dt><dd><kbd>F</kbd></dd></div>
-    <div><dt>Укусить</dt><dd><kbd>ЛКМ</kbd> или <kbd>X</kbd></dd></div>
+    <div><dt>Укусить рыбу или риф</dt><dd><kbd>ЛКМ</kbd> или <kbd>X</kbd></dd></div>
     <div><dt>Осмотреться</dt><dd>Мышь · Esc возвращает курсор</dd></div>
     <div><dt>Приблизить / отдалить</dt><dd>Колесо мыши</dd></div>
     <div><dt>Пауза</dt><dd><kbd>Esc</kbd></dd></div>
@@ -221,6 +221,6 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./main.mjs?v=4"></script>
+<script type="module" src="./main.mjs?v=5"></script>
 </body>
 </html>

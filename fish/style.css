@@ -523,3 +523,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 @media (max-width:570px){#fishTabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px 7px}#fishTabs .specimen{height:clamp(29px,8.3vw,38px);min-height:0}#fishTabs .specimen svg{max-height:30px}}
 @media (max-height:460px) and (orientation:landscape){#fishTrait{display:none}#fishTabs{gap:2px}}
 @media (pointer:coarse){#combatHud{bottom:calc(max(20px,env(safe-area-inset-bottom)) + clamp(96px,min(29vw,29vh),144px) + 90px)}}
+
+/* Ocean shelf to twilight zone: keep the gauge legible as natural light falls. */
+#hud[data-depth="slope"] .gauges>span:first-child .icon{color:#a4d4ff}
+#hud[data-depth="deep"] .gauges>span:first-child .icon{color:#acb8ff}
+#hud[data-depth="deep"] .gauges>span:first-child b{color:#d9deff}
+
+#hud[data-life="lost"]::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,transparent 22%,rgba(3,12,34,.68) 100%);pointer-events:none}
+#hud[data-life="low"] #combatHud{color:#ffd1ac}

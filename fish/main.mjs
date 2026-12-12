@@ -1,9 +1,10 @@
-import {createUI} from "./ui.mjs?v=4";
-import {installOptics} from "./optics.mjs?v=4";
-import {makeSplashes} from "./splash.mjs?v=4";
-import {makeSediment} from "./sediment.mjs?v=4";
-import {makeBites} from "./bites.mjs?v=4";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=4";
+import {createUI} from "./ui.mjs?v=5";
+import {installOptics} from "./optics.mjs?v=5";
+import {makeSplashes} from "./splash.mjs?v=5";
+import {makeSediment} from "./sediment.mjs?v=5";
+import {makeBites} from "./bites.mjs?v=5";
+import {makePredator} from "./predator.mjs?v=5";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=5";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");
@@ -22,8 +23,9 @@ const SWIM=[
 ];
 // nose offset, reach beyond the nose, bite power, cooldown, target body radius
 const BITERS=[
-  [.30,.92,16,.74,.46],[.43,1.01,18,.73,.52],[.50,1.02,17,.89,.56],[.37,.98,16,.76,.51],
-  [.92,1.43,36,1.02,.87],[.55,.94,17,.93,.79],[.68,1.32,27,.78,.67],[.44,1.07,19,.79,.53],
+  [.30,.92,23,.74,.46],[.43,1.01,26,.73,.52],[.50,1.02,25,.89,.56],[.37,.98,21,.76,.51],
+  [.92,1.43,77,1.02,.87],[.55,.94,23,.93,.79],[.68,1.32,36,.78,.67],[.44,1.07,22,.79,.53],
+  [2.62,.88,119,1.63,1.55], // adult white shark, NPC only
 ];
 const REEF_EATERS=new Set([6,7]);
 const PORTRAIT=[1,1,1.23,1.10,1.82,1.46,1.35,.86];
@@ -150,7 +152,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=4"),import("./fish.mjs?v=4")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=5"),import("./fish.mjs?v=5")]);
   renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:"high-performance",alpha:false});
   if(!renderer.capabilities.isWebGL2)throw Error("WebGL2 unavailable");
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
@@ -170,6 +172,179 @@ async function setup(){
   let stirAt=-10,stirPulseUntil=0,lastWake=-10,stirCount=0,chewCount=0,attackCount=0,damageTaken=0;
   let peerBiteAt=-10,peerBiteSeq=-1,peerStirArmed=true,peerWakeAt=-10,historyAt=-10;
   const trail=[],aimVector=v(),biteOrigin=v(),peerPoint=v(),recoil=v();
+  // A long fish has more tissue to lose than a small one. Keep the HUD on
+  // a common 0..100 scale; the number of bites is decided by actual size.
+  const skin=bites.anatomy;
+  const preySet=[],nearShoal=scene.children.find(o=>o.isInstancedMesh&&o.name==="Стаи ставрид");
+  const shoalSlots=[],eaten=new Map(),shoalMatrix=new T.Matrix4(),shoalCentre=v();
+  const lengths=FISH_SPECIES.map(k=>k.length);lengths[8]=6.0;
+  const jawSizes=[.109,.116,.14,.106,.225,.138,.184,.111,.34];
+  const gape=[.243,.255,.245,.25,.369,.28,.302,.25,.56];
+  let killed=0,damageDealt=0,deathCount=0,protectedUntil=0,deadAt=-10;
+  let hurtSerial=0,hurtBy=0,wound=null,peerHealth=100,peerInjury=-1,peerAttack=0,peerWound=-1,peerDeath=false;
+  const targetHealth=(species,scale=1)=>Math.max(.065,Math.pow((lengths[species]??2)*scale*.5,1.35));
+  function hitDamage(attacker,target,scale=1){
+    return clamp(Math.round(BITERS[attacker][2]/targetHealth(target,scale)),1,100);
+  }
+  function registerPrey(actor,type,schoolIndex=-1){
+    skin.prepare(actor);
+    const state={actor,type,schoolIndex,health:100,hurt:-100,death:-100,serial:actor.root.userData.life,spot:v(),tilt:new T.Quaternion(),kick:v()};
+    preySet.push(state);
+    return state;
+  }
+  if(nearShoal)nearShoal.userData.skipFish=(group,index,t,slot)=>{
+    // Instanced fish change their GPU slot as the camera crosses tile
+    // boundaries, so only use a persistent school/member ID to track a kill.
+    const key=group.x+":"+group.z+":"+index;
+    if((eaten.get(key)??0)>t)return true;
+    shoalSlots[slot]=key;return false;
+  };
+  function resetHunt(){
+    killed=damageDealt=deathCount=protectedUntil=hurtSerial=hurtBy=0;deadAt=-10;wound=null;
+    eaten.clear();skin.clear(fish);skin.clear(other);
+    for(const s of preySet){
+      s.health=100;s.hurt=s.death=-100;skin.clear(s.actor);
+      if(s.size&&s.type!==8)s.actor.root.scale.setScalar(s.size);
+      if(s.type!==8)s.actor.root.visible=s.schoolIndex<0||!options.economy||s.schoolIndex%2===0;
+    }
+  }
+  function updatePrey(dt){
+    for(const s of preySet){
+      const {actor,type}=s,r=actor.root;
+      if(type===8&&s.serial!==r.userData.life){
+        s.serial=r.userData.life;s.health=100;s.hurt=s.death=-100;skin.clear(actor);
+      }
+      if(s.health<=0){
+        // The white shark supplies its own death animation and life cycle.
+        if(type===8)continue;
+        const age=tick-s.death;
+        if(age<2.55){
+          r.position.copy(s.spot).addScaledVector(s.kick,.24*(1-Math.exp(-age*3.2)));
+          r.position.y=Math.max(reef.height(r.position.x,r.position.z)+.22,r.position.y-.27*age);
+          r.quaternion.copy(s.tilt);r.rotateZ(2.76*(1-Math.exp(-age*2.5)));
+          r.scale.setScalar(s.size*(1-clamp((age-1.72)/.83,0,1)));
+        }else if(age<27)r.visible=false;
+        else{
+          r.scale.setScalar(s.size);r.visible=s.schoolIndex<0||!options.economy||s.schoolIndex%2===0;
+          s.health=100;s.hurt=s.death=-100;skin.clear(actor);
+        }
+        continue;
+      }
+      const age=tick-s.hurt;
+      if(s.health<100&&age>9){s.health=Math.min(100,s.health+dt*4.8);skin.heal(actor,s.health);}
+      if(type!==8&&r.visible&&age<1.45){
+        // Counterstroke, then a quick return to the shoal. Animate relative
+        // to its path, never by repeatedly adding to the previous frame.
+        const push=.57*Math.sin(Math.PI*age/1.45)*Math.exp(-.83*age);
+        q.copy(r.position).addScaledVector(s.kick,push);
+        if(isFree(q.x,q.y,q.z,.23))r.position.copy(q);
+        r.rotation.z+=.31*Math.sin(18*age)*Math.exp(-2.5*age);
+      }
+    }
+    if(eaten.size)for(const [key,end] of eaten)if(end<tick)eaten.delete(key);
+  }
+  function findTarget(origin,forward,reach,width){
+    let chosen=null;
+    const consider=(h,s)=>{
+      if(h&&(!chosen||h.score<chosen.hit.score))chosen={hit:h,state:s};
+    };
+    if(inRoom&&other?.root.visible&&peerHealth>0&&other.root.position.y<level(other.root.position.x,other.root.position.z)+.13){
+      consider(skin.cast(origin,forward,reach,other,width),{actor:other,type:otherSpecies,peer:true});
+    }
+    for(const s of preySet){
+      const r=s.actor.root;
+      if(!r.visible||s.health<=0||r.userData.dead||origin.distanceToSquared(r.position)>(reach+lengths[s.type]*r.scale.x*.84)**2)continue;
+      consider(skin.cast(origin,forward,reach,s.actor,width),s);
+    }
+    if(nearShoal?.visible){
+      for(let n=0;n<nearShoal.count;n++){
+        const key=shoalSlots[n];if(!key||eaten.has(key))continue;
+        nearShoal.getMatrixAt(n,shoalMatrix);
+        shoalCentre.setFromMatrixPosition(shoalMatrix);
+        if(eyeDistance(nearShoal,shoalCentre,origin)>(reach+.65)**2)continue;
+        consider(skin.small(origin,forward,reach,nearShoal,n,width),{key});
+      }
+    }
+    return chosen;
+  }
+  function eyeDistance(mesh,point,origin){return point.applyMatrix4(mesh.matrixWorld).distanceToSquared(origin);}
+  function struck(s,hit,idx,forward){
+    if(s.key!=null){
+      eaten.set(s.key,tick+26);killed++;damageDealt+=100;
+      ui.actionFeedback?.("Добыча",620);return;
+    }
+    if(s.peer){
+      // The remote player simulates its own HP. Show contact now; sync the
+      // actual location and death on the next owner-verified health sample.
+      skin.wound(s.actor,hit,jawSizes[idx]);ui.actionFeedback?.("Укус",480);return;
+    }
+    const r=s.actor.root;
+    const d=Math.min(Math.ceil(s.health),hitDamage(idx,s.type,r.scale.x));
+    s.health=Math.max(0,s.health-d);s.hurt=tick;damageDealt+=d;
+    s.kick.copy(forward);
+    skin.wound(s.actor,hit,jawSizes[idx]);
+    if(s.health===0){
+      killed++;s.death=tick;s.spot.copy(r.position);s.tilt.copy(r.quaternion);s.size=r.scale.x;
+      if(s.type===8)s.actor.kill?.();
+      ui.actionFeedback?.(s.type===8?"Акула побеждена":"Добыча",790);
+    }else{
+      if(s.type===8)s.actor.repel?.();
+      ui.actionFeedback?.("−"+d+" · осталось "+Math.ceil(s.health)+"%",730);
+    }
+  }
+  function predatorBite(origin,direction,reach){
+    if(mode!=="play"||health===0||airborne||tick<protectedUntil||tick-lastHurt<.40)return false;
+    const start=origin.clone().addScaledVector(direction,-.7);
+    const hit=skin.cast(start,direction,reach+.7,fish,gape[8]);
+    return !!hit&&hurtFrom({species:8,yaw:Math.atan2(direction.x,direction.z)},hit);
+  }
+  function readPeerLife(packet){
+    if(Number.isFinite(packet.health)){
+      const was=peerHealth;
+      peerHealth=clamp(Math.ceil(packet.health),0,100);
+      peerAttack=packet.hurtBy??0;
+      if(other){
+        if(peerHealth===100)skin.clear(other);
+        else skin.heal(other,peerHealth);
+      }
+      if(peerHealth===0&&was>0){
+        peerDeath=true;
+        if(peerAttack===options.fish&&tick-biteAt<2.4)killed++;
+        ui.actionFeedback?.("Рыба соперника погибла",1350);
+      }
+      if(peerHealth>0)peerDeath=false;
+      if(packet.hasWound&&packet.hurtSerial!==peerInjury)peerInjury=packet.hurtSerial;
+      if(!packet.hasWound){peerInjury=-1;peerWound=-1;}
+      if(peerHealth<was&&peerAttack===options.fish&&tick-biteAt<2.4){
+        damageDealt+=was-peerHealth;
+        if(peerHealth>0)ui.actionFeedback?.("−"+(was-peerHealth)+" · осталось "+peerHealth+"%",690);
+      }
+    }else if(Number.isInteger(packet.wound)&&peerInjury>=0&&peerInjury!==peerWound&&other&&peerHealth>0){
+      skin.restore(other,packet.wound,jawSizes[peerAttack]??.14);peerWound=peerInjury;
+    }
+  }
+  function lifeStep(dt){
+    if(health<=0){
+      if(tick>=tiredUntil){
+        // This is a new life at the lagoon, not a stamina timeout in place.
+        spawn(false);health=100;protectedUntil=tick+3.0;healAfter=0;tiredUntil=0;
+        wound=null;skin.clear(fish);trail.length=0;keys.clear();lastHurt=-10;
+        ui.notify("Снова на рифе · 3 с защиты",2150);actorStatus();
+      }else{
+        const age=tick-deadAt;
+        velocity.set(0,0,0);speed=0;
+        p.y=Math.max(reef.height(p.x,p.z)+.31,p.y-dt*.28);
+        fish.root.position.copy(p);fish.root.rotation.z=2.73*(1-Math.exp(-age*2.75));
+        // Allow the camera to keep framing the fish without accepting input.
+        return false;
+      }
+    }
+    if(tick>healAfter&&health<100){
+      health=Math.min(100,health+dt*5.75);skin.heal(fish,health);
+      if(health===100)wound=null;
+    }
+    return true;
+  }
   function lookVector(yaw,aim,out=aimVector){return out.set(Math.sin(yaw)*Math.cos(aim),Math.sin(aim),Math.cos(yaw)*Math.cos(aim));}
   function mouthAt(position,yaw,aim,idx){
     const towards=lookVector(yaw,aim);
@@ -182,16 +357,20 @@ async function setup(){
   function resetActions(){
     health=100;tiredUntil=0;healAfter=0;lastHurt=-10;biteAt=-10;biteUntil=0;biteSerial=0;stirAt=-10;stirPulseUntil=0;lastWake=-10;
     stirCount=0;chewCount=0;attackCount=0;damageTaken=0;trail.length=0;historyAt=-10;resetPeerAction();
-    sand.clear();bites.clear();
+    sand.clear();bites.clear();resetHunt();
   }
-  resetPeerAction=()=>{peerBiteAt=-10;peerBiteSeq=-1;peerStirArmed=true;peerWakeAt=-10;};
+  resetPeerAction=()=>{peerHealth=100;peerDeath=false;peerWound=peerInjury=-1;skin.clear(other);peerBiteAt=-10;peerBiteSeq=-1;peerStirArmed=true;peerWakeAt=-10;};
   const level=(x,z,t=tick)=>reef.surface?.(x,z,t)??0;
   const isFree=(x,y,z,clear=.48)=>Number.isFinite(x)&&Number.isFinite(z)&&y>reef.height(x,z)+clear&&reef.canSwim(x,y,z);
-  function moveHorizontal(dx,dz,clear){
+  function moveHorizontal(dx,dz,clear,draft){
+    // Never try to land a fish on a dry sandbank; its shoreline
+    // clips the horizontal step rather than pinning it below the beach.
+    const bodyGap=Math.max(clear,.51);
+    const swimOK=(x,z)=>reef.height(x,z)+bodyGap<Math.min(p.y,level(x,z)-draft-.025)&&reef.canSwim(x,p.y,z);
     const nx=p.x+dx,nz=p.z+dz;
-    if(isFree(nx,p.y,nz,clear)){p.x=nx;p.z=nz;return;}
-    if(isFree(nx,p.y,p.z,clear))p.x=nx;else velocity.x*=.25;
-    if(isFree(p.x,p.y,nz,clear))p.z=nz;else velocity.z*=.25;
+    if(swimOK(nx,nz)){p.x=nx;p.z=nz;return;}
+    if(swimOK(nx,p.z))p.x=nx;else velocity.x*=.25;
+    if(swimOK(p.x,nz))p.z=nz;else velocity.z*=.25;
   }
   function stirAtPoint(position,yaw,power,manual=false){
     const range=manual?2.55:1.58;
@@ -199,7 +378,7 @@ async function setup(){
     return sand.emit(position.x,position.z,yaw,power,{manual})!==false;
   }
   stirNow=()=>{
-    if(mode!=="play"||ui.weatherOpen()||tick-stirAt<.76)return;
+    if(mode!=="play"||health<=0||ui.weatherOpen()||tick-stirAt<.76)return;
     if(!stirAtPoint(p,cameraMouse.yaw,1.33,true)){
       if(tick-stirAt>1.7){ui.notify("Подплыви ближе к песчаному дну",1800);stirAt=tick-.57;}
       return;
@@ -217,50 +396,64 @@ async function setup(){
     return true;
   }
   attackNow=()=>{
-    if(mode!=="play"||ui.weatherOpen()||airborne||p.y>level(p.x,p.z)-.045||tick<tiredUntil)return;
+    if(mode!=="play"||ui.weatherOpen()||airborne||p.y>level(p.x,p.z)-.045||health<=0)return;
     const idx=options.fish,stats=BITERS[idx];if(tick-biteAt<stats[3])return;
     biteAt=tick;biteUntil=tick+.61;biteSerial=(biteSerial+1)&3;attackCount++;
     attackYaw=cameraMouse.yaw;attackAim=cameraMouse.pitch;heading=turn(heading,attackYaw,.52);
     const origin=mouthAt(p,attackYaw,attackAim,idx),forward=aimVector;
-    const target=inRoom&&other?.root.visible&&other.root.position.y<level(other.root.position.x,other.root.position.z)+.13?other.root.position:null;
-    const hit=target?bites.pickFish(origin,forward,stats[1],target,BITERS[otherSpecies]?.[4]??.65):null;
-    const chewed=!hit&&impactFor(idx,origin,forward,attackYaw);
-    if(hit){bites.impactFish(hit.point,attackYaw,idx===4?1.22:.91);ui.actionFeedback?.("Укус",430);splashSound(.39);}
+    const chosen=findTarget(p,forward,stats[0]+stats[1],gape[idx]);
+    const chewed=!chosen&&impactFor(idx,origin,forward,attackYaw);
+    if(chosen){
+      const {hit,state}=chosen;
+      if(!state.peer)biteUntil=tick;
+      struck(state,hit,idx,forward);
+      bites.impactFish(hit.point,attackYaw,idx===4?1.22:.91);splashSound(.39);
+    }
     else if(!chewed)ui.actionFeedback?.("",220);
     if(!chewed)velocity.addScaledVector(forward,idx===4?2.25:1.55);
   };
   function hurtFrom(packet,hit){
-    if(tick<tiredUntil||tick-lastHurt<.39)return;
-    const d=BITERS[packet.species]?.[2]??18;
-    health=Math.max(0,health-d);damageTaken+=d;healAfter=tick+5.2;lastHurt=tick;
+    if(health<=0||tick<protectedUntil||tick-lastHurt<.39||airborne)return false;
+    const d=Math.min(Math.ceil(health),hitDamage(packet.species,options.fish));
+    health=Math.max(0,health-d);damageTaken+=d;healAfter=tick+6.7;lastHurt=tick;
+    hurtSerial=(hurtSerial+1)&15;hurtBy=packet.species;wound=skin.wound(fish,hit,jawSizes[hurtBy]);
     recoil.subVectors(p,hit.point);recoil.y=clamp(recoil.y,-.16,.24);
     if(recoil.lengthSq()<.01)recoil.set(Math.sin(packet.yaw),.03,Math.cos(packet.yaw));
     velocity.addScaledVector(recoil.normalize(),1.3);
     bites.impactFish(hit.point,packet.yaw,1.22);splashSound(.47);
-    if(health===0){tiredUntil=tick+3.2;ui.notify("Передышка. Через три секунды можно плыть дальше.",3020);}
-    else ui.actionFeedback?.("Тебя укусили",570,true);
-    actorStatus();
+    if(health===0){
+      deathCount++;deadAt=tick;tiredUntil=tick+3.2;biteUntil=stirPulseUntil=0;keys.clear();
+      velocity.set(0,0,0);speed=0;ui.actionFeedback?.("Рыба погибла",1850,true);
+      ui.notify("Возрождение на рифе через 3 секунды",3060);
+    }else ui.actionFeedback?.("Укус · −"+d,720,true);
+    actorStatus();return true;
   }
   onPeerAction=packet=>{
-    if(!inRoom||!packet?.active||!Number.isInteger(packet.species)||!BITERS[packet.species])return;
+    if(!inRoom||!packet||!Number.isInteger(packet.species)||!BITERS[packet.species])return;
+    readPeerLife(packet);
+    if(!packet.active||peerDeath)return;
     peerPoint.fromArray(packet.p);
     if(!packet.stir)peerStirArmed=true;
     else if(peerStirArmed&&peerPoint.distanceToSquared(p)<48*48){
       peerStirArmed=false;stirAtPoint(peerPoint,packet.yaw,1.24,true);
     }
-    if(!packet.bite||packet.biteSeq===peerBiteSeq)return;
+    if(!packet.bite){peerBiteSeq=-1;return;}
+    if(packet.biteSeq===peerBiteSeq)return;
     peerBiteSeq=packet.biteSeq;peerBiteAt=tick;
     if(peerPoint.distanceToSquared(p)>48*48||peerPoint.y>level(peerPoint.x,peerPoint.z)+.16)return;
     const origin=mouthAt(peerPoint,packet.yaw,packet.pitch,packet.species),forward=aimVector;
-    const reach=BITERS[packet.species][1],radius=BITERS[options.fish][4];
-    let hit=bites.pickFish(origin,forward,reach,p,radius);
+    const reach=BITERS[packet.species][0]+BITERS[packet.species][1],radius=lengths[options.fish]*.56;
+    let hit=skin.cast(peerPoint,forward,reach,fish,gape[packet.species]);
     // Small rewind for both peers' interpolation delay; don't count a
     // fish that has already fled far beyond the range of the jaws.
-    if(!hit&&p.distanceToSquared(origin)<(reach+radius+2.2)**2){
+    if(!hit&&p.distanceToSquared(peerPoint)<(reach+radius+2.25)**2){
+      let previous=p;
       for(let i=trail.length-1;i>=0;i--){
-        const h=trail[i];if(tick-h.t>.30)break;
-        hit=bites.pickFish(origin,forward,reach,h.p,radius);
-        if(hit)break;
+        const h=trail[i];if(tick-h.t>.51)break;
+        if(previous.distanceToSquared(h.p)<.055)continue;
+        previous=h.p;
+        hit=skin.cast(peerPoint,forward,reach,fish,gape[packet.species],h.p);
+        if(hit){hit.point.add(p).sub(h.p);break;}
       }
     }
     if(hit)hurtFrom(packet,hit);
@@ -289,13 +482,13 @@ async function setup(){
     const individual=makeSchoolFish(T,type);
     if(!individual?.root)continue;
     individual.root.scale.setScalar(.31+(i%7)*.018);schoolRoot.add(individual.root);
-    school.push({individual,index:i});
+    school.push({individual,index:i,life:registerPrey(individual,type,i)});
   }}
   const wildlife=[];
   if(makeSchoolFish)for(const [type,cx,cz,lane,depth] of [[5,-7,-6,7.7,1.36],[6,8.5,6.2,4.8,2.2],[7,3.2,-13,3.2,2.0],[5,3.0,78,8.2,1.8]]){
     const actor=makeSchoolFish(T,type);if(!actor?.root)continue;
     actor.root.scale.setScalar(type===5?.73:type===6?.65:.58);schoolRoot.add(actor.root);
-    wildlife.push({actor,type,cx,cz,lane,depth});
+    wildlife.push({actor,type,cx,cz,lane,depth,life:registerPrey(actor,type)});
   }
   const mini=()=>innerWidth<innerHeight;
   function resize(){
@@ -311,7 +504,7 @@ async function setup(){
   function pick(i){
     const species=clamp(Number(i)|0,0,SPECIES_COUNT-1);
     options.fish=species;saveOptions();lobbyDirty=true;
-    const old=fish, item=makeFish(T,species);fish=item;
+    const old=fish, item=makeFish(T,species);fish=item;skin.prepare(fish);
     item.root.rotation.order="YXZ";item.root.position.copy(old?.root.position??fishStage);
     item.root.rotation.copy(old?.root.rotation??new T.Euler());
     scene.add(item.root);drop(old);
@@ -337,6 +530,7 @@ async function setup(){
   }
   start=(withFriend)=>{
     if(withFriend&&!roomLive)return;
+    apex.clear();
     wakeSound();inRoom=withFriend;
     if(!withFriend){lobby.leave(false);timeline.reset();remotePose=null;applyWeather(0,true);}
     playTime=0;netTime=0;statusTime=0;lastStats="";remoteWet=true;
@@ -344,6 +538,7 @@ async function setup(){
     ui.notify(finePointer()?"Мышь — смотреть, W — плыть, Esc — пауза.":"Проведи по экрану, чтобы осмотреться.");
   };
   goHome=()=>{
+    apex.clear();
     inRoom=false;lobby.leave();drop(other);other=null;otherSpecies=-1;applyWeather(0,true);
     timeline.reset();remotePose=null;resetActions();stageTime=0;snapCamera=true;switchView("title");
   };
@@ -353,8 +548,16 @@ async function setup(){
     const visibleRemote=inRoom&&roomLive&&remotePose?.active;
     ui.setWeatherAccess(hostWeatherAllowed());
     const depth=Math.max(0,level(p.x,p.z)-p.y);
-    const goal=reef.region?.(p.x,p.z)||reef.zoneAt?.(p.x,p.z)||"Открытый риф";
-    const snapshot={depth,speed,health:inRoom?Math.round(health):null,canStir:mode==="play"&&sand.canStir(p.x,p.y,p.z,2.55),canChew:REEF_EATERS.has(options.fish),peer:inRoom?(visibleRemote?(peerName||"Друг")+" в океане":roomLive?(peerName||"Друг")+" ещё в меню":"Друг отключился"):"Свободное плавание",goal,quality:options.economy?"Плавнее":"Высокое",sound:options.sound};
+    let goal=reef.region?.(p.x,p.z)||reef.zoneAt?.(p.x,p.z)||"Открытый риф";
+    if(mode==="play"&&depth<5.5&&goal!=="Песчаный остров"){
+      const nearby=reef.islandsNear?.(p.x,p.z,57)?.[0];
+      if(nearby){
+        const bearing=unitAngle(Math.atan2(nearby.x-p.x,nearby.z-p.z)-cameraMouse.yaw);
+        const arrow="→↘↓↙←↖↑↗"[(14-Math.round(bearing*4/Math.PI))%8];
+        goal=arrow+" Песчаный остров · "+Math.round(Math.hypot(nearby.x-p.x,nearby.z-p.z))+" м";
+      }
+    }
+    const snapshot={depth,speed,health:Math.ceil(health),canStir:mode==="play"&&sand.canStir(p.x,p.y,p.z,2.55),canChew:REEF_EATERS.has(options.fish),peer:inRoom?(peerDeath?"Друг возрождается":visibleRemote?(peerName||"Друг")+" в океане":roomLive?(peerName||"Друг")+" ещё в меню":"Друг отключился"):"Свободное плавание",goal,quality:options.economy?"Плавнее":"Высокое",sound:options.sound};
     const sig=JSON.stringify({...snapshot,depth:Math.round(depth*10),speed:Math.round(speed*10)});
     if(sig!==lastStats){lastStats=sig;ui.setStatus(snapshot);}
   };
@@ -365,8 +568,7 @@ async function setup(){
     const vertical=(rise?1:0)-(dive?1:0), shark=options.fish===4;
     const boost=key("ShiftLeft")||key("ShiftRight"), aim=cameraMouse.pitch;
     const [cruise,burst,thrust,coast,yawRate,clearance,floatDepth]=SWIM[options.fish];
-    const tired=tick<tiredUntil,factor=tired?.22:1;
-    const gain=(boost?burst:cruise)*factor;
+    const gain=boost?burst:cruise;
     if(!rise)canBreach=true;
     waitBreach=Math.max(0,waitBreach-dt);
     vf.set(Math.sin(cameraMouse.yaw)*Math.cos(aim),Math.sin(aim),Math.cos(cameraMouse.yaw)*Math.cos(aim));
@@ -380,7 +582,7 @@ async function setup(){
       velocity.lerp(steer,easing(steer.lengthSq()>0?thrust:coast,dt));
       const yCap=boost?7.7:5.6;
       velocity.y=clamp(velocity.y,-yCap,yCap);
-      moveHorizontal(velocity.x*dt,velocity.z*dt,clearance);
+      moveHorizontal(velocity.x*dt,velocity.z*dt,clearance,floatDepth);
       const sea=level(p.x,p.z), threshold=sea-floatDepth;
       const ny=p.y+velocity.y*dt;
       if(ny>=threshold){
@@ -391,12 +593,12 @@ async function setup(){
           if(hs>launchCap){velocity.x*=launchCap/hs;velocity.z*=launchCap/hs;}
           if(hs<1.4){velocity.x=Math.sin(heading)*1.4;velocity.z=Math.cos(heading)*1.4;}
         }else{
-          p.y=threshold;velocity.y=Math.min(0,velocity.y);
+          p.y=Math.max(threshold,reef.height(p.x,p.z)+Math.max(.51,clearance)+.018);velocity.y=Math.min(0,velocity.y);
         }
       }else if(isFree(p.x,ny,p.z,clearance))p.y=ny;
       else if(velocity.y<0)velocity.y*=.20;
     }else{
-      moveHorizontal(velocity.x*dt,velocity.z*dt,clearance);
+      moveHorizontal(velocity.x*dt,velocity.z*dt,clearance,floatDepth);
       p.y+=velocity.y*dt-.5*10.1*dt*dt;velocity.y-=10.1*dt;
       velocity.x*=Math.exp(-.09*dt);velocity.z*=Math.exp(-.09*dt);
       const sea=level(p.x,p.z), relative=p.y-sea;
@@ -434,7 +636,7 @@ async function setup(){
       const m=timeline.sample(performance.now(),dt);
       if(m?.visible){
         if(!other||otherSpecies!==m.species){
-          drop(other);other=makeFish(T,m.species);otherSpecies=m.species;
+          drop(other);other=makeFish(T,m.species);skin.prepare(other);otherSpecies=m.species;
           other.root.rotation.order="YXZ";scene.add(other.root);
         }
         other.root.visible=true;other.root.position.fromArray(m.p);other.root.rotation.set(-m.pitch,m.yaw,0,"YXZ");
@@ -445,7 +647,7 @@ async function setup(){
         other.previousYaw=m.yaw;other.root.rotation.z=-.11*turnOther;
         other.update(dt,m.speed,t,{turn:turnOther,pitch:m.pitch,outOfWater:!wet,bite:biteAnim(tick-peerBiteAt)});
         if(wet&&m.speed>1.9&&tick-peerWakeAt>.31&&other.root.position.distanceToSquared(p)<32*32){peerWakeAt=tick;stirAtPoint(other.root.position,m.yaw,.26);}
-        drawBadge(peerName);
+        drawBadge((peerName||"Друг")+(peerHealth<100?" · "+Math.ceil(peerHealth)+"%":""));
         peerFlag.position.copy(other.root.position);peerFlag.position.y+=m.species===4?1.17:m.species===5?.52:.87;
         peerFlag.visible=other.root.position.distanceToSquared(p)<345&&mode!=="title";
       }else if(other)other.root.visible=false;
@@ -491,7 +693,8 @@ async function setup(){
     camera.lookAt(camLook);
   }
   function animateProps(t,dt=.016){
-    for(const {individual:k,index:i} of school){
+    for(const {individual:k,index:i,life} of school){
+      if(life.health<=0)continue;
       const cluster=i<10?0:1, dx=cluster?-11:9,dz=cluster?9:-4,cy=cluster?-8.6:-6.25;
       const a=t*(cluster?.17:.2)+i*.268, r=3.15+(i%5)*.78;
       const px=dx+Math.sin(a)*r,pz=dz+Math.cos(a)*r;
@@ -499,7 +702,8 @@ async function setup(){
       k.root.rotation.y=Math.atan2(Math.cos(a),-Math.sin(a));k.root.rotation.z=.06*Math.sin(a);
       k.update(dt,.95,t+i*.17,{});
     }
-    for(const [i,{actor,type,cx,cz,lane,depth}] of wildlife.entries()){
+    for(const [i,{actor,type,cx,cz,lane,depth,life}] of wildlife.entries()){
+      if(life.health<=0)continue;
       const visible=(cx-camera.position.x)**2+(cz-camera.position.z)**2<(options.economy?26:36)**2;
       actor.root.visible=visible;if(!visible)continue;
       const w=(type===5?.24:type===7?.37:.31),a=t*w+i*1.64;
@@ -563,6 +767,8 @@ async function setup(){
     }
   });
   addEventListener("keyup",e=>keys.delete(e.code));addEventListener("blur",()=>{keys.clear();drag=null;});
+  const apex=makePredator(T,scene,reef);
+  registerPrey(apex,8);
   function render(now){
     requestAnimationFrame(render);
     if(mode==="lobby"){
@@ -578,19 +784,23 @@ async function setup(){
       if(keys.has("KeyQ"))cameraMouse.yaw+=dt*1.60;
       if(keys.has("KeyE"))cameraMouse.yaw-=dt*1.60;
       playTime+=dt;
-      if(tick>healAfter&&health<100)health=Math.min(100,health+dt*9.0);
-      if(health===0&&tiredUntil>0&&tick>=tiredUntil){health=36;healAfter=tick+1.2;ui.notify("Рыба пришла в себя",1450);}
-      if(inRoom&&tick-historyAt>.052){
+      const living=lifeStep(dt);
+      if(living&&inRoom&&tick-historyAt>.052){
         trail.push({p:p.clone(),t:tick});historyAt=tick;if(trail.length>9)trail.shift();
       }
-      const substeps=Math.ceil(dt*58);
+      const substeps=living?Math.ceil(dt*58):0;
       for(let i=1;i<=substeps;i++)positionActor(dt/substeps,tick-dt*(1-i/substeps));
     }
     if(inRoom&&roomLive){
       netTime+=dt;
-      if(netTime>=.050){netTime=0;lobby.pose({p:p.toArray(),yaw:tick<biteUntil?attackYaw:heading,pitch:tick<biteUntil?attackAim:pitch,speed:mode==="play"?speed:0,species:options.fish,active:mode==="play"||mode==="pause",stir:tick<stirPulseUntil,bite:tick<biteUntil,biteSeq:biteSerial});}
+      if(netTime>=.050){netTime=0;lobby.pose({p:p.toArray(),yaw:tick<biteUntil?attackYaw:heading,pitch:tick<biteUntil?attackAim:pitch,speed:mode==="play"?speed:0,species:options.fish,active:health>0&&(mode==="play"||mode==="pause"),health,hurtSerial,hurtBy,wound,stir:tick<stirPulseUntil,bite:tick<biteUntil,biteSeq:biteSerial});}
     }
-    updateRemote(dt,tick);drawCamera(dt,stageTime);reef.update(dt,tick,camera);animateProps(tick,dt);splashes.update(dt);sand.update(dt,tick,camera);bites.update(dt,tick);
+    updateRemote(dt,tick);drawCamera(dt,stageTime);reef.update(dt,tick,camera);
+    if(mode==="play")apex.update(dt,tick,{
+      position:p,velocity,heading:cameraMouse.yaw,species:options.fish,alive:health>0&&!airborne,
+      camera,onBite:predatorBite,onWarn:()=>ui.notify("Белая акула рядом. Уходи в сторону или на мелководье.",2500)
+    });
+    animateProps(tick,dt);updatePrey(dt);splashes.update(dt);sand.update(dt,tick,camera);bites.update(dt,tick);
     statusTime+=dt;if(statusTime>.145){statusTime=0;actorStatus();}
     renderer.render(scene,camera);drawFrames++;
   }
@@ -598,14 +808,17 @@ async function setup(){
   console.log("QUIET_REEF_SHOALS_READY fish="+(FISH_SPECIES?.length??SPECIES_COUNT)+" streaming=open");
   if(/^(?:localhost|127\.0\.0\.1)$/.test(location.hostname)&&new URLSearchParams(location.search).get("qa")==="1"){
     globalThis.reefTest={
-      state:()=>({mode,drawFrames,weather,peerName,nickname:options.nick,netRole:lobby.role(),species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,keys:[...keys],speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,pointerLocked:document.pointerLockElement===canvas,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime,health,damageTaken,chewCount,stirCount,attackCount,sediment:sand.inspect(),impacts:bites.inspect()}),
+      state:()=>({mode,drawFrames,weather,peerName,nickname:options.nick,netRole:lobby.role(),species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,keys:[...keys],speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,pointerLocked:document.pointerLockElement===canvas,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime,health,damageTaken,damageDealt,killed,deathCount,protected:tick<protectedUntil,peerHealth,wounds:skin.marks(fish),otherWounds:skin.marks(other),chewCount,stirCount,attackCount,sediment:sand.inspect(),impacts:bites.inspect()}),
       setPosition:(x,y,z)=>{if(!isFree(x,y,z))return false;p.set(x,y,z);velocity.set(0,0,0);airborne=false;canBreach=true;waitBreach=0;snapCamera=true;return true;},
       look:(yaw,y)=>{cameraMouse.yaw=yaw;cameraMouse.pitch=y;},
       sandAt:(x,z)=>({level:reef.height(x,z),sand:reef.sandAt(x,z)}),
       usableSand:(x,z)=>{const y=reef.height(x,z)+.89;return isFree(x,y,z)&&sand.canStir(x,y,z,1.6)?[x,y,z]:null;},
       reefHit:(origin,direction,reach)=>bites.pickReef(origin,direction,reach),
       renderRemote:(packet)=>{remotePose=packet;if(timeline.push(packet,performance.now()))onPeerAction(packet);},
-      timeline:()=>timeline
+      timeline:()=>timeline,
+      fauna:()=>preySet.map(s=>({species:s.type,visible:s.actor.root.visible,hp:s.health,pos:s.actor.root.position.toArray(),marks:skin.marks(s.actor)})),
+      shoal:()=>Array.from({length:nearShoal?.count??0},(_,n)=>{nearShoal.getMatrixAt(n,shoalMatrix);return {id:shoalSlots[n],pos:shoalCentre.setFromMatrixPosition(shoalMatrix).toArray()};}),
+      predator:()=>apex.inspect()
     };
   }
   requestAnimationFrame(render);

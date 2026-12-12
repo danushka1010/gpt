@@ -165,10 +165,17 @@ export function createUI(callbacks={}) {
   }
   function setStatus({depth,speed,score,total,peer,goal,quality,sound:audio,health=null,canStir=false,canChew=false}={}){
     $("combatHud").hidden=health==null;
-    if(health!=null){$("healthFill").value=health;setText("healthNumber",health);}
+    if(health!=null){
+      $("healthFill").value=health;setText("healthNumber",health);
+      $("hud").dataset.life=health===0?"lost":health<=28?"low":"steady";
+    }
+    else delete $("hud").dataset.life;
     $("stirBtn").classList.toggle("ready",!!canStir);
     setText("reefActionHint",canStir?"F · Взворошить песок":canChew?"ЛКМ · Укусить / обгрызть риф":"ЛКМ · Укусить");
-    if(depth!=null) setText("depth",metric(depth));
+    if(depth!=null){
+      setText("depth",metric(depth));
+      $("hud").dataset.depth=depth>=55?"deep":depth>=23?"slope":"shelf";
+    }
     if(speed!=null) setText("speed",metric(speed));
     setText("score",score);setText("total",total); 
     if(goal!==undefined){
