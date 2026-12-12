@@ -53,6 +53,9 @@ jobs:
           godot --headless --path . --export-release Web "$out/play/index.html" 2>&1 | tee "$RUNNER_TEMP/godot-export.log"
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "$RUNNER_TEMP/godot-export.log"; then exit 1; fi
           cp web/index.html "$out/index.html"
+          mkdir -p "$out/giants"
+          cp giants/index.html giants/THREE-LICENSE.txt "$out/giants/"
+          test -s "$out/giants/index.html"
           touch "$out/.nojekyll"
           for file in index.html play/index.html play/index.js play/index.wasm play/index.pck; do test -s "$out/$file"; done
       - uses: actions/upload-pages-artifact@v3
