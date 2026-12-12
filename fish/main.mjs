@@ -1,12 +1,12 @@
-import {createUI} from "./ui.mjs?v=2";
-import {installOptics} from "./optics.mjs?v=2";
-import {makeSplashes} from "./splash.mjs?v=2";
-import {makeLobby,SwimmerTimeline} from "./net.mjs?v=2";
+import {createUI} from "./ui.mjs?v=3";
+import {installOptics} from "./optics.mjs?v=3";
+import {makeSplashes} from "./splash.mjs?v=3";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=3";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");
 const KEY="quiet-reef.settings.v1";
-const WORLD_RADIUS=218, SPECIES_COUNT=5;
+const SPECIES_COUNT=5;
 // cruise, burst (m/s), propulsion and coasting response, yaw response, clearance, draft
 const SWIM=[
   [4.7,8.1,5.5,3.7,7.8,.43,.28],
@@ -20,19 +20,67 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 const easing=(lambda,dt)=>1-Math.exp(-lambda*dt);
 const turn=(a,b,w)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*w;
 const unitAngle=x=>Math.atan2(Math.sin(x),Math.cos(x));
-let options={fish:0,sound:false,economy:false};
-try{const o=JSON.parse(localStorage.getItem(KEY)||"{}");if(Number.isInteger(o.fish))options.fish=clamp(o.fish,0,SPECIES_COUNT-1);options.sound=o.sound===true;options.economy=o.economy===true;}catch{}
+let options={fish:0,sound:false,economy:false,nick:""};
+try{const o=JSON.parse(localStorage.getItem(KEY)||"{}");if(Number.isInteger(o.fish))options.fish=clamp(o.fish,0,SPECIES_COUNT-1);options.sound=o.sound===true;options.economy=o.economy===true;options.nick=cleanNickname(o.nick);}catch{}
 const saveOptions=()=>{try{localStorage.setItem(KEY,JSON.stringify(options));}catch{}};
-let mode="loading", renderer, scene, camera, reef;
+let mode="loading",renderer,scene,camera,reef,lobbyDirty=true,peerName="",weather=0;
+const weatherNames=["Ясно","Шторм","Светящаяся ночь","Закат"];
 let selectFish=()=>{}, start=()=>{}, goHome=()=>{}, toggleQuality=()=>{}, toggleAudio=()=>{};
 let roomLive=false, inRoom=false;
 let keys=new Set(), remotePose=null, timeline=new SwimmerTimeline(), actorStatus=()=>{};
 const lobby=makeLobby({
-  onLobby:(state)=>ui.setLobby(state),
+  onLobby:(state)=>{ui.setLobby(state);actorStatus();},
   onPresence:(on)=>{roomLive=on;timeline.reset();remotePose=null;actorStatus();},
-  onRemote:(p,t)=>{remotePose=p;timeline.push(p,t);}
+  onRemote:(p,t)=>{remotePose=p;timeline.push(p,t);},
+  onProfile:(name)=>{peerName=name;actorStatus();},
+  onWeather:value=>applyWeather(value)
 });
-function switchView(next){mode=next;keys.clear();if(next!=="play"&&document.pointerLockElement===canvas)document.exitPointerLock?.();ui.setView(next);actorStatus();}
+function switchView(next){
+  mode=next;lobbyDirty=true;keys.clear();
+  if(next!=="play"&&document.pointerLockElement===canvas)document.exitPointerLock?.();
+  ui.setView(next);actorStatus();if(next!=="play")captureHint(false);
+}
+function applyWeather(value,quiet=false){
+  const next=clamp(Number(value)|0,0,3);
+  if(next===weather)return;
+  weather=next;reef?.setWeather?.(next);ui.setWeather(next);
+  if(!quiet&&mode==="play")ui.notify("Погода · "+weatherNames[next],2450);
+}
+function hostWeatherAllowed(){return (mode==="play"||mode==="lobby")&&lobby.hasRoom()&&lobby.role()==="host";}
+const captureControl=document.getElementById("captureControl");
+const finePointer=()=>matchMedia("(pointer: fine)").matches;
+let lockPending=false;
+function captureHint(show){if(captureControl)captureControl.hidden=!show;}
+function lockMouse(){
+  if(!finePointer()||mode!=="play"||ui.weatherOpen())return;
+  if(document.pointerLockElement===canvas){captureHint(false);return;}
+  if(!canvas.requestPointerLock){captureHint(false);return;}
+  if(lockPending)return;
+  lockPending=true;
+  const needClick=()=>{
+    lockPending=false;
+    captureHint(mode==="play"&&!ui.weatherOpen()&&document.pointerLockElement!==canvas);
+  };
+  try{
+    const result=canvas.requestPointerLock();
+    if(result?.catch)result.catch(needClick);
+    // Older Chromium builds return void; keep escape/failed capture recoverable.
+    setTimeout(()=>{if(lockPending)needClick();},370);
+  }catch{needClick();}
+}
+captureControl?.addEventListener("click",lockMouse);
+function toggleWeatherMenu(){
+  if(!hostWeatherAllowed())return;
+  keys.clear();
+  if(ui.toggleWeather(weather)){
+    captureHint(false);
+    if(document.pointerLockElement===canvas)document.exitPointerLock?.();
+  }
+}
+function setNickname(value){
+  options.nick=cleanNickname(value);saveOptions();lobby.nickname(options.nick);ui.setNickname(options.nick);
+}
+function backFromLobby(){lobby.leave();applyWeather(0,true);switchView("title");}
 const ui=createUI({
   onStart:()=>start(false),
   onOpenLobby:()=>switchView("lobby"),
@@ -40,15 +88,20 @@ const ui=createUI({
   onCreate:()=>lobby.create(),
   onJoin:code=>lobby.join(code),
   onEnter:()=>{if(lobby.isUp())start(true);},
-  onLeave:()=>{lobby.leave();switchView("title");},
+  onLeave:backFromLobby,
+  onNickname:setNickname,
+  onWeatherMenu:toggleWeatherMenu,
+  onWeatherClosed:()=>{if(mode==="play")lockMouse();},
+  onWeather:value=>{if(hostWeatherAllowed()&&lobby.weather(value))applyWeather(value);},
   onPause:()=>switchView("pause"),
-  onResume:()=>switchView("play"),
+  onResume:()=>{switchView("play");lockMouse();},
   onMenu:()=>goHome(),
   onQuality:()=>toggleQuality(),
   onSound:()=>toggleAudio(),
   onTouch:(key,on)=>on?keys.add(key):keys.delete(key)
 });
 if(ui.setView)ui.setView("loading");
+lobby.nickname(options.nick);ui.setNickname(options.nick);
 const fail=(message,error)=>{console.error(error);if(ui.fatal)ui.fatal(message);else ui.notify(message);};
 let audio, air, pulseFilter=null;
 function wakeSound(){
@@ -81,7 +134,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=2"),import("./fish.mjs?v=2")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=3"),import("./fish.mjs?v=3")]);
   renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:"high-performance",alpha:false});
   if(!renderer.capabilities.isWebGL2)throw Error("WebGL2 unavailable");
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
@@ -95,10 +148,10 @@ async function setup(){
   const fishStage=v(0,-4.45,-18), cameraMouse={yaw:0,pitch:.015,length:3.55};
   const defaultSpawn=v(0,-4.60,-18);
   let fish=null,other=null,otherSpecies=-1,heading=0,pitch=0,roll=0,speed=0,turnRate=0,tick=0,previous=0,stageTime=0;
-  let playTime=0,statusTime=0,netTime=0,snapCamera=true,lastStats="";
+  let playTime=0,statusTime=0,netTime=0,snapCamera=true,lastStats="",drawFrames=0;
   let airborne=false,airCrossed=false,canBreach=true,waitBreach=0,breachCount=0,waterEntries=0,remoteWet=true;
   const level=(x,z,t=tick)=>reef.surface?.(x,z,t)??0;
-  const isFree=(x,y,z,clear=.48)=>Math.hypot(x,z)<WORLD_RADIUS&&y>reef.height(x,z)+clear&&reef.canSwim(x,y,z);
+  const isFree=(x,y,z,clear=.48)=>Number.isFinite(x)&&Number.isFinite(z)&&y>reef.height(x,z)+clear&&reef.canSwim(x,y,z);
   function moveHorizontal(dx,dz,clear){
     const nx=p.x+dx,nz=p.z+dz;
     if(isFree(nx,p.y,nz,clear)){p.x=nx;p.z=nz;return;}
@@ -106,14 +159,22 @@ async function setup(){
     if(isFree(p.x,p.y,nz,clear))p.z=nz;else velocity.z*=.25;
   }
   const peerFlagCanvas=document.createElement("canvas");
-  peerFlagCanvas.width=160;peerFlagCanvas.height=48;
+  peerFlagCanvas.width=352;peerFlagCanvas.height=80;
   const pc=peerFlagCanvas.getContext("2d");
-  pc.fillStyle="rgba(4,35,46,0.88)";pc.beginPath();pc.roundRect(12,2,136,41,18);pc.fill();
-  pc.lineWidth=1.8;pc.strokeStyle="#78dfdc";pc.stroke();
-  pc.font="600 22px system-ui";pc.textAlign="center";pc.textBaseline="middle";pc.fillStyle="#ecfff8";pc.fillText("Друг",80,22);
   const peerTex=new T.CanvasTexture(peerFlagCanvas);peerTex.colorSpace=T.SRGBColorSpace;
-  const peerFlag=new T.Sprite(new T.SpriteMaterial({map:peerTex,transparent:true,depthWrite:false,opacity:.94}));
-  peerFlag.scale.set(1.12,.34,1);peerFlag.visible=false;scene.add(peerFlag);
+  const peerFlag=new T.Sprite(new T.SpriteMaterial({map:peerTex,transparent:true,depthWrite:false,opacity:.94,toneMapped:false}));
+  peerFlag.visible=false;scene.add(peerFlag);
+  let lastPeerBadge=null;
+  function drawBadge(name){
+    const text=name||"Друг";if(text===lastPeerBadge)return;lastPeerBadge=text;
+    pc.clearRect(0,0,352,80);pc.font="650 28px system-ui";pc.textAlign="center";pc.textBaseline="middle";
+    const w=clamp(pc.measureText(text).width+62,118,344);
+    pc.fillStyle="rgba(4,35,46,0.90)";pc.beginPath();pc.roundRect((352-w)*.5,9,w,60,27);pc.fill();
+    pc.lineWidth=2.1;pc.strokeStyle="#78dfdc";pc.stroke();
+    pc.fillStyle="#ecfff8";pc.fillText(text,176,39,294);
+    peerFlag.scale.set(2.24,.51,1);peerTex.needsUpdate=true;
+  }
+  drawBadge("");
   const schoolRoot=new T.Group(), school=[];scene.add(schoolRoot);
   if(makeSchoolFish){for(let i=0;i<20;i++){
     const type=i%2?1:3;
@@ -124,6 +185,7 @@ async function setup(){
   }}
   const mini=()=>innerWidth<innerHeight;
   function resize(){
+    lobbyDirty=true;
     const w=Math.max(300,innerWidth),h=Math.max(260,innerHeight);
     renderer.setPixelRatio(Math.min(devicePixelRatio||1,options.economy?.74:1.35));
     renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
@@ -134,7 +196,7 @@ async function setup(){
   function drop(item){if(item?.root)scene.remove(item.root);item?.dispose?.();}
   function pick(i){
     const species=clamp(Number(i)|0,0,SPECIES_COUNT-1);
-    options.fish=species;saveOptions();
+    options.fish=species;saveOptions();lobbyDirty=true;
     const old=fish, item=makeFish(T,species);fish=item;
     item.root.rotation.order="YXZ";item.root.position.copy(old?.root.position??fishStage);
     item.root.rotation.copy(old?.root.rotation??new T.Euler());
@@ -146,7 +208,15 @@ async function setup(){
   function spawn(withFriend){
     const from=(withFriend&&lobby.role()==="guest"?-1:1)*1.5;
     const x=withFriend?from:0;
-    const at=isFree(x,defaultSpawn.y,defaultSpawn.z)?v(x,defaultSpawn.y,defaultSpawn.z):defaultSpawn;
+    let at=isFree(x,defaultSpawn.y,defaultSpawn.z)?v(x,defaultSpawn.y,defaultSpawn.z):defaultSpawn;
+    if(withFriend&&lobby.role()==="guest"&&remotePose?.active){
+      const [rx,ry,rz]=remotePose.p;
+      for(let i=0;i<10;i++){
+        const a=remotePose.yaw+Math.PI*.5+i*2.39,rad=2.2+(i>>2)*1.1,xx=rx+rad*Math.sin(a),zz=rz+rad*Math.cos(a);
+        const yy=Math.min(level(xx,zz)-.85,Math.max(ry,reef.height(xx,zz)+1.4));
+        if(isFree(xx,yy,zz,.7)){at=v(xx,yy,zz);break;}
+      }
+    }
     p.copy(at);lastPosition.copy(p);velocity.set(0,0,0);heading=0;pitch=0;roll=0;speed=0;turnRate=0;
     cameraMouse.yaw=0;cameraMouse.pitch=.015;cameraMouse.length=options.fish===4?5.55:3.55;snapCamera=true;
     airborne=false;airCrossed=false;canBreach=true;waitBreach=0;breachCount=0;waterEntries=0;
@@ -154,22 +224,23 @@ async function setup(){
   start=(withFriend)=>{
     if(withFriend&&!roomLive)return;
     wakeSound();inRoom=withFriend;
-    if(!withFriend){lobby.leave(false);timeline.reset();remotePose=null;}
+    if(!withFriend){lobby.leave(false);timeline.reset();remotePose=null;applyWeather(0,true);}
     playTime=0;netTime=0;statusTime=0;lastStats="";remoteWet=true;
-    spawn(withFriend);switchView("play");
-    ui.notify(matchMedia("(pointer: coarse)").matches?"Проведи по экрану, чтобы осмотреться.":"Двигай мышью, чтобы смотреть, и жми W. Клик по воде фиксирует курсор.");
+    spawn(withFriend);switchView("play");lockMouse();
+    ui.notify(finePointer()?"Мышь — смотреть, W — плыть, Esc — пауза.":"Проведи по экрану, чтобы осмотреться.");
   };
   goHome=()=>{
-    inRoom=false;lobby.leave();drop(other);other=null;otherSpecies=-1;
+    inRoom=false;lobby.leave();drop(other);other=null;otherSpecies=-1;applyWeather(0,true);
     timeline.reset();remotePose=null;stageTime=0;snapCamera=true;switchView("title");
   };
   toggleQuality=()=>{options.economy=!options.economy;resize();saveOptions();lastStats="";actorStatus();ui.notify(options.economy?"Облегчённый режим графики":"Высокое качество графики");};
   toggleAudio=()=>{options.sound=!options.sound;saveOptions();wakeSound();lastStats="";actorStatus();};
   actorStatus=()=>{
     const visibleRemote=inRoom&&roomLive&&remotePose?.active;
+    ui.setWeatherAccess(hostWeatherAllowed());
     const depth=Math.max(0,level(p.x,p.z)-p.y);
     const goal=reef.region?.(p.x,p.z)||reef.zoneAt?.(p.x,p.z)||"Открытый риф";
-    const snapshot={depth,speed,peer:inRoom?(visibleRemote?"Друг в океане":roomLive?"Друг ещё в меню":"Друг отключился"):"Свободное плавание",goal,quality:options.economy?"Плавнее":"Высокое",sound:options.sound};
+    const snapshot={depth,speed,peer:inRoom?(visibleRemote?(peerName||"Друг")+" в океане":roomLive?(peerName||"Друг")+" ещё в меню":"Друг отключился"):"Свободное плавание",goal,quality:options.economy?"Плавнее":"Высокое",sound:options.sound};
     const sig=JSON.stringify({...snapshot,depth:Math.round(depth*10),speed:Math.round(speed*10)});
     if(sig!==lastStats){lastStats=sig;ui.setStatus(snapshot);}
   };
@@ -210,15 +281,14 @@ async function setup(){
       }else if(isFree(p.x,ny,p.z,clearance))p.y=ny;
       else if(velocity.y<0)velocity.y*=.20;
     }else{
-      const oldSea=level(p.x,p.z), prev=p.y-oldSea;
       moveHorizontal(velocity.x*dt,velocity.z*dt,clearance);
       p.y+=velocity.y*dt-.5*10.1*dt*dt;velocity.y-=10.1*dt;
       velocity.x*=Math.exp(-.09*dt);velocity.z*=Math.exp(-.09*dt);
       const sea=level(p.x,p.z), relative=p.y-sea;
-      if(!airCrossed&&prev<0&&relative>=0){
+      if(!airCrossed&&relative>=0){
         airCrossed=true;splashes.emit(p.x,sea,p.z,shark?1.16:.72);splashSound(shark?.75:.43);
       }
-      if(airCrossed&&relative<=0&&velocity.y<0){
+      if(relative<=0&&velocity.y<0){
         airborne=false;airCrossed=false;waitBreach=.55;waterEntries++;
         splashes.emit(p.x,sea,p.z,shark?1.65:1.1);splashSound(shark?1:.70);
         velocity.multiplyScalar(.72);
@@ -234,7 +304,10 @@ async function setup(){
     fish.root.rotation.set(-pitch,heading,roll,"YXZ");fish.root.position.copy(p);
     const dry=p.y>level(p.x,p.z)+.07;
     fish.update(dt,speed,time,{turn:turnRate,pitch,outOfWater:dry});
-    if(options.sound&&pulseFilter&&audio)pulseFilter.frequency.setTargetAtTime((dry?700:154)+speed*12,audio.currentTime,.22);
+    if(options.sound&&pulseFilter&&audio){
+      const squall=reef.storm||0;
+      pulseFilter.frequency.setTargetAtTime((dry?700+700*squall:154+54*squall)+speed*12,audio.currentTime,.25);
+    }
   }
   function updateRemote(dt,t){
     peerFlag.visible=false;
@@ -252,6 +325,7 @@ async function setup(){
         const turnOther=clamp(unitAngle((m.yaw)-(other.previousYaw??m.yaw))/Math.max(dt,.005),-2.6,2.6);
         other.previousYaw=m.yaw;other.root.rotation.z=-.11*turnOther;
         other.update(dt,m.speed,t,{turn:turnOther,pitch:m.pitch,outOfWater:!wet});
+        drawBadge(peerName);
         peerFlag.position.copy(other.root.position);peerFlag.position.y+=m.species===4?1.17:.87;
         peerFlag.visible=other.root.position.distanceToSquared(p)<345&&mode!=="title";
       }else if(other)other.root.visible=false;
@@ -309,7 +383,9 @@ async function setup(){
   let drag=null,hadMouseLock=false;
   document.addEventListener("pointerlockchange",()=>{
     const locked=document.pointerLockElement===canvas;
-    if(hadMouseLock&&!locked&&mode==="play")switchView("pause");
+    lockPending=false;
+    captureHint(!locked&&mode==="play"&&!ui.weatherOpen()&&!hadMouseLock);
+    if(hadMouseLock&&!locked&&mode==="play"&&!ui.weatherOpen())switchView("pause");
     hadMouseLock=locked;
   });
   function lookBy(dx,dy){
@@ -318,9 +394,7 @@ async function setup(){
   }
   canvas.addEventListener("pointerdown",e=>{
     if(mode!=="play")return;
-    if(e.pointerType==="mouse"&&document.pointerLockElement!==canvas&&canvas.requestPointerLock){
-      try{canvas.requestPointerLock()?.catch?.(()=>{});}catch{}
-    }
+    if(e.pointerType==="mouse"&&document.pointerLockElement!==canvas)lockMouse();
     drag={id:e.pointerId,x:e.clientX,y:e.clientY};try{canvas.setPointerCapture?.(e.pointerId);}catch{}
   });
   document.addEventListener("pointermove",e=>{
@@ -340,9 +414,10 @@ async function setup(){
     if(e.code==="Escape"&&!e.repeat){
       if(mode==="play"){e.preventDefault();switchView("pause");}
       else if(mode==="pause"){e.preventDefault();switchView("play");}
-      else if(mode==="lobby"){e.preventDefault();lobby.leave();switchView("title");}
+      else if(mode==="lobby"){e.preventDefault();backFromLobby();}
       return;
     }
+    if(e.code==="KeyY"&&!e.repeat&&hostWeatherAllowed()){e.preventDefault();toggleWeatherMenu();return;}
     if(e.code==="F1"&&!e.repeat){e.preventDefault();toggleQuality();return;}
     if(mode==="play"){
       if(["KeyW","KeyS","KeyA","KeyD","KeyC","Space","ShiftLeft","ShiftRight","ControlLeft","ControlRight","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","KeyQ","KeyE"].includes(e.code)){e.preventDefault();keys.add(e.code);}
@@ -351,7 +426,14 @@ async function setup(){
   addEventListener("keyup",e=>keys.delete(e.code));addEventListener("blur",()=>{keys.clear();drag=null;});
   function render(now){
     requestAnimationFrame(render);
-    if(previous&&(mode==="lobby"||mode==="pause")&&now-previous<(mode==="lobby"?95:65))return;
+    if(mode==="lobby"){
+      // A held camera/scene removes the stepped waves and parallax that used
+      // to move the entire menu at 10.5fps. The lobby transport stays live.
+      previous=now;if(!lobbyDirty)return;lobbyDirty=false;
+      snapCamera=true;drawCamera(0,stageTime);reef.update(0,tick,camera);
+      animateProps(tick,0);renderer.render(scene,camera);drawFrames++;return;
+    }
+    if(previous&&mode==="pause"&&now-previous<65)return;
     const dt=previous?clamp((now-previous)*.001,.001,.089):.016;previous=now;tick+=dt;stageTime+=dt;
     if(mode==="play"){
       if(keys.has("KeyQ"))cameraMouse.yaw+=dt*1.60;
@@ -366,13 +448,13 @@ async function setup(){
     }
     updateRemote(dt,tick);drawCamera(dt,stageTime);reef.update(dt,tick,camera);animateProps(tick,dt);splashes.update(dt);
     statusTime+=dt;if(statusTime>.145){statusTime=0;actorStatus();}
-    renderer.render(scene,camera);
+    renderer.render(scene,camera);drawFrames++;
   }
   switchView("title");actorStatus();drawCamera(.001,0);reef.update(.001,0,camera);animateProps(0);renderer.render(scene,camera);
-  console.log("QUIET_REEF_OPEN_READY fish="+(FISH_SPECIES?.length??SPECIES_COUNT)+" radius="+WORLD_RADIUS);
+  console.log("QUIET_REEF_WEATHER_READY fish="+(FISH_SPECIES?.length??SPECIES_COUNT)+" streaming=open");
   if(/^(?:localhost|127\.0\.0\.1)$/.test(location.hostname)&&new URLSearchParams(location.search).get("qa")==="1"){
     globalThis.reefTest={
-      state:()=>({mode,species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,keys:[...keys],speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime}),
+      state:()=>({mode,drawFrames,weather,peerName,nickname:options.nick,netRole:lobby.role(),species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,keys:[...keys],speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,pointerLocked:document.pointerLockElement===canvas,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime}),
       setPosition:(x,y,z)=>{if(!isFree(x,y,z))return false;p.set(x,y,z);velocity.set(0,0,0);airborne=false;canBreach=true;waitBreach=0;snapCamera=true;return true;},
       renderRemote:(packet)=>{remotePose=packet;timeline.push(packet,performance.now());},
       timeline:()=>timeline
@@ -381,7 +463,7 @@ async function setup(){
   requestAnimationFrame(render);
   if(typeof prewarmFish==="function"){
     let i=0;
-    const prewarmOne=async()=>{if(mode==="play"||i>=SPECIES_COUNT)return;
+    const prewarmOne=async()=>{if(mode==="play"||mode==="lobby"||i>=SPECIES_COUNT)return;
       const which=i++;
       if(which!==options.fish)try{await prewarmFish(T,which);}catch{}
       if(i<SPECIES_COUNT)setTimeout(prewarmOne,160);

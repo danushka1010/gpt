@@ -1,30 +1,101 @@
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/room";
-const sign="#f263bc", sharkSign="#80acb6", WRAP=0x1000000, WORLD_SCALE=4;
+const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xd00000;
 const bound=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(a,b,t)=>a+(b-a)*t;
 const valid=(x,a,b)=>typeof x==="number"&&Number.isFinite(x)&&x>=a&&x<=b;
 const unitAngle=(x)=>Math.atan2(Math.sin(x),Math.cos(x));
 const angleMix=(a,b,t)=>a+unitAngle(b-a)*t;
-const own=(e)=>Number.isSafeInteger(e)&&e>=0&&e<500;
+// Leave the relay schema unchanged; use its existing six-digit color slot.
+const encoder=new TextEncoder(), decoder=new TextDecoder('utf-8',{fatal:true});
+const fmtHex=(n)=>"#"+n.toString(16).padStart(6,"0");
+export function cleanNickname(name){
+  const str=String(name??"").normalize("NFC").replace(/[^\p{L}\p{N}\p{M} ._\-]/gu,"").replace(/ +/g," ").trim();
+  let out="", bytes=0;
+  for(const c of Array.from(str).slice(0,16)){
+    const n=encoder.encode(c).length;if(bytes+n>48)break;
+    out+=c;bytes+=n;
+  }
+  return out.trim();
+}
+function crc16(bytes){
+  let v=0xffff;
+  for(const b of bytes){v^=b<<8;for(let j=0;j<8;j++)v=(v<<1)^((v&0x8000)?0x1021:0);}
+  return v&0xffff;
+}
+export function profileChunks(nick){
+  const bytes=encoder.encode(cleanNickname(nick)||"Игрок"), out=[crc16(bytes)];
+  for(let i=0;i<=bytes.length;i+=2)out.push(((bytes[i]??0)<<8)|(bytes[i+1]??0));
+  return out;
+}
+export class ProfileIn{
+  constructor(){this.reset();}
+  reset(){this.digest=-1;this.parts=[];this.name="";}
+  push(meta){
+    if(!meta||meta.i>25)return this.name;
+    if(meta.i===0){
+      if(meta.value!==this.digest){this.digest=meta.value;this.parts=[];}
+    }else this.parts[meta.i]=meta.value;
+    if(this.digest<0)return this.name;
+    const bytes=[];
+    for(let i=1;i<=25;i++){
+      const v=this.parts[i];
+      if(v===undefined)return this.name;
+      for(const b of [v>>>8,v&255]){
+        if(b===0){
+          if(crc16(bytes)!==this.digest)return this.name;
+          try{const n=decoder.decode(Uint8Array.from(bytes));if(n===cleanNickname(n))this.name=n;}catch{}
+          return this.name;
+        }
+        bytes.push(b);
+      }
+    }
+    return this.name;
+  }
+}
+function decodeMeta(color,modern=false){
+  if(!/^#[0-9a-f]{6}$/i.test(color??"")||(!modern&&(color===sharkSign||color==="#ffffff")))return null;
+  const n=parseInt(color.slice(1),16);
+  return {shark:!!(n&0x800000),weather:(n>>>21)&3,i:(n>>>16)&31,value:n&65535};
+}
+function encodeMeta(x,m){
+  if(!m)return x.species===4?sharkSign:"#ffffff";
+  return fmtHex(((x.species===4?1:0)<<23)|((m.weather&3)<<21)|((m.i&31)<<16)|(m.value&65535));
+}
 
+// Whole sectors ride in a color field kept by the same relay; coordinates
+// within each sector retain the original four-centimetre precision.
 function decode(v){
-  if(!v||v.k!=="pose"||!Array.isArray(v.l)||v.l.length!==7||v.l[0]!==sign||
-    typeof v.l[1]!=="string"||!/^#[0-9a-f]{6}$/i.test(v.l[1])||
+  if(!v||v.k!=="pose"||!Array.isArray(v.l)||v.l.length!==7||
+    !/^#[0-9a-f]{6}$/i.test(v.l[0])||!/^#[0-9a-f]{6}$/i.test(v.l[1])||
     !Number.isInteger(v.l[3])||v.l[3]<0||v.l[3]>3||
     !Array.isArray(v.p)||v.p.length!==3||!v.p.every(a=>valid(a,-64,64))||
     !valid(v.y,-10,10)||!valid(v.g,1,2)||!valid(v.s,0,16)||typeof v.a!=="boolean")return null;
-  return {p:v.p.map(n=>n*WORLD_SCALE), yaw:v.y, pitch:(v.g-1.5)*Math.PI, speed:v.s, species:v.l[2]===sharkSign?4:v.l[3], tick:parseInt(v.l[1].slice(1),16),active:v.a};
+  const stamp=parseInt(v.l[1].slice(1),16),sectorized=(stamp>>>20)===(TIME_TAG>>>20);
+  if(!sectorized&&v.l[0]!==sign)return null;
+  const meta=decodeMeta(v.l[2],sectorized);
+  const packed=parseInt(v.l[0].slice(1),16),pp=v.p.map(n=>n*WORLD_SCALE);
+  if(sectorized){
+    pp[0]+=((packed>>>12)-SECTOR_BIAS)*SECTOR_SIZE;
+    pp[2]+=((packed&4095)-SECTOR_BIAS)*SECTOR_SIZE;
+  }
+  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:v.s,species:meta?.shark||v.l[2]===sharkSign?4:v.l[3],tick:stamp&(WRAP-1),active:v.a,meta};
 }
-function encode(x,clock){
-  const v={k:"pose",p:x.p.map(n=>Math.round((n/WORLD_SCALE)*100)/100),y:unitAngle(x.yaw),g:1.5+bound(x.pitch, -Math.PI/2,Math.PI/2)/Math.PI,
-    s:bound(x.speed,0,16),a:!!x.active,l:[sign,"#"+((Math.floor(clock)&(WRAP-1)).toString(16).padStart(6,"0")),x.species===4?sharkSign:"#ffffff",x.species===4?0:bound(x.species|0,0,3),0,0,0]};
+function encode(x,clock,m=null){
+  const local=x.p.slice(), sid=axis=>{
+    const i=Math.floor((local[axis]+SECTOR_SIZE*.5)/SECTOR_SIZE);
+    local[axis]-=SECTOR_SIZE*i;return i+SECTOR_BIAS;
+  };
+  const sx=sid(0),sz=sid(2);
+  if(sx<0||sx>4095||sz<0||sz>4095)return null;
+  const v={k:"pose",p:local.map(n=>Math.round((n/WORLD_SCALE)*100)/100),y:unitAngle(x.yaw),g:1.5+bound(x.pitch,-Math.PI/2,Math.PI/2)/Math.PI,
+    s:bound(x.speed,0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex(TIME_TAG|(Math.floor(clock)&(WRAP-1))),encodeMeta(x,m??{i:31,value:0,weather:0}),x.species===4?0:bound(x.species|0,0,3),0,0,0]};
   return decode(v)?v:null;
 }
 export class SwimmerTimeline {
   constructor(){this.reset();}
   reset(){this.samples=[];this.lastTick=-1;this.lastArrival=0;this.stream=0;this.offset=0;this.delay=390;this.playhead=NaN;this.display=null;this.duplicates=0;}
   push(s,at){
-    if(!s||!Array.isArray(s.p)||s.p.length!==3||!s.p.every(n=>valid(n,-250,250)))return false;
+    if(!s||!Array.isArray(s.p)||s.p.length!==3||!s.p.every((n,k)=>valid(n,k===1?-250:-POSITION_LIMIT,k===1?250:POSITION_LIMIT)))return false;
     const last=this.samples.at(-1);
     const delta=this.lastTick<0?0:((s.tick-this.lastTick+WRAP/2+WRAP)%WRAP)-WRAP/2;
     if(last&&delta<=0){this.duplicates++;return false;}
@@ -99,9 +170,28 @@ export class SwimmerTimeline {
 }
 
 const messages={missing:"Комната не найдена. Проверьте код и оставьте вкладку хозяина открытой.",full:"В комнате уже два игрока.",busy:"Сервер занят. Попробуйте ещё раз.",closed:"Хозяин закрыл комнату. Создайте новую.",service:"Не удалось связаться с сервером лобби."};
-export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onCollect=()=>{},onSync=()=>{},onBeacon=()=>{}}={}){
-  let room=null, mode="idle", role="", linked=false, peerEpoch="", serial=0, timer=0, fails=0, lastEvent=0, lastTick="", n=0;
-  let outbound={p:null,e:[]};
+export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{}}={}){
+  let room=null, mode="idle", role="", linked=false, peerEpoch="", serial=0, timer=0, fails=0, lastTick="";
+  let outbound=null, weather=0, remoteWeather=-1, nick="", chunks=profileChunks(""), chunkNo=0, remoteNick="";
+  const incoming=new ProfileIn();
+  const restPose={p:[0,-4.6,-18],yaw:0,pitch:0,speed:0,species:0,active:false};
+  function resetPeer(){
+    lastTick="";remoteWeather=-1;incoming.reset();
+    if(remoteNick){remoteNick="";onProfile("");}
+  }
+  function setNickname(input){
+    const value=cleanNickname(input);if(value===nick)return;
+    nick=value;chunks=profileChunks(nick);chunkNo=0;
+  }
+  function setWeather(mode){
+    if(!room||role!=="host")return false;
+    weather=bound(Number(mode)|0,0,3);return true;
+  }
+  function packet(){
+    // Advance on transport ticks, not animation frames: every fragment really gets sent.
+    const i=chunkNo%chunks.length;chunkNo++;
+    return {p:encode(outbound??restPose,performance.now(),{i,value:chunks[i],weather:role==="host"?weather:0}),e:[]};
+  }
   function tell(state,text){mode=state;onLobby({state,text,role,code:room?"F-"+room.code:""});}
   function updatePresence(state){if(state!==linked){linked=state;onPresence(state);}}
   async function ask(payload,keepalive=false){
@@ -115,7 +205,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onCo
     }finally{clearTimeout(t);}
   }
   function leave(user=true){
-    serial++;clearTimeout(timer);const old=room;room=null;role="";peerEpoch="";lastEvent=0;lastTick="";n=0;fails=0;outbound={p:null,e:[]};updatePresence(false);
+    serial++;clearTimeout(timer);const old=room;room=null;role="";peerEpoch="";chunkNo=0;fails=0;outbound=null;weather=0;resetPeer();updatePresence(false);
     if(old)ask({...old,a:"leave"},true).catch(()=>{});
     if(user)tell("idle","Создайте комнату или введите код друга.");
   }
@@ -137,13 +227,13 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onCo
   async function step(id){
     if(id!==serial||!room)return;
     try{
-      const v=await ask({...room,a:"tick",f:outbound});
+      const v=await ask({...room,a:"tick",f:packet()});
       if(id!==serial||!room)return;
       fails=0;
       const connected=Boolean(v.connected);
-      if(connected&&peerEpoch&&peerEpoch!==v.epoch){updatePresence(false);lastEvent=0;lastTick="";}
+      if(connected&&peerEpoch&&peerEpoch!==v.epoch){updatePresence(false);resetPeer();}
       if(!connected){
-        if(linked){lastEvent=0;lastTick="";peerEpoch="";outbound.e.length=0;}
+        if(linked){resetPeer();peerEpoch="";}
         updatePresence(false);
         if(role==="host"&&mode!=="waiting")tell("waiting","Друг покинул комнату. Код всё ещё действует.");
       }else{
@@ -151,14 +241,15 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onCo
         updatePresence(true);
         if(mode!=="connected")tell("connected","Друг подключился. Теперь можно нырять вместе.");
         const a=decode(v.frame?.p);
-        if(a&&(`${a.tick}/${a.active}`!==lastTick)){lastTick=`${a.tick}/${a.active}`;onRemote(a,performance.now());}
-        if(Array.isArray(v.frame?.e))for(const e of v.frame.e){
-          if(!Number.isSafeInteger(e.n)||e.n<=lastEvent)continue;
-          lastEvent=e.n;
-          const m=e.body;
-          if(m?.k==="eat"&&own(m.id))onCollect(m.id);
-          if(m?.k==="damage"&&own(m.id))onBeacon(m.id);
-          if(m?.k==="sync"&&Array.isArray(m.p))onSync(m.p.filter(own).slice(0,64));
+        if(a&&(`${a.tick}/${a.active}`!==lastTick)){
+          lastTick=`${a.tick}/${a.active}`;
+          const name=incoming.push(a.meta);
+          if(name!==remoteNick){remoteNick=name;onProfile(name);}
+          // Only the relay's host peer may set weather. Guest packets never change the host's world.
+          if(role==="guest"&&a.meta&&a.meta.weather!==remoteWeather){
+            remoteWeather=a.meta.weather;onWeather(remoteWeather);
+          }
+          onRemote(a,performance.now());
         }
       }
       timerFor(id,connected?152:960);
@@ -168,16 +259,9 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onCo
       timerFor(id,Math.min(1600,300*fails));
     }
   }
-  function event(body){
-    if(!linked)return;
-    outbound.e.push({n:++n,body});if(outbound.e.length>24)outbound.e.shift();
-  }
   addEventListener("pagehide",()=>leave(false));
-  return {create:()=>start("create"), join:v=>start("join",String(v).toUpperCase().replace(/[\s-]/g,"").replace(/^F(?=.{8}$)/,"")),
-    leave,isUp:()=>linked,role:()=>role,pose:(x)=>{outbound.p=encode(x,performance.now());},
-    collect:i=>{if(own(i))event({k:"eat",id:i});},
-    beacon:i=>{if(own(i))event({k:"damage",id:i});},
-    sync:(ids)=>event({k:"sync",p:[...ids].filter(own).slice(0,64),d:[]})};
+  return {create:()=>start("create"),join:v=>start("join",String(v).toUpperCase().replace(/[\s-]/g,"").replace(/^F(?=.{8}$)/,"")),
+    leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,nickname:setNickname,weather:setWeather,pose:x=>{outbound=x;}};
 }
 
-export const poseWire={encode,decode};
+export const poseWire={encode,decode,profileChunks};

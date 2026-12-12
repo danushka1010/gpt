@@ -59,6 +59,37 @@ export function createUI(callbacks={}) {
   let view="loading", active=-1, phase="idle", toastTimer, sound, grade, mobilePointer=null;
   const pressed=new Set();
   const help=$("help"), input=$("roomInput"), output=$("roomCode");
+  const profileDialog=$("profileDialog"), weatherDialog=$("weatherDialog"), nickInput=$("nickInput");
+  let savedNick="";
+  function setNickname(n){
+    savedNick=n||"";
+    setText("menuNick",savedNick||"Ник");
+    $("profileBtn").title=savedNick?`Изменить ник: ${savedNick}`:"Изменить ник";
+  }
+  function setWeather(value){
+    for(const opt of weatherDialog.querySelectorAll("[data-weather]"))opt.setAttribute("aria-pressed",String(+opt.dataset.weather===value));
+  }
+  function setWeatherAccess(allow){
+    $("weatherBtn").hidden=!allow;
+    if(!allow&&weatherDialog.open)weatherDialog.close();
+  }
+  function toggleWeather(value){
+    if(weatherDialog.open){weatherDialog.close();return false;}
+    setWeather(value);weatherDialog.showModal();return true;
+  }
+  $("profileBtn").onclick=()=>{nickInput.value=savedNick;profileDialog.showModal();nickInput.select();};
+  $("closeProfile").onclick=()=>profileDialog.close();
+  $("profileForm").addEventListener("submit",event=>{
+    event.preventDefault();callbacks.onNickname?.(nickInput.value);profileDialog.close();
+  });
+  $("closeWeather").onclick=()=>weatherDialog.close();
+  weatherDialog.addEventListener("close",()=>callbacks.onWeatherClosed?.());
+  $("weatherBtn").onclick=()=>callbacks.onWeatherMenu?.();
+  for(const opt of weatherDialog.querySelectorAll("[data-weather]"))opt.onclick=()=>callbacks.onWeather?.(+opt.dataset.weather);
+  for(const d of [profileDialog,weatherDialog])d.addEventListener("click",e=>{
+    if(e.target!==d)return;
+    const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();
+  });
   function notify(text, duration=3300){
     const toast=$("toast");
     clearTimeout(toastTimer);
@@ -139,6 +170,8 @@ export function createUI(callbacks={}) {
   function setView(mode){
     if(mode===view) return;
     if(help.open) help.close();
+    if(profileDialog.open)profileDialog.close();
+    if(weatherDialog.open)weatherDialog.close();
     document.activeElement?.blur?.();
     stopTouch(); notify("");
     view=mode;
@@ -197,6 +230,16 @@ export function createUI(callbacks={}) {
     if(e.clientX<box.left || e.clientX>box.right || e.clientY<box.top || e.clientY>box.bottom) help.close();
   });
   window.addEventListener("keydown",event=>{
+    if(profileDialog.open){
+      event.stopImmediatePropagation();
+      if(event.key==="Escape"){event.preventDefault();profileDialog.close();}
+      return;
+    }
+    if(weatherDialog.open){
+      event.stopImmediatePropagation();
+      if(event.key==="Escape"||event.code==="KeyY"){event.preventDefault();if(!event.repeat)weatherDialog.close();}
+      return;
+    }
     if(help.open) {
       event.stopImmediatePropagation();
       if(event.key==="Escape"){event.preventDefault(); help.close();}
@@ -282,5 +325,5 @@ export function createUI(callbacks={}) {
   window.addEventListener("blur",stopTouch);
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
   setLobby();setSpecies(0);setView("title");
-  return {setView,setLobby,setStatus,setSpecies,notify,fatal};
+  return {setNickname,setWeather,setWeatherAccess,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,notify,fatal};
 }

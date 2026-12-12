@@ -7,7 +7,7 @@
 <meta name="description" content="Выбери рыбу и исследуй коралловую лагуну. Сыграй один или пригласи друга в свой риф по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=2">
+<link rel="stylesheet" href="./style.css?v=3">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -57,9 +57,12 @@
     <noscript>Чтобы начать игру, включи JavaScript.</noscript>
   </div>
   <header id="tools">
+    <div class="left-tools">
     <button id="helpBtn" class="tool" type="button" aria-label="Управление">
       <svg class="icon pointer"><use href="#kbd"/></svg><svg class="icon touch"><use href="#pad"/></svg><span>Управление</span>
     </button>
+    <button id="profileBtn" class="tool" type="button" aria-label="Изменить ник" title="Изменить ник"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.3"/><path d="M5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span id="menuNick">Ник</span></button>
+    </div>
     <div class="right-tools">
       <button id="qualityBtn" class="tool" type="button" aria-label="Сменить качество графики"><svg class="icon"><use href="#quality"/></svg><span id="qualityLabel">Графика</span></button>
       <button id="soundBtn" class="tool round" type="button" aria-label="Звук" aria-pressed="true"><svg class="icon"><use id="soundGlyph" href="#sound-on"/></svg></button>
@@ -133,6 +136,7 @@
     </div>
     <div class="hud-tools">
       <span id="peer"></span>
+      <button class="tool round" id="weatherBtn" type="button" aria-label="Погода лобби" title="Погода лобби (Y)" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16a4 4 0 1 1 .8-7.8A5.6 5.6 0 0 1 17.5 11 2.5 2.5 0 1 1 0 5H6m4 2-1 2m5-2-1 2"/></svg></button>
       <button class="tool round" id="pauseBtn" type="button" aria-label="Пауза" title="Пауза (Esc)"><svg class="icon"><use href="#pauseIcon"/></svg></button>
     </div>
     <div class="gauges">
@@ -148,6 +152,7 @@
       </div>
     </div>
   </section>
+  <button id="captureControl" class="tool" type="button" hidden>Кликни, чтобы управлять мышью</button>
   <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   <section id="fatal" class="panel" hidden>
     <h2>Не удалось открыть риф</h2>
@@ -164,7 +169,7 @@
     <div><dt>Всплыть и выпрыгнуть</dt><dd><kbd>Пробел</kbd></dd></div>
     <div><dt>Нырнуть</dt><dd><kbd>C</kbd> или <kbd>Ctrl</kbd></dd></div>
     <div><dt>Ускориться</dt><dd><kbd>Shift</kbd></dd></div>
-    <div><dt>Осмотреться</dt><dd>Мышь · клик по воде фиксирует курсор</dd></div>
+    <div><dt>Осмотреться</dt><dd>Мышь · Esc возвращает курсор</dd></div>
     <div><dt>Приблизить / отдалить</dt><dd>Колесо мыши</dd></div>
     <div><dt>Пауза</dt><dd><kbd>Esc</kbd></dd></div>
   </dl>
@@ -174,9 +179,33 @@
     <div><dt>Ускориться</dt><dd><svg class="icon"><use href="#sprint"/></svg></dd></div>
     <div><dt>Осмотреться</dt><dd>Проведи по воде</dd></div>
   </dl>
-  <p>Смотри мышью, а W ведёт рыбу в направлении взгляда. Для прыжка удерживай пробел при подъёме к поверхности.</p>
+  <p>Смотри мышью, а W ведёт рыбу в направлении взгляда. Для прыжка удерживай пробел при подъёме к поверхности. В игре вдвоём хозяин открывает меню погоды клавишей Y.</p>
+</dialog>
+<dialog class="reef-dialog" id="profileDialog" aria-labelledby="profileTitle">
+  <button class="tool round reef-close" id="closeProfile" type="button" aria-label="Закрыть настройку ника"><svg class="icon"><use href="#close"/></svg></button>
+  <p class="reef-kicker">ТВОЙ ПРОФИЛЬ</p>
+  <h2 id="profileTitle">Ник в игре</h2>
+  <p class="reef-subtitle" id="nameHint">Друг увидит этот ник над твоей рыбой.</p>
+  <form id="profileForm">
+    <label class="section-label" for="nickInput">Ник</label>
+    <input type="text" id="nickInput" autocomplete="off" spellcheck="false" placeholder="Игрок" maxlength="32" aria-describedby="nameHint" autofocus>
+    <button class="action primary" type="submit">Сохранить<svg class="icon arrow"><use href="#next"/></svg></button>
+  </form>
+  <p class="reef-fine">До 16 символов: буквы, цифры, пробел, точка, дефис или подчёркивание.</p>
+</dialog>
+<dialog class="reef-dialog" id="weatherDialog" aria-labelledby="weatherTitle">
+  <button class="tool round reef-close" id="closeWeather" type="button" aria-label="Закрыть меню погоды"><svg class="icon"><use href="#close"/></svg></button>
+  <p class="reef-kicker">ХОЗЯИН ЛОББИ · Y</p>
+  <h2 id="weatherTitle">Погода на рифе</h2>
+  <p class="reef-subtitle">Выбранный режим увидят оба игрока.</p>
+  <div class="weather-grid" role="group" aria-label="Выбор погоды">
+    <button type="button" class="weather-card" data-weather="0" aria-pressed="true"><span class="weather-icon">☀</span><span><b>Ясно</b><small>Солнечные лучи и тихая зыбь</small></span></button>
+    <button type="button" class="weather-card" data-weather="1" aria-pressed="false"><span class="weather-icon">⛈</span><span><b>Шторм</b><small>Дождь, порывы и высокие волны</small></span></button>
+    <button type="button" class="weather-card" data-weather="2" aria-pressed="false"><span class="weather-icon">✦</span><span><b>Светящаяся ночь</b><small>Планктон светится в темноте</small></span></button>
+    <button type="button" class="weather-card" data-weather="3" aria-pressed="false"><span class="weather-icon">☼</span><span><b>Закат</b><small>Тёплый свет над рифом</small></span></button>
+  </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./main.mjs?v=2"></script>
+<script type="module" src="./main.mjs?v=3"></script>
 </body>
 </html>
