@@ -1,0 +1,13 @@
+The Stone Cradle — forest material sources
+Licensed CC0 from Poly Haven (https://polyhaven.com/license):
+Sky: Evening Road 01 (Pure Sky), Sergej Majboroda and Jarod Guest.
+https://polyhaven.com/a/evening_road_01_puresky
+Cave and cliff: Rock Face 04, Dimitrios Savva. https://polyhaven.com/a/rock_face_04
+Ground: Grass Ground, Charlotte Baglioni. https://polyhaven.com/a/grass_ground
+Trail: Stony Dirt Path, eye-candy.xyz. https://polyhaven.com/a/stony_dirt_path
+The derived foliage atlas uses Pine Tree 01 and Island Tree 02 by Rob Tuytel
+and Rico Cilliers, Tree Small 02 by Rico Cilliers, and Grass Bermuda 01 by Rico Cilliers,
+as credited in the original Costa art asset notes.
+https://polyhaven.com/a/pine_tree_01 | https://polyhaven.com/a/island_tree_02
+https://polyhaven.com/a/tree_small_02 | https://polyhaven.com/a/grass_bermuda_01
+Terrain, cave, crystal, painted inlay and interactive plant geometry are generated.
