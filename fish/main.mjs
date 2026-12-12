@@ -1034,7 +1034,7 @@ async function setup(){
     const hspeed=Math.hypot(velocity.x,velocity.z), yawBefore=heading;
     if(!gliding&&tick-biteAt<.18){
       yawMotion.v=0;heading=turn(heading,attackYaw,easing(13,dt));
-    }else if(manualPassage||gliding||tick-lastImpact<.42){
+    }else if(manualPassage||gliding||tick-lastImpact<.42||(!x&&!z&&tick-lastImpact<1.15)){
       // A tight arch can clip one component of velocity. Never mistake that
       // collision response for a request to turn into the side of the arch.
       if(x||z)heading=followAngle(yawMotion,heading,Math.atan2(steer.x,steer.z),yawRate*2,Math.min(6.5,1.7+yawRate*.77),dt);
