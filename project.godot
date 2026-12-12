@@ -1,0 +1,28 @@
+; Offline radial-gravity game.
+config_version=5
+[application]
+config/name="До ядра 3D"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+boot_splash/show_image=false
+config/icon="res://assets/core_icon.svg"
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/size/min_width=640
+window/size/min_height=420
+
+[physics]
+common/physics_ticks_per_second=60
+common/physics_interpolation=true
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/default_filters/anisotropic_filtering_level=3
+lights_and_shadows/directional_shadow/size=2048
+environment/defaults/default_clear_color=Color(0.27, 0.42, 0.55, 1)
+reflections/reflection_atlas/reflection_count=4
+reflections/reflection_atlas/reflection_size=128

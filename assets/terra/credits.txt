@@ -1,0 +1,13 @@
+Exterior material scans by Poly Haven, CC0 (https://polyhaven.com/license).
+Grass Ground: Charlotte Baglioni, https://polyhaven.com/a/grass_ground
+Rock Face 04: Dimitrios Savva, https://polyhaven.com/a/rock_face_04
+Stony Dirt Path: eye-candy.xyz, https://polyhaven.com/a/stony_dirt_path
+Coast Sand 03: Rob Tuytel, https://polyhaven.com/a/coast_sand_03
+Snow 02: Rob Tuytel, https://polyhaven.com/a/snow_02
+The planetoid, geology, wave model and vegetation layout are fictional.
+Ground trees: Pine Tree 01 (Rob Tuytel and Rico Cilliers), Island Tree 02
+(Rob Tuytel and Rico Cilliers), Tree Small 02 (Rico Cilliers). Poly Haven CC0.
+https://polyhaven.com/a/pine_tree_01
+https://polyhaven.com/a/island_tree_02
+https://polyhaven.com/a/tree_small_02
+The alpha atlas and geometry are adapted from our original COSTA V scenery.
