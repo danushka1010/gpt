@@ -7,7 +7,7 @@
 <meta name="description" content="Выбери рыбу и исследуй коралловую лагуну. Сыграй один или пригласи друга в свой риф по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=8">
+<link rel="stylesheet" href="./style.css?v=9">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -219,12 +219,13 @@
   <p class="reef-subtitle" id="weatherHint">Меняй освещение и погоду в одиночной игре.</p>
   <div class="weather-grid" role="group" aria-label="Выбор погоды">
     <button type="button" class="weather-card" data-weather="0" aria-pressed="true"><span class="weather-icon">☀</span><span><b>Ясно</b><small>Солнечные лучи и тихая зыбь</small></span></button>
-    <button type="button" class="weather-card" data-weather="1" aria-pressed="false"><span class="weather-icon">⛈</span><span><b>Шторм</b><small>Дождь, порывы и высокие волны</small></span></button>
+    <button type="button" class="weather-card" data-weather="1" aria-pressed="false"><span class="weather-icon">⛈</span><span><b>Шторм</b><small>Молнии, гром и высокие волны</small></span></button>
     <button type="button" class="weather-card" data-weather="2" aria-pressed="false"><span class="weather-icon">✦</span><span><b>Светящаяся ночь</b><small>Планктон светится в темноте</small></span></button>
     <button type="button" class="weather-card" data-weather="3" aria-pressed="false"><span class="weather-icon">☼</span><span><b>Закат</b><small>Тёплый свет над рифом</small></span></button>
   </div>
+  <button class="tool weather-audio" id="weatherSound" type="button" aria-pressed="false" aria-label="Звук игры"><svg class="icon"><use id="weatherSoundGlyph" href="#sound-off"/></svg><span id="weatherSoundLabel">Звук выключен</span></button>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./main.mjs?v=8"></script>
+<script type="module" src="./main.mjs?v=9"></script>
 </body>
 </html>

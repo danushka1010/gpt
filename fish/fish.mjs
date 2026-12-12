@@ -1,8 +1,8 @@
 // Reef fish. Measured in game metres; forward +Z, dorsal +Y.
 // One shared loft and albedo/relief map per species and LOD. The caller owns
 // the root transform; only the skin and fin membranes move in the shader.
-import {makeMako} from "./predator.mjs?v=8";
-import {makeWhaleShark} from "./whale.mjs?v=8";
+import {makeMako} from "./predator.mjs?v=9";
+import {makeWhaleShark} from "./whale.mjs?v=9";
 
 export const FISH_SPECIES = Object.freeze([
   {id:0, name:'Рыба-клоун',     color:'#ff7622', length:1.88, latin:'Amphiprion ocellaris'},
@@ -1201,20 +1201,28 @@ function makeGeometry(T,id,small){
 // stroke with its tail. Rates are cycles/s, all delays use game seconds.
 const swimStyles=[
  // head, tail, shoulder, gill, rest Hz, fast Hz, resting bend, tail bend, phase lag, wing reach, wing Hz, gill Hz, powered interval
- [ .876,-1.01,.266,.35,.59,2.65,.139,.925,5.54,.091,1.13,1.24,2.54],
- [ .981,-1.17,.401,.485,.49,2.29,.119,.84,4.89,.120,1.46,1.01,3.4],
- [1.023,-1.12,.297,.381,.27,1.72,.083,.728,5.21,.168,.53,.75,4.3],
- [ .954,-1.01,.217,.301,.42,2.04,.105,.791,4.82,.11,1.36,1.04,3.14],
- [1.754,-1.758,.708,.944,.32,1.54,.237,.716,5.92,.019,.33,.61,5.47],
- [ .851,-1.655,.021,.339,.32,1.13,.21,.64,4.41,.022,.75,.63,5.13],
- [1.151,-1.158,.383,.456,.49,2.03,.13,.79,5.22,.139,1.29,.94,3.66],
- [ .747,-.82,.251,.282,.64,2.2,.13,.67,5.35,.111,2.52,1.35,2.8]
+ [ .876,-1.01,.266,.35,.59,2.65,.139,.925,5.54,.115,1.13,1.24,2.54],
+ [ .981,-1.17,.401,.485,.49,2.29,.119,.84,4.89,.153,1.46,1.01,3.4],
+ [1.023,-1.12,.297,.381,.27,1.72,.083,.728,5.21,.207,.53,.75,4.3],
+ [ .954,-1.01,.217,.301,.42,2.04,.105,.791,4.82,.143,1.36,1.04,3.14],
+ [1.754,-1.758,.708,.944,.32,1.54,.237,.716,5.92,.031,.33,.61,5.47],
+ [ .851,-1.655,.021,.339,.32,1.13,.21,.64,4.41,.026,.75,.63,5.13],
+ [1.151,-1.158,.383,.456,.49,2.03,.13,.79,5.22,.171,1.29,.94,3.66],
+ [ .747,-.82,.251,.282,.64,2.2,.13,.67,5.35,.157,2.52,1.35,2.8]
 ];
 function swimRig(T,id,seed){
   const [head,tail,hinge,gill,slow,fast,idleBend,fullBend,lag,throwWidth,scullRate,gillRate,period]=swimStyles[id];
   const shark=id===4,lion=id===2,disk=id===1||id===3,ray=id===5,box=id===7;
   const spine=Array.from({length:17},()=>new T.Vector4());
   const ds=(head-tail)/16,mid=Math.round(head/ds),timescale=1+.071*cos(seed*2.3);
+  // Carry the extra wave down the flexible back, not through the snout.
+  // The boxfish's free tail starts behind its carapace; rays use the disc.
+  const driveShape=spine.map((_,i)=>{
+    const u=i/16;
+    return u**(shark?1.58:lion?2.63:disk?2.37:1.93);
+  });
+  const sweep=spine.map((_,i)=>smooth(box?.63:ray?.48:.39,box?.87:shark?.72:.67,i/16));
+  const power=box?.19:ray?.16:lion?.24:shark?.21:disk?.22:.20;
   // Spine entries are x/y/z displacements relative to the undeformed
   // centreline and the tangent yaw. Pitch lag is reconstructed in shader.
   const shape=new T.Vector4(head,1/ds,hinge,gill);
@@ -1239,7 +1247,8 @@ function swimRig(T,id,seed){
     tilt+=(pitch-tilt)*follow(shark?4.7:6.9);
     const vertical=limit(pitch-tilt,-.65,.65);
     flight+=(limit(+options.outOfWater||0)-flight)*follow(13.9);
-    cycle=(cycle+dt*TAU/period*timescale*(.84+.47*cruise))%TAU;
+    // The slow modulation below runs at 69/100 of the glide cycle.
+    cycle=(cycle+dt*TAU/period*timescale*(.84+.47*cruise))%(100*TAU);
     const flutter=.5+.5*sin(cycle+.32*sin(cycle*.69+seed));
     const glide=smooth(.63,.993,flutter)*(shark?.43:lion?.85:.65)*(1-.81*cruise);
     const drive=limit(1-glide+.47*active+.32*abs(steer),.19,1.25);
@@ -1252,19 +1261,24 @@ function swimRig(T,id,seed){
     breathPhase=(breathPhase+dt*TAU*gillRate*timescale*(1+.33*cruise)*(1-.71*flight))%TAU;
     const amp=(idleBend+(fullBend-idleBend)*load**.72)*drive*(1-.54*flight);
     const headSwing=-amp*(shark?.114:.086)*sin(travel-lag*.79);
-    const tailForce=shark?1.58:lion?2.63:disk?2.37:1.93;
+    const strokeGain=(power+.09*(1-load))*(1-.48*abs(steer));
     const lagPitch=vertical*.94+(shark?.014:.021)*sin(travel-.4)+.026*flight*sin(travel+1.2);
     const turnFlex=steer*(shark?.81:.69)*(1-.49*flight);
     const antiRoll=-(turn-steer)*.095;
     bank+=(antiRoll+.024*(1-.86*cruise)*sin(fan+1.1)+sin(travel)*amp*.04-bank)*follow(7.68);
     for(let n=0;n<=16;n++){
-      const u=n*.0625,a=u**tailForce;
+      const u=n*.0625;
       // The peduncle leads the tip of the caudal fin. The upper skull
       // counter-yaws at a much smaller amplitude than the tail.
       // A boxfish's plates are rigid, and a ray steers with its entire
       // disc. In both, delay axial yaw until the free tail begins.
       const tailMask=ray?smooth(.48,.97,u):box?smooth(.63,.975,u):1;
-      const theta=tailMask*(headSwing+amp*a*sin(travel-lag*u)+turnFlex*(.44-u));
+      // The peduncle accelerates through neutral and lingers at reversal.
+      // Back off in sharp turns; the turning arc already bends the tail.
+      const beat=sin(travel-lag*u);
+      const kick=beat*(1+sweep[n]*(strokeGain+.12*(1-beat*beat)));
+      const target=tailMask*(headSwing+amp*driveShape[n]*kick+turnFlex*(.44-u));
+      const theta=abs(target)>1.18?Math.sign(target)*(1.18+.34*Math.tanh((abs(target)-1.18)/.34)):target;
       const point=spine[n];point.w=theta;
       if(!n){point.x=point.y=point.z=0;continue}
       const before=spine[n-1],yaw=.5*(before.w+theta),angle=lagPitch*(.45-(n-.5)*.0625)*tailMask;
@@ -1319,7 +1333,7 @@ if(abs(uSpecies-5.)<.4){
   float lateral=abs(position.x);
   float outer=max(0.,lateral-.17);
   float phase=uSwim.x+4.52*position.z-2.24*outer;
-  float drive=(.211+.191*uFishDetail.z)*(1.-.72*uFishDetail.y);
+  float drive=(.279+.218*uFishDetail.z)*(1.-.72*uFishDetail.y);
   drive*=1.-.24*uSwim.w*sign(position.x);
   float strength=drive*outer*outer;
   float wave=sin(phase)+.106*sin(2.*phase+.15);

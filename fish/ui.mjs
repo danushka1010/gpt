@@ -217,6 +217,9 @@ export function createUI(callbacks={}) {
       $("soundBtn").setAttribute("aria-pressed",String(audio));
       $("soundBtn").title=audio?"Выключить звук":"Включить звук";
       $("soundGlyph").setAttribute("href",audio?"#sound-on":"#sound-off");
+      $("weatherSound").setAttribute("aria-pressed",String(audio));
+      $("weatherSoundGlyph").setAttribute("href",audio?"#sound-on":"#sound-off");
+      setText("weatherSoundLabel",audio?"Звук включён":"Звук выключен");
     }
   }
   function setView(mode){
@@ -235,7 +238,7 @@ export function createUI(callbacks={}) {
   }
   const handlers={
     solo:"onStart",multi:"onOpenLobby",leave:"onLeave",create:"onCreate",enter:"onEnter",
-    pauseBtn:"onPause",resume:"onResume",menu:"onMenu",qualityBtn:"onQuality",soundBtn:"onSound"
+    pauseBtn:"onPause",resume:"onResume",menu:"onMenu",qualityBtn:"onQuality",soundBtn:"onSound",weatherSound:"onSound"
   };
   for(const [id,key] of Object.entries(handlers)){
     $(id).addEventListener("click",()=>{

@@ -364,23 +364,30 @@ export function makeWhaleShark(T){
     bend=mix(bend,clamp((options.turn||0)*.73,-1,1),ease);
     dive=mix(dive,clamp(options.pitch||0,-1,1),ease);
     dry=mix(dry,options.outOfWater?1:0,ease);
-    phase=(phase+dt*tau*(.205+.61*drive**.83)*(1+.079*sin(.846*t))*(1-.43*dry))%tau;
+    // .5 and .71 harmonics share a 100-beat period. A one-beat wrap
+    // snaps the pectorals and tail vertically every time the tail resets.
+    phase=(phase+dt*tau*(.205+.61*drive**.83)*(1+.079*sin(.846*t))*(1-.43*dry))%(100*tau);
     const amplitude=(.332+.445*sqrt(drive))*(.93+.07*cos(1.093*t));
+    const sweep=(.19+.09*(1-drive))*(1-.60*abs(bend))*(1-.65*dry);
     // Integrate tangents along the centreline. This keeps the length of
     // the tail constant when it sweeps, even halfway into a turn.
     for(let j=0;j<bones.length;j++){
       const bone=bones[j],u=1-j/31;
-      const angle=amplitude*(u**2.14*sin(phase-5.72*u)-.044*(1-u)*sin(phase-3.7))
+      const beat=sin(phase-5.72*u);
+      const wave=beat*(1+smooth(.45,.73,u)*(sweep+.095*(1-beat*beat)));
+      const angle=amplitude*(u**2.14*wave-.044*(1-u)*sin(phase-3.7))
         +bend*(.102-.633*u*u);
-      if(!j){bone.set(0,0,0,angle);continue;}
-      const prev=bones[j-1],a=.5*(angle+prev.w);
-      bone.set(prev.x+.25*sin(a),.036*sin(phase*.5-3.23*u)*u+.112*dive*u*u,
-        prev.z+.25*(cos(a)-1),angle);
+      // The tip participates in the dive too. Project the link onto the
+      // horizontal plane so vertical flex cannot stretch the last joint.
+      const y=.036*sin(phase*.5-3.23*u)*u+.112*dive*u*u;
+      if(!j){bone.set(0,y,0,angle);continue;}
+      const prev=bones[j-1],a=.5*(angle+prev.w),span=sqrt(.0625-(y-prev.y)**2);
+      bone.set(prev.x+span*sin(a),y,prev.z+span*cos(a)-.25,angle);
     }
     const {x,y,z}=bones[17];for(const bone of bones){bone.x-=x;bone.y-=y;bone.z-=z;}
     const breath=.5+.5*sin(t*1.63+.19*sin(.7*t)),bite=clamp(options.bite||0);
     pose.set(.045+.088*breath+.325*bite,t,bend,.012*(1-breath)+.016*bite);
-    fin.set(.049*sin(phase*.71-.36)-.070*dive-.096*dry,.123*bend);
+    fin.set(.067*sin(phase*.71-.36)+.014*sin(phase-1.3)-.070*dive-.096*dry,.123*bend);
   }
   // On-demand CPU mirror used by anatomy.mjs. The same vertex indices
   // identify a bite on the bent mesh and its permanent rest-skin mark.

@@ -542,3 +542,5 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 #energyHud[data-mode="charge"] #energyFill::-webkit-progress-value{background:linear-gradient(90deg,#ab773d,#efd177,#fff0ae)}
 #energyHud[data-mode="boost"] #energyNumber{color:#fff8d3}
 @media (max-height:430px) and (pointer:coarse){#energyHud{margin-top:4px}}
+
+.weather-audio{margin-top:12px;display:inline-flex;align-items:center;gap:7px;}

@@ -16,6 +16,7 @@ function tex(T,bytes,n,repeat=true){
   return map;
 }
 import {makeRefuges} from "./refuges.mjs?v=8";
+import {makeKelpBrush} from "./kelp.mjs?v=9";
 
 // Periodic value noise, with independent scales for the long ridges and fine mineral grain.
 function noise(n,L,rand){
@@ -218,6 +219,7 @@ void main(){
 const reefVertex=`
 attribute vec3 ink;
 attribute vec3 kind;
+attribute vec3 frondBend;
 attribute float band;
 uniform float uTime,uReveal;
 uniform bool uLow;
@@ -225,6 +227,7 @@ varying float reveal;
 varying vec3 P,N,C,K;
 void main(){
   P=position;
+  N=normal;
   // Continuous bed: the outer ring dissolves inside the water column.
   // Detail: fade only the departing band, not the whole coral garden.
   reveal=band<.5?1.-smoothstep(uLow?56.:72.,uLow?70.:86.,length(P-cameraPosition))
@@ -233,8 +236,13 @@ void main(){
     float f=.93*uTime+P.z*.41+P.x*.63-P.y*.81;
     P.x+=kind.z*(.29*sin(f)+.14*sin(f*1.63));
     P.z+=kind.z*(.12*cos(f*.84)-.06);
+    if(kind.x>2.9){
+      vec3 bend=4.*frondBend;
+      P+=bend;
+      N.y-=dot(normal.xz,bend.xz)/(.44+kind.z*1.75);
+    }
   }
-  N=normal; C=ink; K=kind;
+  C=ink; K=kind;
   gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);
 }
 `;
@@ -790,7 +798,7 @@ function showGarden(m,eye,tiers){
   g.setDrawRange(0,g.userData.cut[k]);
 }
 
-function buildWorld(T,scene,sun,mat){
+function buildWorld(T,scene,sun,mat,kelp){
   let rand=rng(3810016);const pick=a=>a[Math.floor(rand()*a.length)],angle=()=>rand(0,tau);
   const {size,W,step,Y,M,mesas,ground:home,kind:homeKind}=bathymetry(), O=new Batch(), white=[1,1,1];
   const outside=outerBath();
@@ -1131,6 +1139,7 @@ function buildWorld(T,scene,sun,mat){
   function grass(b,x,y,z,h,tall=false){
     const base=pick(weedInk),tip=tint(base,ivory,tall?.12:.21),n=tall?9:5;
     const count=tall?9:7;
+    const first=b.p.length/3;
     for(let i=0;i<count;i++){
       const a=angle(),u=cos(a),v=sin(a),w=rand(.029,.066)*(tall?1.72:.95);
       const len=h*rand(.51,1.23),phase=angle(),reach=rand(.18,.61)*(tall?.59:1);
@@ -1148,6 +1157,7 @@ function buildWorld(T,scene,sun,mat){
         }
       }
     }
+    (b.weeds??=[]).push({x,y,z,h,first,end:b.p.length/3,n,count});
   }
   let n=0;
   for(const [x,y,z,w] of ledges){
@@ -1206,6 +1216,7 @@ function buildWorld(T,scene,sun,mat){
   for(const batch of cells.values()){
     installCoral(batch);
     const m=batch.build(T,mat);
+    kelp.attach(m,batch.weeds);
     m.name='Риф · коралловый сад';m.geometry.boundingSphere.radius+=1.6;
     scene.add(m);details.push(m);
   }
@@ -1244,6 +1255,7 @@ function buildWorld(T,scene,sun,mat){
   function seaPalm(b,x,y,z,h){
     const c=pick(olives),tip=tint(c,ivory,.22),phase=angle(),stipe=tint(c,rgb(0x796229),.63);
     const vx=rand(-.65,.75),vz=rand(-.58,.72),n=14;
+    const first=b.p.length/3;
     const spine=t=>[x+t*vx+.34*sin(t*6.27+phase)*t,y+h*t,z+t*vz+.43*sin(t*4.1+phase)*t];
     // Smooth stipe and hooked leaves share sway weights at their attachment.
     for(let j=0;j<=n;j++){
@@ -1271,6 +1283,7 @@ function buildWorld(T,scene,sun,mat){
         if(k)b.i.push(base-3,base,base+1,base-3,base+1,base-2,base-2,base+1,base+2,base-2,base+2,base-1);
       }
     }
+    (b.weeds??=[]).push({x,y,z,h,first,end:b.p.length/3,n,count:n,palm:true});
   }
   function seaStar(b,x,y,z,h){
     const c=pick(stars),ridge=tint(c,ivory,.36),phi=angle();
@@ -1617,6 +1630,7 @@ function buildWorld(T,scene,sun,mat){
     if(b){
       t.coral=installCoral(b,true);
       t.life=b.build(T,mat);t.life.geometry.boundingSphere.radius+=1.3;
+      kelp.attach(t.life,b.weeds);
       t.life.name='Сады · '+region(t.x,t.z);
       scene.add(t.life);
     }
@@ -1720,14 +1734,19 @@ function roamingShoals(T,scene,floor,canSwim){
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(color,3));
   geo.setIndex(indices);geo.computeVertexNormals();
-  const tick={value:0};
+  const capacity=224,visibleGroups=[],look=new T.Vector3();
+  // Store the individual beat, not a phase inferred from world position.
+  // A fleeing fish can turn or switch instance slots without a tail jerk.
+  const stroke=new T.InstancedBufferAttribute(new Float32Array(capacity*2),2);
+  stroke.setUsage(T.DynamicDrawUsage);geo.setAttribute('aShoalStroke',stroke);
   const material=new T.MeshPhongMaterial({vertexColors:true,specular:0x799fb0,shininess:55,side:T.DoubleSide});
   material.onBeforeCompile=s=>{
-    s.uniforms.uSwim=tick;
-    s.vertexShader='uniform float uSwim;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+    s.vertexShader='attribute vec2 aShoalStroke;\n'+s.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
-      float tail = 1.-smoothstep(-.34,.09,position.z);
-      transformed.x += tail*.077*sin(uSwim*10.1+position.z*6.+instanceMatrix[3].x*1.43+instanceMatrix[3].z);
+      float tail = (1.-smoothstep(-.34,.09,position.z))*sin(aShoalStroke.x+position.z*7.);
+      transformed.x += tail*aShoalStroke.y;
+      transformed.z += tail*tail*.016;
+      transformed.y += max(0.,abs(position.x)-.053)*.25*cos(aShoalStroke.x);
     `);
   };
   // Distant schools stream on the same deterministic coordinates as the
@@ -1837,13 +1856,11 @@ function roamingShoals(T,scene,floor,canSwim){
     }
     return s;
   }
-  const capacity=224,visibleGroups=[],look=new T.Vector3();
   const school=new T.InstancedMesh(geo,material,capacity);
   school.name='Стаи ставрид';school.count=0;school.frustumCulled=false;
   school.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(school);
   return (camera,t,low,dt,swimmer)=>{
-    tick.value=t;
     let n=0;
     const cam=camera.position,p=swimmer.position,proj=camera.projectionMatrix?.elements;
     const cone=proj?1/Math.sqrt(1+1/(proj[0]*proj[0])+1/(proj[5]*proj[5])):0;
@@ -1881,11 +1898,13 @@ function roamingShoals(T,scene,floor,canSwim){
         if(fade<.015||school.userData.skipFish?.(g,k,t,n))continue;
         tmp.position.set(f?.x??x,f?.y??y,f?.z??z);tmp.scale.setScalar(scale*fade);
         tmp.rotation.set(f?.pitch??pitch,f?.yaw??yaw,-.18+.08*wobble,'YXZ');
+        const effort=f?clamp(.38*Math.hypot(f.fx,f.fy,f.fz)):0;
+        stroke.setXY(n,(t*(12.2-1.81*scale)+g.seed+2.4*k)%tau,.092+.020*effort);
         tmp.updateMatrix();school.setMatrixAt(n++,tmp.matrix);
       }
     }
     school.count=n;school.visible=n!==0;
-    if(n)school.instanceMatrix.needsUpdate=true;
+    if(n){school.instanceMatrix.needsUpdate=true;stroke.needsUpdate=true;}
   };
 }
 
@@ -1977,17 +1996,21 @@ export function createReef(THREE,scene){
   }));
   water.name='Риф · окно Снеллиуса';water.frustumCulled=false;water.renderOrder=99;scene.add(water);
   const mat=new T.ShaderMaterial({vertexShader:reefVertex,fragmentShader:reefFragment,side:T.DoubleSide,uniforms});
-  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges}=buildWorld(T,scene,sun,mat);
+  mat.defaultAttributeValues.frondBend=[0,0,0];
+  const kelp=makeKelpBrush(T);
+  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges}=buildWorld(T,scene,sun,mat,kelp);
   const dust=plankton(T,scene,uniforms,height,bubbles);
   function setLowQuality(low){
     uniforms.uLow.value=!!low;
     dust.geometry.setDrawRange(low?1100:0,Infinity);
   }
-  const swimmer={position:null,velocity:null,heading:0};
-  function setSwimmer(position,velocity,heading=0){
+  const swimmer={position:null,velocity:null,heading:0,species:0,pitch:0};
+  function setSwimmer(position,velocity,heading=0,species=0,pitch=0){
     swimmer.position=position;
     swimmer.velocity=position?velocity:null;
     swimmer.heading=heading;
+    swimmer.species=species;
+    swimmer.pitch=pitch;
   }
   function update(dt,t,camera){
     uniforms.uTime.value=t;
@@ -1995,6 +2018,7 @@ export function createReef(THREE,scene){
     const low=uniforms.uLow.value;
     shore.update(camera.position.x,camera.position.z);
     stream(camera,low,t,dt,swimmer);
+    kelp.update(swimmer,dt,t);
     const tiers=homeTiers[low?0:1];
     for(const mesh of details)showGarden(mesh,camera.position,tiers);
     for(const m of terrainTiles){

@@ -277,7 +277,7 @@ function whiteShark(T,mako=false){
       transformed=hinge*(transformed-anchor)+anchor;
       transformed=pose.xyz+sweep*vec3(transformed.xy,transformed.z-position.z)+vec3(.0,.0,position.z);
       float wing=pow(max(0.,abs(position.x)-.48),1.62);
-      transformed.y+=wing*(.022*sin(.76*uApexPose.y)+.067*sign(position.x)*uApexPose.z);
+      transformed.y+=wing*(.035*sin(1.34*uApexPose.y)+.067*sign(position.x)*uApexPose.z);
       apexWorld=(modelMatrix*vec4(transformed,1.)).xyz;
     `);
     s.fragmentShader=common+`
@@ -344,23 +344,25 @@ function whiteShark(T,mako=false){
     `);
   };
   const mesh=new T.Mesh(geometry,material);mesh.name='Body';if(mako)mesh.scale.set(.71,.77,.80);root.add(mesh);
-  let cycle=1.17,flex=0;
+  let cycle=1.17,flex=0,drive=0;
   function animate(dt,t,speed,yawRate,gape,opacity,live=1){
-    const drive=clamp((speed-1)/(mako?13.2:8.7));
+    drive=mix(drive,clamp((speed-1)/(mako?13.2:8.7)),1-exp(-dt*8));
     flex=mix(flex,clamp(yawRate*.85,-1,1),1-exp(-dt*6));
-    cycle=(cycle+dt*2*PI*live*(.42+(mako?1.65:1.18)*drive**.78)*(1+.08*sin(1.31*t)))%(2*PI);
+    // Keep both halves of the slower vertical cycle continuous.
+    cycle=(cycle+dt*2*PI*live*(.42+(mako?1.65:1.18)*drive**.78)*(1+.08*sin(1.31*t)))%(4*PI);
     const a=live*(.293+.417*drive**.61)*(.88+.12*sin(1.41*t));
+    const sweep=((mako?.225:.19)+.09*(1-drive))*(1-.56*abs(flex));
     // Integrating joint tangents rather than translating the tail keeps
     // its arc length fixed, even in a tight bank or a full-speed strike.
     for(let j=0;j<25;j++){
       const u=1-j/24,z=.25*j-3.5;
-      const wave=sin(cycle-5.26*u+.073*sin(cycle));
+      const beat=sin(cycle-5.26*u+.073*sin(cycle));
+      const wave=beat*(1+smooth(.42,.74,u)*(sweep+.10*(1-beat*beat)));
       const yaw=a*(u**2.52*wave-.058*(1-u)*sin(cycle-4.32))+flex*(-.52*u*u+.147);
-      const bone=spine[j];bone.w=yaw;
-      if(!j){bone.x=bone.y=bone.z=0;continue;}
-      const prev=spine[j-1],s=.5*(prev.w+yaw);
-      bone.x=prev.x+.25*sin(s);bone.z=prev.z+.25*(cos(s)-1);
-      bone.y=.019*live*sin(cycle*.5+z*.47)*u;
+      const bone=spine[j],y=.019*live*sin(cycle*.5+z*.47)*u;
+      if(!j){bone.set(0,y,0,yaw);continue;}
+      const prev=spine[j-1],s=.5*(prev.w+yaw),span=sqrt(.0625-(y-prev.y)**2);
+      bone.set(prev.x+span*sin(s),y,prev.z+span*cos(s)-.25,yaw);
     }
     const {x,y,z}=spine[14];for(const b of spine){b.x-=x;b.y-=y;b.z-=z;}
     pose.set(gape,t,flex,opacity);
@@ -377,7 +379,7 @@ function whiteShark(T,mako=false){
       const a=mix(m.w,n.w,k),h=rig[i+1]*pose.x*.648;
       const dy=y+.05-(rig[i]===5?rig[i+2]*(1-smooth(.07,.29,pose.x)):0),dz=z-1.396,Y=cos(h)*dy-sin(h)*dz-.05,Z=sin(h)*dy+(cos(h)-1)*dz;
       dst[i]=mix(m.x,n.x,k)+cos(a)*x+sin(a)*Z;
-      dst[i+1]=mix(m.y,n.y,k)+Y+max(0,abs(x)-.48)**1.62*(.022*sin(.76*pose.y)+.067*Math.sign(x)*pose.z);
+      dst[i+1]=mix(m.y,n.y,k)+Y+max(0,abs(x)-.48)**1.62*(.035*sin(1.34*pose.y)+.067*Math.sign(x)*pose.z);
       dst[i+2]=mix(m.z,n.z,k)+z-sin(a)*x+cos(a)*Z;
     }
     return dst;

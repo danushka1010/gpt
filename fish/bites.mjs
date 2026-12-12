@@ -4,7 +4,7 @@
  * Query the same drawn triangles and interpolated material channel as its shader:
  * a seabed height test cannot distinguish arches, overhangs or loose seagrass.
  */
-import {makeAnatomy} from './anatomy.mjs?v=8';
+import {makeAnatomy} from './anatomy.mjs?v=9';
 export function makeBites(T, scene, reef) {
   const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(x,b));
   const vec=(x,y,z)=>new T.Vector3(x,y,z);

@@ -199,7 +199,7 @@ export function makeAnatomy(T,trace){
       }
       if(species===5&&abs(x)>.17){
         const o=abs(x)-.17,ph=swim.x+4.52*z-2.24*o,w=sin(ph)+.106*sin(2*ph+.15),
-          lift=(.211+.191*detail.z)*(1-.72*detail.y)*(1-.24*swim.w*sign(x))*o*o;
+          lift=(.279+.218*detail.z)*(1-.72*detail.y)*(1-.24*swim.w*sign(x))*o*o;
         X-=sign(x)*lift*.32*w*w;Y+=lift*w;
       }
       if(attack>0){
@@ -216,6 +216,22 @@ export function makeAnatomy(T,trace){
     return out;
   }
 
+  // The same per-member stroke as roamingShoals, only for nearby bites.
+  function deformShoal(g,index){
+    const src=g.attributes.position.array,stroke=g.attributes.aShoalStroke;
+    if(!stroke)return src;
+    let out=scratch.get(g);if(!out){out=new Float32Array(src.length);scratch.set(g,out);}
+    const phase=stroke.getX(index),amplitude=stroke.getY(index),fin=.25*Math.cos(phase);
+    for(let i=0;i<src.length;i+=3){
+      const x=src[i],z=src[i+2],u=clamp((z+.34)/.43,0,1);
+      const tail=(1-u*u*(3-2*u))*Math.sin(phase+z*7);
+      out[i]=x+tail*amplitude;
+      out[i+1]=src[i+1]+Math.max(0,Math.abs(x)-.053)*fin;
+      out[i+2]=z+tail*tail*.016;
+    }
+    return out;
+  }
+
   // A small, widening bite volume assists the player with fast little fish.
   // A direct skin hit always wins over a nearby scale at the same distance.
   function pickMesh(mesh,m,p0,d,reach,width,which=null){
@@ -228,7 +244,7 @@ export function makeAnatomy(T,trace){
     const reachR=g.boundingSphere.radius*1.25+width*units;
     if(ray.distanceSqToPoint(g.boundingSphere.center)>reachR*reachR||
        eye.distanceToSquared(g.boundingSphere.center)>(reachR+limit)**2)return null;
-    const pos=which==null?deform(mesh):g.attributes.position.array,index=g.index?.array;
+    const pos=which==null?deform(mesh):deformShoal(g,which),index=g.index?.array;
     const max=index?index.length:pos.length/3;
     let best=Infinity,face=-1,nearest=-1,bestSide=Infinity;
     const rest=()=>g.attributes.position.array;
