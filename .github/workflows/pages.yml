@@ -19,15 +19,16 @@ jobs:
       contents: read
     env:
       GODOT_VERSION: 4.7.2
-      XDG_DATA_HOME: ${{ runner.temp }}/godot-data
-      XDG_CONFIG_HOME: ${{ runner.temp }}/godot-config
-      XDG_CACHE_HOME: ${{ runner.temp }}/godot-cache
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot and the single-threaded Web template
         shell: bash
         run: |
           set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+          export XDG_CACHE_HOME="$RUNNER_TEMP/godot-cache"
+          printf 'XDG_DATA_HOME=%s\nXDG_CONFIG_HOME=%s\nXDG_CACHE_HOME=%s\n' "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/bin" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
           base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
           curl --fail --show-error --silent --location --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
