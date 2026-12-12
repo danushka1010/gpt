@@ -1,6 +1,8 @@
 // Reef fish. Measured in game metres; forward +Z, dorsal +Y.
 // One shared loft and albedo/relief map per species and LOD. The caller owns
 // the root transform; only the skin and fin membranes move in the shader.
+import {makeMako} from "./predator.mjs?v=6";
+
 export const FISH_SPECIES = Object.freeze([
   {id:0, name:'Рыба-клоун',     color:'#ff7622', length:1.88, latin:'Amphiprion ocellaris'},
   {id:1, name:'Голубой хирург', color:'#3586ff', length:2.16, latin:'Paracanthurus hepatus'},
@@ -9,7 +11,8 @@ export const FISH_SPECIES = Object.freeze([
   {id:4, name:'Рифовая акула', color:'#8fa7b2', length:3.51, latin:'Carcharhinus melanopterus'},
   {id:5, name:'Синепятнистый скат', color:'#39caff', length:2.51, latin:'Taeniura lymma'},
   {id:6, name:'Рыба-попугай', color:'#39dcaf', length:2.31, latin:'Scarus quoyi'},
-  {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:1.60, latin:'Ostracion cubicus'}
+  {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:1.60, latin:'Ostracion cubicus'},
+  {id:8, name:'Акула-мако', color:'#538cc5', length:4.80, latin:'Isurus oxyrinchus'}
 ].map(Object.freeze));
 
 const {sin,cos,pow,abs,sqrt,PI,max,min,floor,exp}=Math, TAU=2*PI;
@@ -396,7 +399,9 @@ function entryFor(T,id){
   return list[id]??=prepareSkin(T,id);
 }
 export function prewarmFish(THREE,species=0){
-  const id=limit(Number(species)|0,0,FISH_SPECIES.length-1),skin=entryFor(THREE,id);
+  const id=limit(Number(species)|0,0,FISH_SPECIES.length-1);
+  if(id===8)return Promise.resolve();
+  const skin=entryFor(THREE,id);
   if(skin.hero)return Promise.resolve();
   return skin.task??=new Promise((resolve,reject)=>{
     function step(){
@@ -1489,6 +1494,7 @@ const libraries=new WeakMap();
 let serial=0;
 function spawn(T,value,small){
   const id=limit(Number(value)|0,0,FISH_SPECIES.length-1);
+  if(id===8)return makeMako(T);
   const entry=entryFor(T,id);
   entry.advance();
   const geoKey=small?'school':'hero',geometries=entry[geoKey]??=makeGeometry(T,id,small);

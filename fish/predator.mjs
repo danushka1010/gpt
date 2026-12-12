@@ -23,7 +23,7 @@ function loft(keys){
     return a.slice(1).map((v,j)=>mix(v,b[j+1],t*t*(3-2*t))+dx*t*r*(r*deltas[i][j+1]-t*deltas[i+1][j+1]));
   };
 }
-function anatomy(T){
+function anatomy(T,mako=false){
   const position=[],color=[],rig=[],index=[],vert=(x,y,z,col,part=0,jaw=0,cross=0)=>{
     position.push(x,y,z);color.push(...col);rig.push(part,jaw,cross);return position.length/3-1;
   };
@@ -203,6 +203,18 @@ function anatomy(T){
       },[.272,.341,.348],t=>.0002+.0067*sin(t*PI));
     }
   }
+  if(mako)for(let i=0;i<position.length;i+=3){
+    // Narrow tapered rostrum, swept-back short pectorals and a stronger
+    // crescent keel. Teeth and lips receive the same profile transform.
+    const z=position[i+2], tip=smooth(1.52,2.61,z);
+    position[i]*=1-.38*tip;
+    position[i+1]*=1-.15*tip;
+    if(rig[i]===2&&abs(position[i])>.57){
+      const wing=smooth(.57,1.61,abs(position[i]));
+      position[i]*=1-.19*wing;
+      position[i+2]-=.10*wing;
+    }
+  }
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(position,3));
   g.setAttribute('color',new T.Float32BufferAttribute(color,3));
@@ -219,11 +231,11 @@ function anatomy(T){
   return g;
 }
 
-function whiteShark(T){
-  const root=new T.Group();root.name='Большая белая акула';root.rotation.order='YXZ';
-  root.userData.life=0;root.userData.dead=false;root.visible=false;
+function whiteShark(T,mako=false){
+  const root=new T.Group();root.name=mako?'Акула-мако':'Большая белая акула';root.rotation.order='YXZ';
+  root.userData.life=0;root.userData.dead=false;root.visible=mako;
   const spine=Array.from({length:25},()=>new T.Vector4());
-  const pose=new T.Vector4(),geometry=anatomy(T);
+  const pose=new T.Vector4(),geometry=anatomy(T,mako);
   const texels=new Uint8Array(128*128*4);
   let seed=1985023;
   for(let i=0;i<texels.length;i++)texels[i]=(seed=(Math.imul(seed,1664525)+1013904223)>>>0)>>>24;
@@ -232,7 +244,7 @@ function whiteShark(T){
   flecks.wrapS=flecks.wrapT=T.RepeatWrapping;flecks.needsUpdate=true;
   const material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.54,metalness:.025});
   material.name='Акула • плакоидная чешуя';
-  material.customProgramCacheKey=()=>'pelagic-white-v5';
+  material.customProgramCacheKey=()=>mako?'pelagic-mako-v6':'pelagic-white-v5';
   material.onBeforeCompile=s=>{
     Object.assign(s.uniforms,{uApexBones:{value:spine},uApexPose:{value:pose},uApexNoise:{value:flecks}});
     const common=`
@@ -269,6 +281,7 @@ function whiteShark(T){
       apexWorld=(modelMatrix*vec4(transformed,1.)).xyz;
     `);
     s.fragmentShader=common+`
+      #define MAKO ${mako?'1':'0'}
       uniform sampler2D uApexNoise;
     `+s.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
@@ -288,6 +301,9 @@ function whiteShark(T){
         float light=1.-smoothstep(-.036,.036,tide);
         float flank=1.-smoothstep(-.27,.96,side+.06*mottling.g);
         vec3 pigment=mix(vec3(.038,.057,.074),vec3(.219,.253,.258),flank);
+        #if MAKO == 1
+          pigment=mix(vec3(.021,.068,.166),vec3(.18,.34,.45),flank)*(.86+.21*mottling.g);
+        #endif
         pigment*=.86+.20*mottling.g+.092*hide.r;
         float pore=1.-smoothstep(.14,.19,length(fract(projected*vec2(54.,47.)+hide.gb*.45)-.5));
         pigment*=1.-.42*pore*step(.71,hide.r)*smoothstep(1.8,2.3,apexLocal.z);
@@ -327,12 +343,12 @@ function whiteShark(T){
       #include <opaque_fragment>
     `);
   };
-  const mesh=new T.Mesh(geometry,material);mesh.name='Body';root.add(mesh);
+  const mesh=new T.Mesh(geometry,material);mesh.name='Body';if(mako)mesh.scale.set(.71,.77,.80);root.add(mesh);
   let cycle=1.17,flex=0;
   function animate(dt,t,speed,yawRate,gape,opacity,live=1){
-    const drive=clamp((speed-1)/8.7);
+    const drive=clamp((speed-1)/(mako?13.2:8.7));
     flex=mix(flex,clamp(yawRate*.85,-1,1),1-exp(-dt*6));
-    cycle=(cycle+dt*2*PI*live*(.42+1.18*drive**.78)*(1+.08*sin(1.31*t)))%(2*PI);
+    cycle=(cycle+dt*2*PI*live*(.42+(mako?1.65:1.18)*drive**.78)*(1+.08*sin(1.31*t)))%(2*PI);
     const a=live*(.293+.417*drive**.61)*(.88+.12*sin(1.41*t));
     // Integrating joint tangents rather than translating the tail keeps
     // its arc length fixed, even in a tight bank or a full-speed strike.
@@ -368,6 +384,18 @@ function whiteShark(T){
   };
   function dispose(){mesh.removeFromParent();geometry.dispose();material.dispose();flecks.dispose();root.removeFromParent();}
   return {root,animate,dispose};
+}
+
+// The playable mako uses the same articulated swim rig, but is a distinct
+// silhouette, profile, and coating; it never runs the NPC state machine.
+export function makeMako(T){
+  const built=whiteShark(T,true);
+  function update(dt,speed,t,opts={}){
+    const jaw=clamp(.028+.022*sin(t*3.87)+(opts.bite||0)*.81);
+    built.animate(dt,t,opts.menu?2.7:speed,opts.turn||0,jaw,1,1);
+  }
+  update(.016,0,0);
+  return {root:built.root,update,dispose:built.dispose};
 }
 
 // Predation is local fauna, not another network peer. A charge locks its
