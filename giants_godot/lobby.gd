@@ -29,9 +29,14 @@ var _last_local: Dictionary = {}
 
 func _ready() -> void:
 	if OS.has_feature("web"):
-		var value: Variant = JavaScriptBridge.eval("try { window.parent.GiantsNet || null; } catch (_) { null; }")
-		if value is JavaScriptObject:
-			_bridge = value
+		var web_window := JavaScriptBridge.get_interface("window")
+		if web_window != null:
+			var container: Variant = web_window.parent
+			if container is JavaScriptObject:
+				var value: Variant = container.GiantsNet
+				if value is JavaScriptObject:
+					_bridge = value
+					print("GIANTS_LOBBY_BRIDGE_READY")
 	set_process(_bridge != null)
 
 func open_panel() -> bool:
