@@ -3,7 +3,7 @@
 // the root transform; only the skin and fin membranes move in the shader.
 import {makeMako} from "./predator.mjs?v=10";
 import {makeSailfish} from "./sailfish.mjs?v=12";
-import {makeWhaleShark} from "./whale.mjs?v=10";
+import {makeWhaleShark} from "./whale.mjs?v=16";
 
 export const FISH_SPECIES = Object.freeze([
   {id:0, name:'Рыба-клоун',     color:'#ff7622', length:1.88, latin:'Amphiprion ocellaris'},
@@ -15,7 +15,7 @@ export const FISH_SPECIES = Object.freeze([
   {id:6, name:'Рыба-попугай', color:'#39dcaf', length:2.31, latin:'Scarus quoyi'},
   {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:1.60, latin:'Ostracion cubicus'},
   {id:8, name:'Акула-мако', color:'#538cc5', length:4.80, latin:'Isurus oxyrinchus'},
-  {id:9, name:'Китовая акула', color:'#7aa6b0', length:7.50, latin:'Rhincodon typus'},
+  {id:9, name:'Китовая акула', color:'#7aa6b0', length:10, latin:'Rhincodon typus'},
   {id:10, name:'Парусник', color:'#2fa8cf', length:3.20, latin:'Istiophorus platypterus'}
 ].map(Object.freeze));
 

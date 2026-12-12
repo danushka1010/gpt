@@ -584,3 +584,16 @@ body:not([data-view=play]) #peerBadge { display:none; }
   #peerBadge { max-width:138px; height:18px; font-size:10px; }
   #peerBadgeInfo { font-size:9px; }
 }
+
+
+#fishStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
+  margin:8px auto 0;width:min(100%,252px);font:600 11px/1.12 system-ui,sans-serif;text-shadow:none}
+#fishStats div{display:grid;gap:2px;min-width:0;padding:4px 2px;
+  background:#041f2da6;border:1px solid #a5dce72c;border-radius:6px}
+#fishStats dt{color:#b0d7de;font-size:10px;white-space:nowrap}
+#fishStats dd{color:#effdf9;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+#fishStats div:last-child dd{color:#ffe6b1}
+@media(max-height:460px) and (orientation:landscape){
+  #fishStats{margin-top:4px;font-size:10px;gap:2px}
+  #fishStats div{padding:2px 1px;gap:1px}#fishStats dt{font-size:9px}
+}

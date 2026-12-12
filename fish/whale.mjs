@@ -328,6 +328,7 @@ const light=`
 
 export function makeWhaleShark(T){
   const root=new T.Group();
+  root.scale.setScalar(4/3);
   root.name='Китовая акула';root.rotation.order='YXZ';root.userData.biteHull=true;
   const bones=Array.from({length:32},()=>new T.Vector4()),pose=new T.Vector4(),fin=new T.Vector2();
   const pixels=new Uint8Array(128*128*4);

@@ -1,6 +1,6 @@
 import {makeSharkPack} from "./shark_pack.mjs?v=10";
-import {makeFisher} from "./fisher.mjs?v=13";
-import {createUI} from "./ui.mjs?v=12";
+import {makeFisher} from "./fisher.mjs?v=16";
+import {createUI} from "./ui.mjs?v=16";
 import {installOptics} from "./optics.mjs?v=10";
 import {makeSplashes} from "./splash.mjs?v=13";
 import {makeSediment} from "./sediment.mjs?v=10";
@@ -9,7 +9,7 @@ import {makeBites} from "./bites.mjs?v=13";
 import {makePredator} from "./predator.mjs?v=10";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
-import {makeContacts} from "./contact.mjs?v=13";
+import {makeContacts} from "./contact.mjs?v=16";
 import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=14";
 
 const T=globalThis.THREE;
@@ -28,7 +28,7 @@ const SWIM=[
   [5.25,8.9,4.55,3.55,6.3,.51,.37],
   [3.65,6.75,5.15,4.45,7.7,.44,.32],
   [8.25,14.5,3.75,2.12,3.2,.91,.70], // mako: holds speed, wider turns
-  [5.7,15,2.74,1.62,1.88,1.08,.95], // large plankton filter feeder
+  [5.7,15,2.74,1.62,1.88,1.16,1.16], // large plankton filter feeder
   [9.45,24,3.55,2.12,3.6,.66,.48], // sailfish: fast in open water
 ];
 // nose offset, reach beyond the nose, bite power, cooldown, target body radius
@@ -36,14 +36,14 @@ const BITERS=[
   [.30,.92,23,.74,.46],[.43,1.01,26,.73,.52],[.50,1.02,25,.89,.56],[.37,.98,21,.76,.51],
   [.92,1.43,77,1.02,.87],[.55,.94,23,.93,.79],[.68,1.32,36,.78,.67],[.44,1.07,22,.79,.53],
   [2.04,1.15,99,1.19,1.19], // playable mako
-  [3.30,.10,0,1.43,1.9], // whale shark: mouth animation, no damage
+  [4.40,.10,0,1.43,2.48], // whale shark: mouth animation, no damage
   [.86,1.16,53,.86,.70], // sailfish bites with its mouth, not its bill tip
   [2.62,.88,119,1.63,1.55], // adult white shark, NPC only
 ];
 const REEF_EATERS=new Set([6,7]);
-const PORTRAIT=[1,1,1.23,1.10,1.82,1.46,1.35,.86,2.95,4.42,1.94];
-const CHASE=[3.55,3.55,3.55,3.55,5.55,4.85,4.25,3.65,7.1,9.7,5.25];
-const SPRAY_WIDTH=[.45,.49,.55,.48,.83,1.0,.60,.50,1.10,1.55,.71];
+const PORTRAIT=[1,1,1.23,1.10,1.82,1.46,1.35,.86,2.95,5.46,1.94];
+const CHASE=[3.55,3.55,3.55,3.55,5.55,4.85,4.25,3.65,7.1,11.55,5.25];
+const SPRAY_WIDTH=[.45,.49,.55,.48,.83,1.0,.60,.50,1.10,1.95,.71];
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const easing=(lambda,dt)=>1-Math.exp(-lambda*dt);
@@ -184,7 +184,8 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=11"),import("./fish.mjs?v=12")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=16"),import("./fish.mjs?v=16")]);
+  ui.setFishStats(FISH_SPECIES.map(({length},id)=>[length,...SWIM[id].slice(0,2)]));
   renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:"high-performance",alpha:false});
   if(!renderer.capabilities.isWebGL2)throw Error("WebGL2 unavailable");
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
@@ -527,12 +528,18 @@ async function setup(){
     return false;
   }
   let gliding=false,manualPassage=false,lastScuff=-10;
-  function moveHorizontal(dt,clear,draft){
+  // A point query should not reuse the heavier camera/spawn clearance.
+  // Body sections check the rest of the fish against the physical geometry.
+  const playerGap=clear=>clamp(clear*.45,.16,.48);
+  const playerPad=clear=>clamp(clear*.10,.045,.105);
+  const playerOpen=(x,y,z,clear)=>reef.canSwim(x,y,z,playerPad(clear),playerGap(clear));
+  function moveHorizontal(dt,clear){
     // Slide along actual solids; neither add a kick nor pick a turning side.
     // Keep the centre test in the narrow passage, where wide fin feelers
     // would otherwise block a visibly clear line.
-    const bodyGap=Math.max(clear,.51);
-    const swimOK=(x,z)=>reef.height(x,z)+bodyGap<Math.min(p.y,level(x,z)-draft-.025)&&reef.canSwim(x,p.y,z)&&
+    // Only dry ground is a shoreline limit. A metre of draw-ahead clearance
+    // above the tide used to act like a wall even with water ahead.
+    const swimOK=(x,z)=>reef.height(x,z)<level(x,z)-.035&&playerOpen(x,p.y,z,clear)&&
       ((manualPassage&&clearArchLine(x,p.y,z,x-p.x,z-p.z))||contacts.clearStep(x,p.y,z));
     const was=Math.hypot(velocity.x,velocity.z);
     gliding=contacts.slide(velocity,steer,dt,swimOK);
@@ -545,7 +552,7 @@ async function setup(){
   function verticalStep(ny,clear){
     const t=contacts.fraction(0,ny-p.y,0);
     const next=p.y+(ny-p.y)*t;
-    if(isFree(p.x,next,p.z,clear)&&contacts.clearStep(p.x,next,p.z))p.y=next;
+    if(playerOpen(p.x,next,p.z,clear)&&contacts.clearStep(p.x,next,p.z))p.y=next;
     else return false;
     return t===1;
   }
@@ -941,7 +948,7 @@ async function setup(){
       stroke.lerp(steer,1-loadDecay);
       const yCap=boost?7.7:5.6, downCap=lerp(yCap,9.15,flooding);
       velocity.y=clamp(velocity.y,-downCap,yCap);
-      moveHorizontal(dt,clearance,floatDepth);
+      moveHorizontal(dt,clearance);
       const sea=level(p.x,p.z), threshold=sea-floatDepth;
       const ny=p.y+velocity.y*dt;
       if(flooding>0&&p.y>threshold){
@@ -965,7 +972,7 @@ async function setup(){
         }
       }else if(!verticalStep(ny,clearance))velocity.y*=.20;
     }else{
-      moveHorizontal(dt,clearance,floatDepth);
+      moveHorizontal(dt,clearance);
       const fall=velocity.y*dt-.5*10.1*dt*dt,travel=contacts.fraction(0,fall,0);
       p.y+=fall*travel;velocity.y=travel<1?-.1:velocity.y-10.1*dt;
       velocity.x*=Math.exp(-.09*dt);velocity.z*=Math.exp(-.09*dt);
@@ -1061,7 +1068,7 @@ async function setup(){
       peerBadge.hidden=true;return;
     }
     const loc=other.root.position,d=loc.distanceTo(p),far=clamp((d-16)/22,0,1);
-    const lift=otherSpecies===SAIL?1.24:otherSpecies===WHALE?1.69:otherSpecies===MAKO?1.27:otherSpecies===4?1.01:otherSpecies===5?.50:.76;
+    const lift=otherSpecies===SAIL?1.24:otherSpecies===WHALE?2.16:otherSpecies===MAKO?1.27:otherSpecies===4?1.01:otherSpecies===5?.50:.76;
     badgeSpot.copy(loc);badgeSpot.y+=lift+far*.19;
     camera.updateMatrixWorld();
     badgeView.copy(badgeSpot).applyMatrix4(camera.matrixWorldInverse);
@@ -1098,7 +1105,7 @@ async function setup(){
     if(chase){
       const a=cameraMouse.yaw,e=cameraMouse.pitch,dist=cameraMouse.length;
       const whale=options.fish===WHALE,shark=isShark(options.fish);
-      const aimWeight=whale?1.31:options.fish===SAIL?1.12:options.fish===MAKO?1.04:shark?.88:.64;
+      const aimWeight=whale?1.65:options.fish===SAIL?1.12:options.fish===MAKO?1.04:shark?.88:.64;
       const back=Math.cos(e);
       dir.set(-Math.sin(a)*back+.105*Math.cos(a),-.89*Math.sin(e)+.14,-Math.cos(a)*back-.105*Math.sin(a)).normalize();
       // Sweep from the actual fish, never from its look target through a wall.
@@ -1109,7 +1116,7 @@ async function setup(){
       pivot.y+=.16;
       if(whale){
         // Keep the original wide rear view, nudging its anchor just 34 cm
-        // toward the head (the whole animal is 7.5 m long).
+        // toward the head while keeping the wider rear frame.
         shoulder.set(.34*Math.sin(heading),0,.34*Math.cos(heading));
         baseLook.copy(pivot).add(shoulder);
         q.copy(pivot);
@@ -1135,7 +1142,7 @@ async function setup(){
       const facing=.45+Math.sin(t*.53)*.28, x=mini()?2.20:2.65,z=mini()?1.23:1.70;
       const portraitScale=(mini()?clamp(.83/camera.aspect,1.10,2.10):1.0)*PORTRAIT[options.fish];
       animatePortrait(dt,t);
-      wantedCam.copy(fishStage).add(v(x*Math.cos(facing)*.9*portraitScale,options.fish===WHALE?2.85:options.fish===SAIL?1.37:options.fish===5?1.72:.45,(z+Math.sin(facing)*.88)*portraitScale));
+      wantedCam.copy(fishStage).add(v(x*Math.cos(facing)*.9*portraitScale,options.fish===WHALE?3.15:options.fish===SAIL?1.37:options.fish===5?1.72:.45,(z+Math.sin(facing)*.88)*portraitScale));
       baseLook.copy(fish.root.position);
       dir.subVectors(baseLook,wantedCam).normalize();
       right.crossVectors(dir,T.Object3D.DEFAULT_UP).normalize();
@@ -1305,7 +1312,7 @@ async function setup(){
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;lookBy(dx,dy);
   });
   for(const n of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(n,()=>drag=null);
-  canvas.addEventListener("wheel",e=>{if(mode==="play"){e.preventDefault();cameraMouse.length=clamp(cameraMouse.length*Math.exp(e.deltaY*.0011),options.fish===WHALE?6.6:options.fish===SAIL?3.85:options.fish===MAKO?4.5:isShark(options.fish)?3.3:1.9,options.fish===WHALE?17:options.fish===SAIL?11.5:options.fish===MAKO?12:isShark(options.fish)?10:7.3);}},{passive:false});
+  canvas.addEventListener("wheel",e=>{if(mode==="play"){e.preventDefault();cameraMouse.length=clamp(cameraMouse.length*Math.exp(e.deltaY*.0011),options.fish===WHALE?8.35:options.fish===SAIL?3.85:options.fish===MAKO?4.5:isShark(options.fish)?3.3:1.9,options.fish===WHALE?21:options.fish===SAIL?11.5:options.fish===MAKO?12:isShark(options.fish)?10:7.3);}},{passive:false});
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail("Потеряна связь с видеокартой. Обнови страницу, чтобы вернуться на риф.",e);});
   addEventListener("keydown",e=>{

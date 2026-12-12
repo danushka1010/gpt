@@ -75,7 +75,7 @@ const species = [
     <circle cx="76" cy="29" r="1.65" fill="#172744"/>`]
 ];
 const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"],["#3c6574","#789e9f"],["#174578","#449ac4"]];
-const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус · до 13 м/с","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Крупная · рывок до 14,5 м/с","7,5 м · рывок до 15 м/с","Самый быстрый · рывок до 24 м/с"];
+const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Быстрая охотница","Питается планктоном","Самый быстрый · складывает парус"];
 const $=id=>document.getElementById(id);
 const setText=(id,value)=>{
   if(value===undefined || value===null) return;
@@ -93,6 +93,7 @@ const codeFrom=value=>{
 };
 
 export function createUI(callbacks={}) {
+  let fishStats=[];
   let view="loading", active=-1, phase="idle", toastTimer, sound, grade, mobilePointer=null;
   const pressed=new Set();
   const help=$("help"), input=$("roomInput"), output=$("roomCode");
@@ -164,12 +165,20 @@ export function createUI(callbacks={}) {
     toast.classList.toggle("show", Boolean(text));
     if(text) toastTimer=setTimeout(()=>toast.classList.remove("show"),duration);
   }
+  function writeFishStats(i){
+    const stats=fishStats[i];if(!stats)return;
+    const display=n=>n.toLocaleString("ru-RU",{maximumFractionDigits:2});
+    setText("fishLength",display(stats[0])+" м");
+    setText("fishCruise",display(stats[1])+" м/с");
+    setText("fishBurst",display(stats[2])+" м/с");
+  }
+  function setFishStats(values){fishStats=values;writeFishStats(active);}
   function setSpecies(index){
     const i=Number(index);
     if(!species[i] || i===active) return;
     active=i;
     setText("species",species[i][0]);
-    setText("latin",species[i][1]);setText("fishTrait",traits[i]);
+    setText("latin",species[i][1]);setText("fishTrait",traits[i]);writeFishStats(i);
     Array.from($("fishTabs").children).forEach((button,n)=>button.setAttribute("aria-pressed",String(n===i)));
   }
   function choose(index){
@@ -408,5 +417,5 @@ export function createUI(callbacks={}) {
   window.addEventListener("blur",stopTouch);
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
   setLobby();setSpecies(0);setView("title");
-  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setAdminEvents,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,notify,fatal};
+  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setAdminEvents,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
 }

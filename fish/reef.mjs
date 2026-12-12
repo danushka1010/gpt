@@ -769,6 +769,8 @@ class Batch{
     this.p=this.n=this.c=this.k=this.i=null;
     const mesh=new T.Mesh(g,material);
     if(!bed)mesh.onBeforeRender=bindDetailLevel;
+    // Collider records retain this tiny reveal state, never the full batch.
+    if(this.coralLOD)mesh.userData=this.coralLOD;
     return mesh;
   }
 }
@@ -792,7 +794,7 @@ function showGarden(m,eye,tiers){
     d=g.boundingBox.distanceToPoint(eye)+4;
   }
   m.visible=d<tiers[0];
-  if(!m.visible)return;
+  if(!m.visible){m.userData.reveal=0;return;}
   const k=d<tiers[3]?3:d<tiers[2]?2:d<tiers[1]?1:0;
   m.userData.reveal=k+smooth(0,k===0?10:5,tiers[k]-d);
   g.setDrawRange(0,g.userData.cut[k]);
@@ -865,17 +867,26 @@ function buildWorld(T,scene,sun,mat,kelp){
   }
   const obstacles=new Map(),corals=new Map(),coralUnit=2.5,coralStride=2097152;
   const coralKey=(x,z)=>x+z*coralStride;
-  function hardTube(batch,x,y,z,X,Y,Z,r){
+  // The swimmer already has multiple body probes. Keep only the inner, rigid
+  // tissue of each branch. Soft rims, tapered tips and gaps are not walls.
+  function hardTube(batch,x,y,z,X,Y,Z,r,end){
     const dx=X-x,dy=Y-y,dz=Z-z;
-    batch.hard.push([0,x,y,z,dx,dy,dz,1/Math.max(.000001,dx*dx+dy*dy+dz*dz),r]);
+    batch.hard.push({x,y,z,dx,dy,dz,inv:1/Math.max(.000001,dx*dx+dy*dy+dz*dz),r,end,
+      lo:Math.min(y,Y)-r,hi:Math.max(y,Y)+r,band:batch.layers.indexOf(batch.i)});
   }
-  function hardPlate(batch,x,y,z,r,thickness){
-    batch.hard.push([1,x,y,z,0,thickness,0,0,r]);
+  function hardPlate(batch,x,y,z,r,h,base,n){
+    // Sample the same uneven rim as the mesh. The rigid part of each cup
+    // slopes up from its actual base; don't fill above it with a cylinder.
+    const rim=new Float32Array(n*2);
+    batch.hard.push({x,y,z,dx:0,dz:0,r,base,top:.13*h,rim,lo:y+Math.min(base,0),
+      hi:y+.42*h,band:batch.layers.indexOf(batch.i)});
+    return rim;
   }
   function installCoral(batch,removable=false){
     const handles=[];
     for(const s of batch.hard){
-      const [tag,x,,z,dx,,dz,,r]=s, extra=r+.48;
+      s.lod=(batch.coralLOD??={reveal:4});
+      const {x,z,dx,dz,r}=s, extra=r+.09;
       for(let j=Math.floor((Math.min(z,z+dz)-extra)/coralUnit);j<=Math.floor((Math.max(z,z+dz)+extra)/coralUnit);j++){
         for(let i=Math.floor((Math.min(x,x+dx)-extra)/coralUnit);i<=Math.floor((Math.max(x,x+dx)+extra)/coralUnit);i++){
           const k=coralKey(i,j);let bucket=corals.get(k);
@@ -893,14 +904,26 @@ function buildWorld(T,scene,sun,mat,kelp){
   }
   function coralBlocked(x,y,z,pad=.14){
     const bucket=corals.get(coralKey(Math.floor(x/coralUnit),Math.floor(z/coralUnit)));
-    if(bucket)for(const [tag,X,Y,Z,vx,vy,vz,inv,r] of bucket){
-      const ax=x-X,ay=y-Y,az=z-Z;
-      if(tag===1){
-        if(Math.abs(ay)<vy+pad && ax*ax+az*az<(r+pad)**2)return true;
+    if(!bucket)return false;
+    // In economy mode the last tier is never drawn. A culled coral must
+    // never obstruct the player; the same holds while a tier fades away.
+    const margin=Math.min(.08,Math.max(0,pad)*.45);
+    for(const s of bucket){
+      if(y<s.lo-margin||y>s.hi+margin||s.lod.reveal<=s.band+.35)continue;
+      const ax=x-s.x,ay=y-s.y,az=z-s.z;
+      if(s.rim){
+        const d2=ax*ax+az*az;
+        if(d2>(s.r+margin)**2)continue;
+        const n=s.rim.length/2,a=Math.atan2(az,ax),u=(a<0?a+tau:a)*n/tau;
+        const i=(u|0)%n,j=(i+1)%n,f=u-(u|0);
+        const radius=mix(s.rim[2*i],s.rim[2*j],f),d=Math.sqrt(d2);
+        if(d>radius*.79+margin)continue;
+        const lip=mix(s.rim[2*i+1],s.rim[2*j+1],f),t=Math.min(.79,d/radius);
+        if(ay>=mix(s.base,lip,t)-margin&&ay<=mix(s.top,lip,t)+margin)return true;
       }else{
-        if(y<Math.min(Y,Y+vy)-r-pad||y>Math.max(Y,Y+vy)+r+pad)continue;
-        const t=clamp((ax*vx+ay*vy+az*vz)*inv);
-        if((ax-vx*t)**2+(ay-vy*t)**2+(az-vz*t)**2<(r+pad)**2)return true;
+        const t=clamp((ax*s.dx+ay*s.dy+az*s.dz)*s.inv);
+        const rad=mix(s.r,s.end,t);
+        if((ax-s.dx*t)**2+(ay-s.dy*t)**2+(az-s.dz*t)**2<(rad+Math.min(margin,rad*.9))**2)return true;
       }
     }
     return false;
@@ -1057,7 +1080,7 @@ function buildWorld(T,scene,sun,mat,kelp){
   // A strand has a small amount of sway at its tip, so all its forked vertices
   // inherit the same current phase. These are real tubes, not alpha cards.
   function stalk(b,x,y,z,x1,y1,z1,r,s,c,end,tip,light=1,hard=false){
-    if(hard)hardTube(b,x,y,z,x1,y1,z1,(r+s)*.5);
+    if(hard)hardTube(b,x,y,z,x1,y1,z1,r*.67,s*.67);
     const w=x1-x,v=y1-y,u=z1-z,h=Math.hypot(w,u)||1,len=Math.hypot(w,v,u)||1;
     const ax=u/h,az=-w/h,bx=-w*v/(len*h),by=h/len,bz=-u*v/(len*h);
     const first=b.p.length/3,n=r>.081?5:4;
@@ -1094,9 +1117,9 @@ function buildWorld(T,scene,sun,mat,kelp){
     for(let j=0;j<count;j++){
       const phi=a0+2.4*j,r=rand(.44,.72)*h*(1-.34*j/count),off=j===0?0:.29*h;
       const px=x+off*cos(phi),pz=z+off*sin(phi),py=y+h*j*.108;
-      hardPlate(b,px,py+.213*h,pz,r*.99,.109*h);
       const first=b.add(px,j?py+.017*h:y-.08,pz,0,-1,0,base,.31,2.13),feature=(Math.abs(x)<6&&z<0&&z>-24)||h>1.72;
       const n=feature?27:h>1.0?19:16,rings=feature?4:3;
+      const rimShape=hardPlate(b,px,py,pz,r,h,j?.017*h:-.08,n);
       const apex=b.add(px,py+.13*h,pz,0,1,0,base,.76,2.13);
       const aa=b.p.length/3,phase=angle();
       for(let k=0;k<rings;k++)for(let i=0;i<n;i++){
@@ -1106,6 +1129,7 @@ function buildWorld(T,scene,sun,mat,kelp){
         const wave=.049*sin(4*a+phase)+.029*sin(7*a+phase)+.058*cos(a+phi);
         const crest=k===0?.203:k===1?.251:k===2?.264:.166;
         const ly=py+h*(crest+wave*ratio+.011*sin(10*a+phase)*ratio);
+        if(k===1){rimShape[i*2]=radius;rimShape[i*2+1]=ly-py;}
         const side=k===0?.28:k===1?.70:k===2?-.37:-.22;
         const g=(k===0?.64:k===1?1.05:k===2?1.08:.87)*(.93+.077*cos(8*a-phase));
         b.add(px+radius*c,ly,pz+radius*s,c*side,k===0?-.79:k===1?.54:.94,s*side,
@@ -1123,7 +1147,9 @@ function buildWorld(T,scene,sun,mat,kelp){
       const a=j*2.4,dh=h*rand(.46,1.05),r=h*rand(.082,.131),dx=cos(a)*h,dz=sin(a)*h;
       const f=j===0?0:rand(.14,.34);
       const x0=x+dx*f,z0=z+dz*f,tilt=rand(.03,.16);
-      hardTube(b,x0,y-.09*dh,z0,x0+dx*tilt,y+dh,z0+dz*tilt,r*.99);
+      // Inset the rounded capsule ends inside the chimney, including the
+      // opening. A passing belly should not catch on an invisible dome.
+      hardTube(b,x0,y,z0,x0+dx*tilt*.88,y+.88*dh,z0+dz*tilt*.88,r*.76,r*.71);
       let prev;
       for(const [v,w,gain,lip] of [[-.15,.92,.43,false],[.79,1.,.94,false],[1,1.15,1.32,true],[.97,.74,.92,true],[.55,.6,.08,false]]){
         const top=b.p.length/3;
