@@ -40,6 +40,11 @@ const profiles=ends.map(([nose,tail],id)=>{
   return skin;
 });
 const directions=Array.from({length:16},(_,i)=>[Math.sin(i*Math.PI/8),Math.cos(i*Math.PI/8)]);
+// A schooling fish, a small reef fish or a player of that size can yield
+// to a shark. Rays, sailfish, other sharks and the apex predator are solid.
+const isSmall=type=>type>=0&&type<=3||type===6||type===7||type===12;
+const isShark=type=>type===4||type===8||type===9;
+const deflections=[5,12,22,36,52,69,81,90,94].map(a=>[Math.sin(a*Math.PI/180),Math.cos(a*Math.PI/180)]);
 function hull(){return {parts:[],n:0};}
 function orient(h,type,scale,f,r,list=sections[type]){
   h.n=list.length;
@@ -51,7 +56,7 @@ function orient(h,type,scale,f,r,list=sections[type]){
   }
 }
 // Sweep the entire relative step through the Minkowski radii. Requiring
-// only an end-point test lets a fast mako tunnel between small fish.
+// only an end-point test lets a fast swimmer tunnel through a solid body.
 function sweep(a,b,x,y,z,dx,dy,dz){
   if(!(dx||dy||dz))return 1;
   let t=1,overlap=false;
@@ -79,7 +84,7 @@ function sweep(a,b,x,y,z,dx,dy,dz){
 export function makeContacts(T,reef){
   const player=hull(),active=[],near=new Map(),f=new T.Vector3(),r=new T.Vector3();
   const matrix=new T.Matrix4(),sample=new T.Vector3(),last=new T.Vector3();
-  const skin=hull(),trial=hull(),wall={nx:0,nz:0,side:1,hold:0,turning:0,lock:0,ux:0,uz:0,blocked:0,peel:0};
+  const skin=hull(),trial=hull(),wall={nx:0,nz:0,contact:false,hold:0,tx:0,tz:0,ax:0,az:0,speed:0,x:0,z:0};
   const centre={x:0,y:0,z:0,w:.14,h:.5};
   let origin,serial=0,shoal,slots,posedType=-1,posedYaw=0,posedPitch=0,posedRoll=0;
   function axes(yaw,pitch,roll){
@@ -124,7 +129,11 @@ export function makeContacts(T,reef){
   }
   function fraction(dx,dy,dz){
     let t=1;
+    const shark=isShark(posedType);
     for(const b of active){
+      // Apply the same priority on all substeps, including vertical travel
+      // and leap/landing tests. Never truncate the shark's velocity here.
+      if(shark&&isSmall(b.type))continue;
       t=Math.min(t,sweep(player,b,origin.x-b.x,origin.y-b.y,origin.z-b.z,dx,dy,dz));
       if(!t)break;
     }
@@ -170,99 +179,149 @@ export function makeContacts(T,reef){
     }
     return true;
   }
-  // Estimate the horizontal normal of a solid from a small ring around
-  // the first contact. Unlike a floor gradient this works on overhangs,
-  // bridge pillars, vertical rock faces and the thin branches of a fan.
-  function normalAt(x,y,z,s,ux,uz){
+  // Estimate the outward normal at the first *contact*, never from a long
+  // look-ahead probe. The ring sees thin coral, pillars and sloping rock.
+  function findNormal(x,z,ux,uz,held,swimOK){
+    const s=obstruction(x,origin.y,z,skin,true);
     let nx=0,nz=0;
-    const pad=Math.min(.39,s.w,s.h);
-    for(const [a,b] of directions)if(!reef.canSwim(x+s.x+a*.16,y+s.y,z+s.z+b*.16,pad,s.h+.045)){
-      nx+=a;nz+=b;
+    {
+      const pad=s?Math.min(.39,s.w,s.h):.14;
+      // The shore/draft check belongs to the game and can be tighter
+      // than any of the hull samples. Query the same predicate then.
+      const blocked=s?(a,b)=>!reef.canSwim(x+s.x+a*.104,origin.y+s.y,z+s.z+b*.104,pad,s.h+.045)
+                     :(a,b)=>!swimOK(x+a*.104,z+b*.104);
+      // Sum each blocked arc, refining its end points. A raw 16-way normal
+      // would be off by as much as 11 degrees on a nearly flat surface:
+      // that points the tangent back inside the rock every few frames.
+      let previous=blocked(0,1),edges=0;
+      for(let j=1;j<=16;j++){
+        const [a,b]=directions[j%16],now=blocked(a,b);
+        if(previous===now)continue;
+        let lo=(j-1)*Math.PI/8,hi=j*Math.PI/8;
+        for(let k=0;k<6;k++){
+          const mid=.5*(lo+hi);
+          if(blocked(Math.sin(mid),Math.cos(mid))===previous)lo=mid;
+          else hi=mid;
+        }
+        const mid=.5*(lo+hi),sign=now?-1:1;
+        nx+=Math.cos(mid)*sign;nz-=Math.sin(mid)*sign;
+        previous=now;edges++;
+      }
+      if(!edges){nx=0;nz=0;}
     }
     const n=Math.hypot(nx,nz);
-    if(n<.01||nx*ux+nz*uz<=0){nx=ux;nz=uz;}
-    else{nx/=n;nz/=n;}
-    if(wall.hold>0&&wall.nx*nx+wall.nz*nz>.68){
-      nx+=wall.nx*2;nz+=wall.nz*2;
-      const m=Math.hypot(nx,nz);nx/=m;nz/=m;
+    if(n<.01||nx*ux+nz*uz>.06*n){
+      if(held&&wall.nx*ux+wall.nz*uz<.05&&wall.nx*wall.nx+wall.nz*wall.nz>.9){nx=wall.nx;nz=wall.nz;}
+      else{nx=-ux;nz=-uz;}
+    }else{nx/=n;nz/=n;}
+    if(held&&wall.nx*nx+wall.nz*nz>.87){
+      nx+=wall.nx*1.5;nz+=wall.nz*1.5;
+      const l=Math.hypot(nx,nz);nx/=l;nz/=l;
     }
     wall.nx=nx;wall.nz=nz;
   }
-  // Ease the current into the tangent before a collision, never into Y.
-  // Use the player's strafe/oblique approach to choose a side; keep that
-  // decision over a short gap between samples to avoid a left-right wobble.
-  function glide(v,steer,dt,gap){
-    const speed=Math.hypot(v.x,v.z),requested=Math.hypot(steer.x,steer.z);
-    if(speed<.06){wall.hold=wall.turning=wall.lock=wall.blocked=wall.peel=0;return false;}
-    centre.h=gap-.045;
-    wall.turning=Math.max(0,wall.turning-dt);
-    wall.lock=Math.max(0,wall.lock-dt);
-    const aim=requested>.05;
-    const ux=aim?steer.x/requested:v.x/speed,uz=aim?steer.z/requested:v.z/speed;
-    if(!aim||ux*wall.ux+uz*wall.uz<.989)wall.peel=wall.blocked=0;
-    if(wall.peel>0){
-      // If the first tangent ends in a second wall, peel out of the
-      // corner. This is a steering request, not a position correction;
-      // it still passes the exact same rock, coral and swimmer sweeps.
-      wall.peel=Math.max(0,wall.peel-dt);
-      const lateral=wall.side*requested*.65,back=-requested*.28;
-      const a=1-Math.exp(-dt*12);
-      v.x+=(uz*lateral+ux*back-v.x)*a;
-      v.z+=(-ux*lateral+uz*back-v.z)*a;
+  function resetWall(){
+    wall.hold=wall.speed=wall.tx=wall.tz=0;wall.contact=false;
+  }
+  function wallNormal(){return wall.contact?wall:null;}
+
+  // No stand-off distance, side-flipping timer, reverse kick or heading
+  // correction. Advance to a measured first contact, then spend the rest
+  // of this *same step* sliding on a free tangent. No path can exceed its
+  // time budget; every chord is tested against both stone and swimmers.
+  function slide(v,steer,dt,swimOK){
+    const px=origin.x,pz=origin.z,raw=Math.hypot(v.x,v.z);
+    wall.contact=false;
+    if(raw<1e-7||dt<=0){resetWall();return false;}
+    const dx=v.x*dt,dz=v.z*dt,hit=fraction(dx,0,dz);
+    const stone=!swimOK(px+dx*hit,pz+dz*hit);
+    if(hit===1&&!stone){
+      origin.x=px+dx;origin.z=pz+dz;
+      wall.hold=Math.max(0,wall.hold-dt);
+      return false;
+    }
+    const ux=v.x/raw,uz=v.z/raw,request=Math.hypot(steer.x,steer.z);
+    const ax=request>.05?steer.x/request:ux,az=request>.05?steer.z/request:uz;
+    const held=wall.hold>0&&wall.ax*ax+wall.az*az>.91&&wall.tx*ax+wall.tz*az>=-.095&&
+      Math.abs(px-wall.x)<1&&Math.abs(pz-wall.z)<1;
+    let safe=hit;
+    if(stone){
+      let limit=hit;safe=0;
+      for(let i=0;i<5;i++){
+        const mid=(limit+safe)*.5;
+        if(swimOK(px+dx*mid,pz+dz*mid))safe=mid;
+        else limit=mid;
+      }
+      findNormal(px+dx*limit,pz+dz*limit,ux,uz,held,swimOK);
+      wall.contact=true;
+    }
+    const firstX=dx*safe,firstZ=dz*safe;
+    // Consecutive steering impulses into a face must not drain the
+    // tangential speed every frame. Rebuild it gently from *current*
+    // input; coasting or releasing sprint never receives a new impulse.
+    let pace=raw;
+    if(held&&request>.05&&wall.speed>0){
+      const drive=request*(.57+.43*Math.max(0,ax*wall.tx+az*wall.tz));
+      const carry=wall.speed+(drive-wall.speed)*(1-Math.exp(-dt*5.8));
+      pace=Math.max(raw,Math.min(request,carry,raw+request*dt*8));
+    }
+    const remaining=(1-safe)*pace*dt;
+    let tx=0,tz=0,travelX=firstX,travelZ=firstZ;
+    function tryTangent(x,z){
+      // Do not take a backwards route around blocked scenery. A corner
+      // with no clear tangent is a hard limit until the player steers out.
+      if(x*ax+z*az<-.095||x*ux+z*uz<-.22||
+          (held&&wall.tx*x+wall.tz*z<-.06))return false;
+      const mx=firstX+x*remaining,mz=firstZ+z*remaining;
+      if(fraction(mx,0,mz)<1||!swimOK(px+mx,pz+mz))return false;
+      tx=x;tz=z;travelX=mx;travelZ=mz;
       return true;
     }
-    const reach=.43+speed*.165,count=Math.ceil(reach/.39);
-    let d=0,s=null;
-    for(let i=1;i<=count;i++){
-      d=i*reach/count;
-      s=obstruction(origin.x+ux*d,origin.y,origin.z+uz*d,skin,true);
-      if(s)break;
+    let found=held&&wall.speed>0&&wall.tx*ux+wall.tz*uz>.58&&tryTangent(wall.tx,wall.tz);
+    if(!found&&stone){
+      const d=ax*wall.nz-az*wall.nx;
+      const side=Math.abs(d)>.004?Math.sign(d):(ux*wall.nz-uz*wall.nx>.004?1:-1);
+      const x=side*wall.nz,z=-side*wall.nx;
+      found=tryTangent(x,z)||tryTangent((x+.004*wall.nx)*.999992,(z+.004*wall.nz)*.999992);
     }
-    if(s){
-      let lo=d-reach/count;
-      for(let i=0;i<4;i++){
-        const m=(d+lo)*.5,hit=obstruction(origin.x+ux*m,origin.y,origin.z+uz*m,skin,true);
-        if(hit){d=m;s=hit;}else lo=m;
+    if(!found){
+      // Curved walls, the edge of a coral branch and passing large fish:
+      // search toward the closest free tangent, retaining the last side
+      // across adjacent faces instead of flipping from left to right.
+      const bias=held?wall.tx*uz-wall.tz*ux:ax*uz-az*ux;
+      const side=bias<-.001?-1:1;
+      for(const [s,c] of deflections){
+        const x=uz*s*side,z=-ux*s*side;
+        if(tryTangent(ux*c+x,uz*c+z)||tryTangent(ux*c-x,uz*c-z)){found=true;break;}
       }
-      normalAt(origin.x+ux*d,origin.y,origin.z+uz*d,s,ux,uz);
-      wall.hold=.24;
+    }
+    origin.x=px+travelX;origin.z=pz+travelZ;
+    wall.x=origin.x;wall.z=origin.z;wall.hold=.115;
+    wall.ax=ax;wall.az=az;
+    if(found){
+      wall.tx=tx;wall.tz=tz;wall.speed=pace;
+      v.x=tx*pace;v.z=tz*pace;
     }else{
-      wall.hold=Math.max(0,wall.hold-dt);
-      if(!wall.hold)return false;
-      d=0;
+      // Only a sealed corner or reversing input can consume the whole
+      // tangent. Keep the previous side so this never becomes ping-pong.
+      if(!held)wall.tx=wall.tz=0;
+      v.x=v.z=wall.speed=0;
     }
-    const {nx,nz}=wall,into=v.x*nx+v.z*nz,side=v.x*nz-v.z*nx;
-    if(into<=0&&!s||aim&&steer.x*nx+steer.z*nz<-.02){wall.hold=0;return false;}
-    const wanted=steer.x*nz-steer.z*nx;
-    // Changing the gaze/strafe can reverse an avoidance manoeuvre. A new
-    // triangle of the same curved wall cannot: it would cause ping-pong.
-    if(!wall.lock||ux*wall.ux+uz*wall.uz<.989){
-      wall.side=Math.abs(wanted)>requested*.045?Math.sign(wanted):Math.abs(side)>speed*.06?Math.sign(side):1;
-      wall.ux=ux;wall.uz=uz;
-    }
-    if(s)wall.lock=.45;
-    // Preserve enough clearance for a long nose to turn past a shoulder
-    // in a concave corner. Back off horizontally only while under power.
-    const room=wall.turning>0?.66:.29;
-    const normal=s?Math.min(into,Math.max(-Math.min(speed*.5,requested*.38),(d-room)*3.1)):0;
-    const target=wall.side*Math.max(wall.side*wanted,requested*.78+Math.min(0,wall.side*wanted)*.68);
-    const slide=side+(target-side)*(1-Math.exp(-dt*8.4));
-    v.x=nx*normal+nz*slide;v.z=nz*normal-nx*slide;
     return true;
-  }
-  function makeRoom(){wall.turning=.28;}
-  function checkProgress(dx,dz,dt,steer){
-    if(wall.peel>0)return;
-    if(Math.hypot(dx,dz)>.52*dt||Math.hypot(steer.x,steer.z)<1||!wall.hold)wall.blocked=0;
-    else if((wall.blocked+=dt)>.13){
-      wall.blocked=0;wall.side*=-1;wall.peel=.32;wall.turning=.54;wall.lock=.72;
-    }
   }
   // The player moved first. Now sweep interpolated peers, wildlife and the
   // predator back against the final player pose, not against a network sample.
   // Only constrain rendered transforms, never rewrite a remote packet.
   function finish(dt,peer){
+    const shark=isShark(posedType);
     for(const b of active){
+      // Let the existing flight/avoidance animation finish. In co-op the
+      // small player's view must not pin a moving shark to the last contact
+      // either, or that shark freezes on screen and then has to catch up.
+      if((shark&&isSmall(b.type))||(b.root===peer&&isShark(b.type)&&isSmall(posedType))){
+        b.held=false;
+        continue;
+      }
       let index=-1;
       if(b.root){
         if(!b.root.visible||b.root.userData.dead)continue;
@@ -285,6 +344,5 @@ export function makeContacts(T,reef){
       else{matrix.setPosition(sample);shoal.setMatrixAt(index,matrix);shoal.instanceMatrix.needsUpdate=true;}
     }
   }
-  function resetWall(){wall.hold=wall.turning=wall.lock=wall.blocked=wall.peel=0;}
-  return {begin,pose,fraction,clearStep,clearTurn,glide,makeRoom,checkProgress,finish,resetWall};
+  return {begin,pose,fraction,clearStep,clearTurn,slide,wallNormal,finish,resetWall};
 }

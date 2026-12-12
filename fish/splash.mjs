@@ -304,6 +304,15 @@ export function makeSplashes(T,scene,reef){
     }
     crowns++;
   }
+  let prewarmed=false;
+  function warm(renderer,camera){
+    if(prewarmed||typeof renderer.compileAsync!=='function')return;
+    prewarmed=true;
+    // Compile hidden particle/crown programs off the first impact frame.
+    const staging=new T.Scene();
+    staging.add(new T.Mesh(g,wake.material),new T.Mesh(sprayG,spray.material));
+    renderer.compileAsync(staging,camera,scene).catch(()=>{}).finally(()=>staging.clear());
+  }
   function update(dt,time=clock+dt,camera){
     clock=time;
     vertex=index=active=rings=crowns=bubbles=0;
@@ -322,13 +331,15 @@ export function makeSplashes(T,scene,reef){
       dirty(g.attributes.position,vertex);dirty(g.attributes.uv,vertex);dirty(g.attributes.fx,vertex);
       dirty(g.index,index);
     }
+    // Three shared drag profiles; none depends on the individual drop.
+    const decayAir=Math.exp(-.86*dt),decayMist=Math.exp(-2.25*dt),decayBubble=Math.exp(-3.6*dt);
+    const advanceAir=(1-decayAir)/.86,advanceMist=(1-decayMist)/2.25,advanceBubble=(1-decayBubble)/3.6;
     for(let i=0;i<n;){
       const p=particles[i];
       p.age+=dt;
       const mist=p.style>1.5;
       const gravity=mist?-6.55:-9.81;
-      const drag=p.bubble?3.6:mist?2.25:.86;
-      const decay=Math.exp(-drag*dt),advance=(1-decay)/drag;
+      const decay=p.bubble?decayBubble:mist?decayMist:decayAir,advance=p.bubble?advanceBubble:mist?advanceMist:advanceAir;
       p.x+=p.vx*advance;p.z+=p.vz*advance;
       p.vx*=decay;p.vz*=decay;
       if(p.bubble){
@@ -365,5 +376,5 @@ export function makeSplashes(T,scene,reef){
       capacity:CAPACITY,draws:Number(wake.visible)+Number(spray.visible)};
   }
   clear();
-  return {emit,trackAir,update,clear,inspect};
+  return {emit,trackAir,update,clear,inspect,warm};
 }

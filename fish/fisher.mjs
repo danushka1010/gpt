@@ -1,4 +1,4 @@
-// The angler. All dimensions are in metres. Boat-local +X is the bow,
+// V13 · Landing a catch on a work deck. All dimensions are in metres. Boat-local +X is the bow,
 // +Z faces the fish. Only instantiated for this lobby event, then reused.
 const {PI, sin, cos, min, max, sqrt, abs, exp, atan2}=Math;
 const tau=2*PI, clamp=(x,a=0,b=1)=>max(a,min(x,b)), lerp=(a,b,t)=>a+(b-a)*t;
@@ -103,7 +103,7 @@ function workshop(T){
   return part;
 }
 
-function skiff(part,boat){
+function skiff(part,boat,frame){
   part(boat,"Ялик · Ласточка",({box,egg,tube,grid,vertex,lathe,cord})=>{
     const width=u=>.855*(.86+.28*u-1.126*u**4), sheer=u=>.465+.22*u**4+.065*(1-u)**3;
     // Painted lapstrake planks, boot stripe, capped gunwale and inside skin.
@@ -175,6 +175,8 @@ function skiff(part,boat){
     lathe(navy,-2.43,.46,0,[[-.17,.116,.158],[-.108,.223,.188],[-.06,.255,.207],[.026,.26,.208,0,coral],[.049,.26,.21,0,cream],[.077,.261,.209],[.213,.252,.197],[.275,.222,.168],[.306,.142,.118],[.31,.001]],18);
     for(let i=0;i<5;i++)box(rubber,-2.51+i*.041,.608,.204,.021,.073,.012,-.26);
     tube(rubber,[-2.22,.535,.09],[-1.57,.557,.27],.025,.039);
+  });
+  const gear=part(frame,"Спасательный круг",({cord,tube,vertex,grid})=>{
     // A two-tone life ring, tied through the grab rope at four points.
     const cx=-1.21,cy=.366,cz=.877;
     grid(64,10,(u,v,i,j)=>{
@@ -189,17 +191,23 @@ function skiff(part,boat){
       cord(rope,[[cx+d*.165,.575,.767],[cx+d*.232,.597,.856],[cx+d*.253,.363,.931]],.013);
       tube(cream,[cx+d*.217,.365,.937],[cx+d*.29,.365,.91],.012);
     }
+  });
+  part(boat,"Кранцы",({lathe,cord,box})=>{
+    const width=u=>.855*(.86+.28*u-1.126*u**4), sheer=u=>.465+.22*u**4+.065*(1-u)**3;
     for(const x of [-1.825,1.38]){
       const s=(x+2.24)/4.92,z=width(s)+.08,y=sheer(s);
       cord(rope,[[x-.083,y,.62],[x,y+.06,z-.055],[x+.044,y-.058,z]],.011);
       lathe(cream,x+.04,y-.244,z,[[-.207,.001],[-.173,.044,.044,0,teal],[-.143,.075],[-.104,.08],[.094,.08],[.14,.077],[.172,.046,.046,0,teal],[.206,.032,.032,0,teal],[.207,.001]]);
     }
-    box(teal,-.873,.3,-.098,.58,.325,.415);
-    box(cream,-.873,.475,-.098,.605,.088,.444);
-    for(const x of [-1.064,-.683])box(alloy,x,.43,.13,.047,.102,.024);
-    lathe(alloy,.615,.16,-.157,[[0,.124],[.316,.167],[.329,.171],[.326,.152],[.203,.133,.133,0,0x344d55],[.192,.001]]);
-    cord(alloy,[[.49,.43,-.16],[.528,.63,-.16],[.675,.63,-.16],[.749,.43,-.16]],.009);
   });
+  const baggage=part(frame,"Снасти",({lathe,cord,box,egg})=>{
+    box(teal,0,.3,-.098,.58,.325,.415);
+    box(cream,0,.475,-.098,.605,.088,.444);
+    for(const x of [-.19,.19])box(alloy,x,.43,.13,.047,.102,.024);
+    lathe(alloy,.106,.16,.348,[[0,.124],[.316,.167],[.329,.171],[.326,.152],[.203,.133,.133,0,0x344d55],[.192,.001]]);
+    cord(alloy,[[-.019,.43,.35],[.02,.63,.35],[.166,.63,.35],[.240,.43,.35]],.009);
+  });
+  return {gear,baggage};
 }
 
 function sailor(part,boat){
@@ -226,6 +234,18 @@ function sailor(part,boat){
     }
     box(navy,0,.336,.209,.068,.044,.019);box(alloy,0,.337,.22,.034,.026,.006);
     tube(trim,[0,.07,.163],[0,.486,.148],.006);
+    // Webbing, collar, recorder, cord, snaps and narrow zipper teeth.
+    for(let j=0;j<30;j++)box(j%2?0x5f706e:alloy,(j%2?1:-1)*.003,.095+j*.012,.177-.025*j/30,.009,.005,.006);
+    for(const s of [-1,1]){
+      cord(0x36575a,[[s*.19,.071,.094],[s*.209,.135,.08],[s*.221,.29,.057],[s*.222,.411,.031]],.004);
+      for(const y of [.10,.28])egg(0xb8b295,s*.177,y,.194,.008,.008,.007,7,5);
+      cord(0x13232c,[[s*.06,.53,.061],[s*.087,.48,.119],[s*.067,.426,.166],[s*.05,.31,.209]],.0035);
+    }
+    box(0x14323c,-.109,.291,.215,.068,.108,.023,-.12);
+    box(0x376469,-.106,.306,.228,.052,.021,.007,-.12);
+    for(let j=0;j<5;j++)box(0x0e1f26,-.111,.25+j*.007,.228,.043,.003,.004,-.12);
+    tube(0x162b32,[-.092,.341,.214],[-.086,.393,.189],.006,.004,6);
+    box(0xf4a528,-.131,.326,.228,.012,.006,.005);
     // Belt loop for the second prop, visible as the left hand picks it up.
     box(0x34281f,.211,.034,.055,.083,.042,.102);
     box(0xbb8851,.251,.036,.056,.016,.019,.103);
@@ -257,6 +277,18 @@ function sailor(part,boat){
       for(let j=0;j<4;j++)tube(sunlit,[s*.008,-.045-.004*j,.137],[s*.066,-.053-.005*j,.13],.0015,.0003,4);
       cord(0x9c553e,[[s*.061,.004,.102],[s*.075,.005,.092],[s*.086,.001,.074]],.0017,4);
       egg(0x8a7667,s*.096,.006,.028,.013,.05,.027);
+    }
+    for(const s of [-1,1]){
+      for(let i=0;i<3;i++){
+        const y=.007*i;
+        cord(0x9c533e,[[s*.062,.014+y,.103],[s*.074,.013+y,.093],[s*.082,.009+y,.08]],.0008,4);
+      }
+      for(let i=0;i<16;i++){
+        const f=i/15;
+        tube(i%5===0?0xc4a28c:0x5f473d,
+          [s*(.095-.025*f),-.016-.051*f,.048+.057*f],
+          [s*(.087-.019*f),-.061-.063*f,.063+.041*f],.003,.0005,4);
+      }
     }
     egg(0xc98053,0,.003,.109,.019,.045,.018);
     egg(0xd4865e,0,-.024,.129,.024,.019,.022);
@@ -296,10 +328,14 @@ function sailor(part,boat){
       egg(rubber,0,0,.048,.091,.075,.154);
       egg(0x383329,0,-.049,.055,.095,.028,.158);
     });
-    foot.position.set(.225*s,.217,.336+.135*s);foot.rotation.y=s*.21;
+    foot.position.set(.225*s,.217,-.344+.111*s);foot.rotation.y=s*.21;
     legs.push({s,thigh,boot,foot});
   }
-  return {body,head,arms,legs};
+  const eyelids=part(head,"Веки",({egg})=>{
+    for(const s of [-1,1])egg(0xad654c,s*.044,0,.116,.024,.014,.006,10,6);
+  });
+  eyelids.position.y=.019;
+  return {body,head,arms,legs,eyelids};
 }
 
 // Rod and line are two persistent, bendable sweeps. The line flies as a
@@ -338,8 +374,53 @@ function strand(T,parent,name,rod){
 
 function rig(T,scene){
   const boat=new T.Group(),part=workshop(T);boat.name="Ласточка · рыбак";scene.add(boat);
-  skiff(part,boat);
-  const {body,head,arms,legs}=sailor(part,boat);
+  const hull=new T.Group();hull.name="Киль и борт";boat.add(hull);
+  const {gear,baggage}=skiff(part,hull,boat);
+  const board=part(boat,"Мокрый рабочий настил",({box,tube,egg,cord})=>{
+    box(0x3b3932,0,-.048,0,1,.066,1);
+    for(let i=0;i<12;i++){
+      const z=(i-5.5)/12;
+      box([0x8b512f,0x9d623a,0xae734a,0xb77f55,0xae734a][i%5],0,-.017,z,.996,.034,.081);
+      for(let j=0;j<4;j++){
+        const x=-.39+((j*631+i*91)%807)/1000;
+        const w=.027+.008*sin(j*3.83-i);
+        tube(0x684027,[x,.0005,z-.009],[x+w,.0005,z-.009+.003*cos(i*j)],.0008,.0001,4);
+      }
+      for(const x of [-.475,.475])egg(0x4c5856,x,.0005,z,.003,.002,.006,6,4);
+    }
+    for(const side of [-1,1]){
+      box(0x2f4c4e,side*.498,-.019,0,.009,.046,1.012);
+      box(0x9eafa7,0,-.029,side*.501,.998,.051,.012);
+      for(const end of [-1,1])box(0x3d5250,side*.43,-.222,end*.431,.027,.326,.044);
+    }
+    // Slightly inset rubber anti-slip runner, scalloped at both ends.
+    box(0x254e52,-.155,.003,0,.58,.006,.611);
+    for(let i=0;i<31;i++)
+      box(0x355f62,-.155,.006,(i-15)*.019,.56-.028*Math.pow(i/15-1,6),.002,.011);
+  });
+  const shadowMesh=new T.PlaneGeometry(2,2);
+  const shadeMaterial=new T.ShaderMaterial({
+    vertexShader:`varying vec2 vShade;void main(){vShade=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 vShade;uniform float density;void main(){float a=clamp(1.-dot(vShade,vShade),0.,1.);gl_FragColor=vec4(.015,.033,.035,density*a*a);}`,
+    uniforms:{density:{value:0}},transparent:true,depthWrite:false
+  });
+  const shade=new T.Mesh(shadowMesh,shadeMaterial);shade.name='Контактная тень';shade.rotation.x=-PI/2;shade.renderOrder=1;boat.add(shade);
+  function fit(profile){
+    const {nose,tail,beam,deckZ,reach,overhang=0}=profile;
+    const right=nose+tail-.12,left=-.56-overhang;
+    // Only the hull and deck adapt to catch class; the crew, pose, eyes,
+    // droplets and the fishing line all keep a constant metric scale.
+    const cx=(right+left)/2;
+    hull.scale.set(max(1,(right-left+1.21)/3.34),1,beam);
+    hull.position.set(max(.03,cx-.25),0,(deckZ-.18)*.43);
+    gear.position.set(hull.position.x-1.21*(hull.scale.x-1),0,hull.position.z+.825*(beam-1));
+    baggage.position.set(hull.position.x-1.09*hull.scale.x,0,-.36);
+    board.position.set(cx,DECK-.007,deckZ);
+    board.scale.set(right-left+.07,1,reach);
+    shade.position.set(nose-.32,DECK+.004,deckZ);
+    shade.scale.set(min(nose+tail-.52,1.8),min(.47,reach*.46),1);
+  }
+  const {body,head,arms,legs,eyelids}=sailor(part,boat);
   const [angler,off]=arms;
   part(angler.hand,"Пробковая рукоять и катушка",({lathe,tube,egg})=>{
     lathe(0xab713a,0,0,0,[[-.31,.003],[-.302,.031],[-.263,.031,.031,0,rubber],[-.256,.028],[-.07,.024],[-.059,.027,.027,0,alloy],[.078,.023],[.085,.026,.026,0,alloy],[.104,.024],[.212,.021],[.235,.015]]);
@@ -356,19 +437,54 @@ function rig(T,scene){
     egg(rubber,.119,.049,0,.012,.013,.014);
   });
   crank.position.set(.008,-.087,.078);
-  // An oversized soft foam prop compresses on contact and springs back.
-  const prop=part(boat,"Мягкая колотушка",({lathe})=>{
-    lathe(0x824124,0,0,0,[[-.13,.001],[-.12,.041],[-.097,.042],[-.081,.028],[.11,.033],[.145,.045,.045,0,gold],[.178,.053,.053,0,coral],[.255,.077,.077,0,coral],[.285,.083,.083,0,cream],[.328,.089,.089,0,cream],[.347,.094,.094,0,coral],[.465,.096,.096,0,coral],[.5,.093,.093,0,gold],[.535,.082,.082,0,gold],[.568,.062,.062,0,coral],[.591,.034,.034,0,coral],[.60,.001]],20);
+  // Simple stage prop carried at the belt, dark oak and brushed tin.
+  const prop=part(boat,"Кухонная утварь",({lathe,box,egg})=>{
+    lathe(0x704128,0,0,0,[[-.12,.001],[-.115,.033],[-.103,.035,.035,0,alloy],[-.092,.028],[.08,.026],[.111,.031],[.122,.033,.033,0,alloy],[.14,.02]],12);
+    box(0x809397,0,.23,.01,.033,.20,.033);
+    box(0x9faeae,0,.335,.066,.024,.255,.144,.01);
+    box(0xd1d8cd,0,.335,.137,.019,.255,.016);
+    box(0x5b737a,0,.336,-.005,.025,.25,.023);
+    for(const s of [-1,1])egg(0x49656d,s*.012,.43,.033,.0017,.009,.009,8,5);
   });
   const cork=part(boat,"Поплавок",({lathe})=>{
     lathe(cream,0,0,0,[[-.112,.004],[-.073,.004],[-.052,.022],[-.018,.036],[.006,.037],[.009,.038,.038,0,coral],[.04,.029,.029,0,coral],[.062,.008,.008,0,gold],[.102,.005,.005,0,gold],[.104,.001]],12);
   });
-  const glints=[];
-  const starGeometry=new T.OctahedronGeometry(1);
-  const shine=new T.MeshBasicMaterial({color:0xffd360,toneMapped:false});
-  for(let i=0;i<10;i++){
-    const star=new T.Mesh(starGeometry,shine);
-    star.name="Искра";boat.add(star);glints.push(star);
+  // A single wet spray batch, no billboard stars, one upload per visible frame.
+  const spray=new T.InstancedMesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial({
+    color:0xc0f4fa,transparent:true,opacity:.72,depthWrite:false
+  }),84);
+  spray.frustumCulled=false;spray.name="Вода с улова";
+  spray.instanceMatrix.setUsage(T.DynamicDrawUsage);boat.add(spray);
+  const splashPose=new T.Object3D(),sprayOrigin=new T.Vector3();
+  function droplets(t,p,where){
+    let count=0;
+    function burst(stamp,n,source,y,span,power,pulse){
+      if(t<stamp||t>stamp+.86)return;
+      for(let i=0;i<n;i++){
+        const r=i*2.399963+stamp,age=t-stamp-((i*37)%31)/31*pulse;
+        if(age<0||age>.57)continue;
+        const speed=power*(.62+.32*sin(i*13.871));
+        const z=source.z+span*.21*cos(2*r)+age*speed*cos(r),
+          x=source.x+span*sin(r)+age*speed*sin(r),
+          h=y+age*(speed+.48)-4.91*age*age;
+        if(h<.04||z<=p.deckZ+p.reach*.5&&h<DECK)continue;
+        const sz=(.0057+.0037*cos(i*3.78))*(1-age/.66);
+        splashPose.position.set(x,h,z);
+        splashPose.rotation.set(.49*sin(r),0,-.62*cos(r));
+        splashPose.scale.set(sz,sz*(1.6+abs(9.82*age-speed)*.8),sz);
+        splashPose.updateMatrix();spray.setMatrixAt(count++,splashPose.matrix);
+      }
+    }
+    sprayOrigin.set(p.nose*.60,.08,p.deckZ+p.reach*.5+.66);
+    burst(3.08,49,sprayOrigin,.16,.74,2.06,.23);
+    sprayOrigin.z-=.47;
+    burst(3.73,21,sprayOrigin,.94,.63,.42,.36);
+    sprayOrigin.z=p.deckZ;sprayOrigin.x=p.nose*.81;
+    burst(4.86,27,sprayOrigin,DECK+.048,.56,1.13,.13);
+    burst(FIRST,12,where,where.y,.13,.87,.047);
+    burst(FATAL,9,where,where.y,.105,.63,.052);
+    spray.visible=!!count;spray.count=count;
+    if(count)spray.instanceMatrix.needsUpdate=true;
   }
   const rod=strand(T,boat,"Удилище",true),line=strand(T,boat,"Леска",false);
   const v=()=>new T.Vector3(),up=new T.Vector3(0,1,0);
@@ -386,89 +502,127 @@ function rig(T,scene){
     joint.copy(from).addScaledVector(a,h).addScaledVector(pole,sqrt(max(.00025,l1*l1-h*h)));
     segment(upper,from,joint);segment(lower,joint,to);
   }
-  function animate(t,attach,spot,bob){
-    const wind=smooth(.08,.47,t)-smooth(.47,.78,t),cast=smooth(.41,.86,t);
-    const weight=smooth(1.23,1.63,t)-smooth(5.65,5.97,t),strain=sin((t-1.5)*6.05);
-    const lifted=smooth(1.46,3.78,t)-smooth(5.59,6.49,t);
-    const reel=smooth(1.4,1.75,t)-smooth(3.32,3.74,t),pick=smooth(3.38,3.92,t);
-    const raise=smooth(3.90,4.83,t),hit=smooth(4.955,5.22,t)-smooth(5.255,5.6,t);
-    const settle=smooth(5.52,6.42,t),bounce=t<5.22?0:sin((t-5.22)*21)*exp(-7.6*(t-5.22));
-    const lean=.072+.109*cast-.207*wind+.092*weight*strain*reel-.176*weight+.14*raise+.21*hit-.19*settle;
-    body.position.set(-.048+.034*strain*reel+.079*hit,1.032-.061*weight-.058*hit+.02*strain*reel,.343-.031*weight);
-    body.rotation.set(lean-bob*.33,-.12+.16*lifted+.12*wind-.18*hit,.04*reel*strain+.075*raise-.16*hit,"YXZ");
-    head.rotation.set(.18+.21*cast-.17*lifted+.079*sin(t*4.9)-lean*.61+.14*hit,.21-.13*wind+.09*sin(t*2.1),-.035*strain,"YXZ");
+  const wristQ=new T.Quaternion(),restQ=new T.Quaternion(),swingQ=new T.Quaternion();
+  const orientation=new T.Quaternion().setFromAxisAngle(up,-.89);
+  const hold=v(),catchSpot=v(),handle=v();
+  const rest=new T.Euler(-2.83,.17,.26,"YXZ");
+  restQ.setFromEuler(rest);
+  function animate(t,attach,spot,bob,profile){
+    const mass=profile.mass,wind=smooth(.08,.49,t)-smooth(.49,.82,t),cast=smooth(.42,.88,t);
+    const pull=smooth(1.24,1.68,t)-smooth(4.25,4.92,t);
+    const over=smooth(3.22,4.38,t),land=smooth(4.25,5.04,t);
+    const strain=sin((t-1.48)*6.05),reel=smooth(1.42,1.74,t)-smooth(3.38,3.82,t);
+    const sheave=smooth(3.53,4.23,t)-smooth(4.43,4.94,t),pick=smooth(4.69,5.24,t);
+    const raise=smooth(5.18,5.93,t),settle=smooth(7.52,8.39,t);
+    const dip=(c,begin,end)=>smooth(c-begin,c,t)-smooth(c+.058,c+end,t);
+    const handBeat=dip(FIRST,.304,.55)+dip(FATAL,.32,.78);
+    const drive=dip(FIRST,.39,.67)+dip(FATAL,.415,.80);
+    const second=smooth(6.45,6.95,t)-smooth(6.95,7.35,t);
+    const lunge=(.102+.033*mass)*pull*strain*reel;
+    const load=(.105+.048*mass)*pull;
+    const close=land-settle,upstroke=raise-settle;
+    const braced=.034*sin(t*3.6)+.013*sin(t*1.33);
+    const lean=.06+.115*cast-.183*wind+lunge-load+.19*sheave+
+      .177*close-.167*upstroke+.339*drive-.087*second;
+    const crouch=clamp(1.2-spot.y,0,.45);
+    body.position.set(-.047+.039*strain*reel+.126*drive-.049*second-.05*over+.058*land,
+      1.024-.066*pull-.026*close-(.056+.24*crouch)*drive+.016*reel*strain+.007*sin(4*t),
+      -.357-.026*pull+.034*close+.083*drive);
+    body.rotation.set(lean-bob*.37,-.117+.112*pull+.151*wind-.209*drive+.136*second+.094*sheave,
+      .047*reel*strain+.11*upstroke-.226*drive-.085*sheave+braced*.41,"YXZ");
+    head.rotation.set(.166+.179*cast-.098*over+.141*close+.027*sin(t*4.9)-lean*.66+.065*drive,
+      .095-.134*wind+.042*sin(t*2.1)+.17*over-.193*land+.12*drive,-.041*strain+.061*drive,"YXZ");
+    const blink=(c)=>1-smooth(.011,.072,abs(t-c));
+    const closeEye=max(blink(.44),blink(2.06),blink(3.99),blink(FIRST-.01),blink(FATAL+.02));
+    eyelids.visible=closeEye>.001;eyelids.scale.y=max(.001,closeEye);
+    eyelids.position.y=.019+.014*(1-closeEye);
     for(const l of legs){
       shoulder.set(l.s*.104,-.045,0).applyQuaternion(body.quaternion).add(body.position);
-      pole.set(l.s*.23,0,.86);
+      pole.set(l.s*.42,0,.86);
       limb(l.thigh,l.boot,shoulder,l.foot.position,.418,.412);
     }
+    // The left wrist, reel, curved shaft and tip all share one transform.
     const grip=angler.hand;
-    grip.position.set(-.306-.084*wind-.092*lifted,1.276+.341*wind+.153*weight+.081*reel*strain+.136*lifted,
-      .775-.24*wind+.203*cast-.158*weight-.114*lifted+.048*reel*cos(t*6));
-    const sweep=.41-.91*wind+.84*cast-.21*weight-.83*lifted-.094*reel*strain-.27*settle;
-    grip.rotation.set(sweep,-.078+.128*lifted,.052+.104*lifted+.064*wind,"YXZ");
-    crank.rotation.x=-17.8*clamp(t-1.36,0,2.36);
-    hand.set(.108,.049,0).applyQuaternion(crank.quaternion).add(crank.position).applyQuaternion(grip.quaternion).add(grip.position);
-    // The spare hand travels down to the belt before the foam prop is raised.
+    grip.position.set(-.237-.087*wind-.054*pull-.136*over-.081*land,
+      1.261+.335*wind+.171*pull+.071*reel*strain+.134*over-.345*land-.077*drive,
+      .105-.275*wind+.188*cast-.131*pull-.077*over-.288*land+.065*reel*cos(t*6)+.18*drive);
+    const sweep=.46-1.14*wind+.858*cast-.25*pull-.759*over-.105*reel*strain+.167*land;
+    grip.rotation.set(sweep,-.087+.15*pull-.935*land,.039+.07*wind+.18*over+.41*land,"YXZ");
+    crank.rotation.x=-16.9*clamp(t-1.38,0,2.51);
+    // The free hand cranks, gathers the line and returns to the belt.
+    hand.set(.108,.049,0).applyQuaternion(crank.quaternion).add(crank.position)
+      .applyQuaternion(grip.quaternion).add(grip.position);
+    hold.set(.31,.99+.33*sheave,.199+.148*sheave);
+    hand.lerp(hold,sheave);
     b.set(.244,.032,.065).applyQuaternion(body.quaternion).add(body.position);
     hand.lerp(b,pick);
-    e.set(.52+.041*sin(t*8),1.88,.525);
-    hand.lerp(e,raise);
-    e.set(.433,1.622,.985);hand.lerp(e,hit);
+    e.set(.428+.015*sin(8*t)+.041*second,1.798+.059*second,-.122+.035*cos(5.9*t));
+    hand.lerp(e,upstroke);
+    // The broad torso and the elbow follow the wrist, with a short recoil.
+    catchSpot.copy(spot);
+    handle.set(-.193,-.943,.265).normalize();
+    e.copy(catchSpot).addScaledVector(handle,-.413);
+    hand.lerp(e,handBeat);
     hand.lerp(b,settle);
     off.hand.position.copy(hand);
     prop.position.copy(b).lerp(hand,pick);
-    const angle=lerp(2.91,-.123,raise-settle);
-    normal.set(.87*sin(angle),cos(angle),.49*sin(angle)-.12*raise+.12*settle).normalize();
-    // The direction at impact depends on the head height of this species.
-    aim.subVectors(spot,hand).normalize();
-    normal.lerp(aim,hit).normalize();
-    prop.quaternion.setFromUnitVectors(up,normal);
-    prop.scale.set(1+.10*hit,lerp(1,clamp((spot.distanceTo(hand)+.008)/.588,.68,1.23),hit)-.15*bounce,1+.1*hit);
+    wristQ.setFromEuler(rest.set(.068-.29*second,-.76,-.38-.14*second,"YXZ"));
+    swingQ.setFromUnitVectors(up,handle).multiply(orientation);
+    prop.quaternion.copy(restQ).slerp(wristQ,upstroke).slerp(swingQ,handBeat);
     off.hand.quaternion.copy(grip.quaternion).slerp(prop.quaternion,pick);
     for(const l of arms){
       shoulder.set(l.s*.213,.425,.009).applyQuaternion(body.quaternion).add(body.position);
       pole.set(l.s*.67,-.96,-.13);
       limb(l.sleeve,l.forearm,shoulder,l.hand.position,.334,.326);
     }
-    // Under tension the rod butt stays tangent to the palm. The tip folds
-    // down towards the float as more of the catch comes out of the water.
     a.copy(up).applyQuaternion(grip.quaternion);
     start.copy(grip.position).addScaledVector(a,.215);
-    curve.copy(start).addScaledVector(a,1.079);
-    tip.copy(start).addScaledVector(a,1.905-.21*weight);
-    tip.x+=.10*cast+.179*lifted;
-    tip.y-=.08+.29*weight+.156*lifted+.065*reel*cos(5.9*t);
-    tip.z+=.06+.30*lifted+.146*weight;
+    curve.copy(start).addScaledVector(a,1.01);
+    tip.copy(start).addScaledVector(a,1.949-.30*pull);
+    tip.x+=.103*cast+.147*over;
+    tip.y-=.055+(.294+.182*mass)*pull+.10*over+.054*reel*cos(5.9*t);
+    tip.z+=.064+.277*over+.17*pull;
+    // A stronger curvature as the catch breaks the water, spring-back at
+    // the rail. Oscillation decays before the line is wound back in.
+    const elastic=t<4.65?0:sin((t-4.65)*18.4)*exp(-4.3*(t-4.65));
+    tip.y+=.112*elastic;
+    curve.y+=.189*pull;
     rod(start,curve,tip);
-    const throwLine=smooth(.43,1.32,t)-smooth(5.79,6.23,t);
-    end.copy(tip);end.y-=.66+.15*sin(5*t);end.x+=.118*cos(4.9*t);end.z+=.22*wind;
+    const throwLine=smooth(.41,CATCH,t)-smooth(4.76,5.38,t);
+    end.copy(tip);end.y-=.64+.099*sin(5*t);end.x+=.095*cos(4.9*t);end.z+=.15*wind;
     end.lerp(attach,throwLine);
     curve.lerpVectors(tip,end,.5);
-    curve.y-=.16+.59*wind-.136*weight;
-    curve.z+=.44*sin(PI*throwLine)+.068*wind;
+    curve.y-=.154+.63*wind-.138*pull;
+    curve.z+=.42*sin(PI*throwLine)+.048*wind;
     line(tip,curve,end);
-    cork.position.copy(end).lerp(curve,min(.68,.16/max(.001,end.distanceTo(curve))));
+    cork.position.copy(end).lerp(curve,min(.68,.157/max(.001,end.distanceTo(curve))));
     cork.quaternion.setFromUnitVectors(up,a.subVectors(curve,end).normalize());
-    for(let i=0;i<glints.length;i++){
-      const g=glints[i],u=clamp((t-5.22)/.55);
-      g.visible=u>0&&u<1;
-      if(!g.visible)continue;
-      const ang=i*2.399+.3,rad=.10+.55*(1-(1-u)**3);
-      g.position.copy(spot);g.position.x+=rad*sin(ang);g.position.y+=rad*(.42+.72*abs(cos(ang)))-.28*u*u;
-      g.position.z+=rad*cos(ang)*.7;
-      const k=(1-u)**.59;
-      g.scale.set(.024*k,(.066+.043*abs(sin(ang)))*k,.023*k);
-      g.rotation.z=-.9*sin(ang)+.48*u;
-    }
+    shadeMaterial.uniforms.density.value=.78*smooth(4.46,4.95,t)*(1-smooth(7.88,8.37,t));
+    droplets(t,profile,spot);
   }
-  return {boat,animate};
+  return {boat,animate,fit};
 }
 
-const CATCH=1.32,SUSPEND=3.88,STRIKE=5.22,DROP=5.825,RELEASE=6.46,END=8.5;
-const offsets=[.30,.43,.50,.37,.92,.55,.68,.44,2.04,3.30];
-const crowns=[.325,.36,.33,.412,.204,.143,.291,.245,.165,.222];
-const brow=[.21,.177,.163,.11,.22,.072,.115,.074,-.177,.01];
+const CATCH=1.32,BOARD=3.80,LANDED=4.91,FIRST=6.34,FATAL=7.33,END=9.60,DECK=.534;
+// These are the actual visual bounds, not the intentionally shorter arcade
+// bite range. The ray can lie flat, the sailfish tows by its jaw rather
+// than the bill, and the wider game fish use a longer workboat.
+const profiles=[
+  // mouth, tail, bank, keel, crown, z across plank, plank width, hull breadth, mass, overhang
+  [.84,1.01,-1.24,.238,.218,.294,.91,1.42,.15],
+  [.94,1.17,-1.24,.214,.175,.322,.95,1.46,.17],
+  [.87,1.12,-.04,.361,.436,.359,1.00,1.67,.25],
+  [.89,.99,-1.26,.216,.182,.367,1.10,1.72,.22],
+  [1.69,1.76,-.16,.275,.154,.398,1.12,1.85,.49],
+  [.82,1.66,-.02,.121,.166,.716,1.61,2.48,.33],
+  [1.10,1.16,-1.2,.277,.249,.294,.91,1.53,.23],
+  [.74,.83,-.40,.357,.288,.302,.91,1.42,.16],
+  [2,2.73,-.12,.498,.259,.46,1.21,2.12,.70],
+  [3.28,4.10,-.053,.660,.330,.827,1.98,3.16,1],
+  [.86,1.6,-.13,.21,.171,.336,.95,1.57,.36,.56]
+].map(([nose,tail,bank,keel,crown,deckZ,reach,beam,mass,overhang])=>
+  ({nose,tail,bank,keel,crown,deckZ,reach,beam,mass,overhang}));
+
 function positionOf(t){return t?.position??t?.pos??t?.p??t;}
 function readPosition(p,v){
   const q=positionOf(p);if(!q)return false;
@@ -478,46 +632,22 @@ function readPosition(p,v){
 
 export function makeFisher(T,scene,reef){
   const v=()=>new T.Vector3(),origin=v(),anchor=v(),at=v(),capture=v(),local=v(),spot=v(),focus=v(),placed=v(),fore=v();
-  const axisX=v(),axisZ=v(),landing=v(),candidate=v(),socket=v(),view=v(),shot=v(),inv=new T.Quaternion();
-  let model=null,active=false,elapsed=0,begin=0,bearing=0,head=.30,cap=.325,phase="idle";
-  let inset=0,held=false,struck=false,released=false,caught=false,oldYaw=0,oldPitch=0,fishYaw=0,fishPitch=0;
+  const axisX=v(),axisZ=v(),socket=v(),view=v(),shot=v(),inv=new T.Quaternion();
+  const poseQ=new T.Quaternion(),localQ=new T.Quaternion(),localE=new T.Euler(0,0,0,"YXZ");
+  let model=null,active=false,elapsed=0,begin=0,bearing=0,profile=profiles[0],phase="idle",species=-1;
+  let held=false,strikes=0,released=false,caught=false,oldYaw=0,oldPitch=0,oldRoll=0,fishYaw=0,fishPitch=0,fishRoll=0;
   const sea=(x,z,t)=>reef.surface?.(x,z,t??elapsed)??0;
   const ground=(x,z)=>reef.height?.(x,z)??-100;
   function transform(out,x,y,z){
     return out.copy(anchor).addScaledVector(axisX,x).addScaledVector(axisZ,z).setY(y);
-  }
-  // Reserve a water landing before release. Avoid islands, stone arches
-  // and overhanging coral, testing both ends of long sharks as well.
-  function chooseLanding(){
-    const reach=head>1.9?head-.1:head>.8?1.1:.57;
-    const gap=head>2.6?.99:head>1.9?.78:head>.8?.68:.56;
-    const t=begin+RELEASE;
-    function free(x,y,z,r){
-      return reef.canSwim?reef.canSwim(x,y,z,.26,r):y>ground(x,z)+r;
-    }
-    let best=-Infinity;
-    for(let i=0;i<49;i++){
-      const r=i===0?0:i<13?.88:i<25?1.82:i<37?3.34:5.35;
-      const u=i*2.399963;
-      transform(candidate,.46+.94*head+sin(u)*r,0,2.324+.36*head+cos(u)*r);
-      const {x,z}=candidate,ceiling=sea(x,z,t),floor=ground(x,z);
-      const y=ceiling-max(.86,.42*head);
-      if(y<floor+gap||!free(x,y,z,gap))continue;
-      const a=bearing-PI*.5-.33,fx=sin(a)*reach,fz=cos(a)*reach;
-      const quality=(free(x+fx,y-reach*.225,z+fz,gap*.52)?2:0)
-        +(free(x-fx,y+reach*.206,z-fz,gap*.66)?2:0)-r*.12;
-      if(quality>best){best=quality;landing.set(x,y,z);}
-      if(quality>=4-r*.12)break;
-    }
-    if(best===-Infinity)landing.copy(origin);
   }
   function start(position,seed=1,time=0){
     if(!readPosition(position,origin))return false;
     model??=rig(T,scene);
     const {boat}=model;
     begin=Number.isFinite(time)?time:0;elapsed=0;
-    held=struck=released=caught=false;
-    // Try the seeded bearing first, then the wet side of a nearby beach.
+    held=released=caught=false;strikes=0;species=-1;profile=profiles[0];
+    // Prefer the same seeded heading on both peers. Avoid island shores.
     const yaw=((Math.imul((Number(seed)||0)|0,2654435761)>>>0)/4294967296)*tau;
     let best=-Infinity,angle=yaw;
     for(let i=0;i<12;i++){
@@ -544,81 +674,108 @@ export function makeFisher(T,scene,reef){
   function update(dt,time,opts={}){
     if(!active)return false;
     const {target,alive=true,onLift,onStrike,onRelease}=opts;
-    if(alive===false||!readPosition(target,at)){
-      const release=held&&!released;clear();if(release){released=true;onRelease?.();}return false;
+    if(!released&&(alive===false||!readPosition(target,at))){
+      const release=held&&!released;clear();
+      if(release){released=true;onRelease?.({landed:false});}
+      return false;
     }
     const t=elapsed=Number.isFinite(time)?max(elapsed,time-begin):elapsed+max(dt,0);
     const {boat}=model;
     if(!caught){
-      const id=target?.species??opts.species??offsets.indexOf(target?.headOffset);
-      head=clamp(target?.headOffset??offsets[id]??.3,.05,3.5);cap=crowns[id]??.31;inset=brow[id]??.1;
-      capture.copy(at);oldYaw=target?.yaw??opts.yaw??0;oldPitch=target?.pitch??opts.pitch??0;
-      if(t>=CATCH){caught=true;chooseLanding();}
+      const id=target?.species??opts.species??0;
+      if(id!==species){
+        profile=profiles[id]??profiles[0];species=id;model.fit(profile);
+      }
+      capture.copy(at);oldYaw=target?.yaw??opts.yaw??0;oldPitch=target?.pitch??opts.pitch??0;oldRoll=target?.roll??opts.roll??0;
+      if(t>=CATCH)caught=true;
     }
-    phase=t<CATCH?"cast":t<SUSPEND?"lift":t<STRIKE?"hold":t<DROP?"strike":t<RELEASE?"drop":"leave";
-    const departure=max(0,t-RELEASE);
-    const drive=3.1*departure*departure;
+    const {nose,tail,bank,keel,crown,deckZ,beam,mass}=profile;
+    phase=t<CATCH?"cast":t<BOARD?"lift":t<LANDED?"board":t<FIRST?"deck":t<FATAL?"strike":"leave";
+    const departure=max(0,t-8.09),drive=3.05*departure*departure;
     transform(boat.position,drive,0,-.32*drive);
     const {x,z}=boat.position,h=sea(x,z,time);
     const h0=sea(x-axisX.x*1.47,z-axisX.z*1.47,time),h1=sea(x+axisX.x*1.47,z+axisX.z*1.47,time);
     const h2=sea(x-axisZ.x*.76,z-axisZ.z*.76,time),h3=sea(x+axisZ.x*.76,z+axisZ.z*.76,time);
     boat.position.y=.17*(h0+h1+h2+h3)+.32*h;
-    const bob=clamp((h2-h3)*.41,-.155,.155)+.016*sin(3*t)-.016*smooth(1.5,3.7,t);
-    boat.rotation.set(bob,bearing+.23*smooth(6.5,7.8,t),clamp((h1-h0)*.293,-.132,.132)+.013*cos(2.31*t)+.08*smooth(6.5,7.66,t),"YXZ");
+    const resettle=t<LANDED?0:sin((t-LANDED)*10)*exp(-3*(t-LANDED));
+    const bob=clamp((h2-h3)*.41,-.155,.155)+.016*sin(3*t)
+      -(.016+.041*mass)*(smooth(1.5,3.7,t)-smooth(4.02,5.1,t))-.044*mass*resettle;
+    boat.rotation.set(bob,bearing+.23*smooth(8.06,9.08,t),
+      clamp((h1-h0)*.293,-.132,.132)+.013*cos(2.31*t)+.05*smooth(8.14,9.16,t),"YXZ");
     inv.copy(boat.quaternion).invert();
-    const up=smooth(CATCH,SUSPEND,t),drop=clamp((t-DROP)/(RELEASE-DROP));
-    const flick=t>=STRIKE?sin((t-STRIKE)*16)*exp(-5.9*(t-STRIKE)):0;
-    const yaw=bearing-PI*.5-.33+.086*sin(4.85*t)*up+.13*flick;
-    fishYaw=turn(oldYaw,yaw,smooth(CATCH,3.35,t));
-    fishPitch=lerp(oldPitch,.177+.063*sin(7*t)-.35*flick-.42*drop,smooth(CATCH,3.63,t));
-    const roll=up*(.117*sin(8.9*t)+.028*cos(21*t)+.59*flick+.23*drop);
+    const up=smooth(CATCH,BOARD,t),board=smooth(3.59,4.69,t),seat=smooth(4.29,LANDED,t);
+    const placement=smooth(CATCH,3.42,t);
+    const struggle=up*(1-smooth(4.20,4.89,t));
+    const flop=t<LANDED?0:sin((t-LANDED)*12.1)*exp(-1.35*(t-LANDED))*(1-smooth(6.62,7.06,t));
+    const kick=t<FIRST?0:sin((t-FIRST)*21)*exp(-7.5*(t-FIRST))*(1-smooth(6.89,7.24,t));
+    const settlePitch=species===9?-.061:species===8?-.034:species===4?-.021:0;
+    // The skew is in the boat frame; rolling seas rotate the body and the
+    // plank together without letting the catch drift off the deck.
+    const yaw=-PI*.5+.111*sin(4.29*t)*struggle+.043*flop+.016*kick;
+    const pitch=settlePitch+.126*struggle*(.82+.32*sin(7*t))+.045*flop+.043*kick;
+    const roll=bank*board+.139*struggle*sin(8.6*t)+.17*flop+.12*kick;
+    poseQ.copy(boat.quaternion).multiply(localQ.setFromEuler(localE.set(-pitch,yaw,roll,"YXZ")));
+    localE.setFromQuaternion(poseQ,"YXZ");
+    fishYaw=turn(oldYaw,localE.y,placement);
+    fishPitch=lerp(oldPitch,-localE.x,placement);
+    fishRoll=turn(oldRoll,localE.z,placement);
     fore.set(sin(fishYaw)*cos(fishPitch),sin(fishPitch),cos(fishYaw)*cos(fishPitch));
-    // Pin the head to the same socket on different species. Long animals
-    // extend their bodies out over the starboard water instead of the deck.
-    socket.set(.237+.065*sin(t*4.51),1.39-cap+.025*sin(7.3*t)-.205*flick,1.437+.061*cos(5.25*t));
+    // Reel to the surface outside the gunwale, lift clear, bring the catch
+    // inboard, then land its keel on the grippy strip. No launch back to sea.
+    const outer=max(1.64,beam*.84+.59+deckZ*.33);
+    const py=DECK+keel+(.57+.22*mass)*(1-seat)+.104*abs(flop)+.047*abs(kick);
+    socket.set(nose-.20+.085*struggle*sin(4.43*t),py,
+      lerp(outer,deckZ,board)+.072*struggle*cos(4.85*t)+.021*flop);
     socket.applyQuaternion(boat.quaternion).add(boat.position);
-    placed.copy(socket).addScaledVector(fore,-head);
-    // Reach a fixed near-surface depth first. A catch in a deep channel
-    // still has a readable exit from the water and the same timing on peers.
-    const y0=lerp(capture.y,min(capture.y,-1.05),smooth(CATCH,1.72,t));
-    const water=sea(placed.x,placed.z,time);
-    const near=lerp(y0,water-.84,smooth(CATCH,3.18,t));
-    const lift=lerp(near,placed.y,smooth(2.82,SUSPEND,t));
-    placed.lerpVectors(capture,placed,smooth(CATCH,3.72,t));placed.y=lift;
-    if(drop>0)placed.lerp(landing,drop*drop);
+    const water=sea(socket.x,socket.z,time);
+    const y0=lerp(capture.y,min(capture.y,water-.94),smooth(CATCH,1.72,t));
+    const near=lerp(y0,water-.84,smooth(CATCH,3.06,t));
+    const lift=lerp(near,socket.y,smooth(2.73,BOARD,t));
+    placed.lerpVectors(capture,socket,placement);placed.y=lift;
     if(t<CATCH)placed.copy(at);
+    local.copy(placed).addScaledVector(fore,nose).sub(boat.position).applyQuaternion(inv);
+    spot.copy(local);spot.y+=crown;
+    spot.x+=.34;
+    if(species===5)spot.z-=.327;
+    if(species===9)spot.z-=.48;
+    local.y+=min(.056,crown*.33);local.x+=.019;
+    model.animate(t,local,spot,bob,profile);
     if(t>=CATCH&&!released){
-      held=true;
-      onLift?.(placed,fishYaw,fishPitch,roll);
-      if(t>=STRIKE&&!struck){struck=true;onStrike?.();}
-      if(t>=RELEASE){held=false;released=true;onRelease?.();}
+      held=true;onLift?.(placed,fishYaw,fishPitch,fishRoll);
+      if(t>=FIRST&&strikes===0){strikes=1;onStrike?.({index:1,fatal:false});}
+      if(t>=FATAL&&strikes===1){
+        strikes=2;held=false;released=true;
+        onStrike?.({index:2,fatal:true});
+        onRelease?.({landed:true});
+      }
     }
-    local.copy(placed).addScaledVector(fore,head).sub(boat.position).applyQuaternion(inv);
-    spot.copy(local);spot.y+=cap;spot.x-=inset;spot.z-=inset*.25;
-    local.y+=cap*.77;local.x-=.014;
-    model.animate(t,local,spot,bob);
-    // Keep the eyes, cork, hand and target in frame; the boat pitches
-    // beneath the horizon, but the camera itself never rolls with it.
-    transform(focus,.235+min(.56,head*.22),1.26+.6*boat.position.y,.91+.12*head);
+    // Track the same point on the skiff in rough water without imparting
+    // the skiff's roll to the horizon.
+    const wide=1-smooth(3.97,5.69,t);
+    transform(focus,.245+min(.92,(nose+tail)*.15)*wide,.996+.64*boat.position.y+.16*mass+.088*wide,
+      .122+.515*deckZ+wide*.55);
     if(t>=END)clear();
     return active;
   }
   function camera(eye,look,aspect=1.6){
     if(!active)return 0;
-    const t=elapsed;
-    const weight=smooth(.05,.74,t)*(1-smooth(6.27,6.98,t));
-    const wide=1-smooth(1.52,4.53,t)+.49*smooth(5.4,6.6,t);
-    const establish=1-smooth(1.2,3.61,t);
-    const depth=(2.77+.84*wide+1.21*establish+.15*head)*max(1,min(2.14,.96/max(.2,aspect)));
-    const angle=.598-.211*establish-.118*smooth(.93,4.84,t);
-    shot.copy(focus).addScaledVector(axisX,-establish*(.30+min(.56,head*.22)));
-    shot.y+=.29*establish-.15*wide;
+    const t=elapsed,weight=smooth(.05,.74,t)*(1-smooth(8.03,8.75,t));
+    const wide=1-smooth(3.81,5.57,t)+.25*smooth(7.39,8.28,t);
+    const establish=1-smooth(1.15,3.39,t);
+    const depth=(2.73+1.27*wide+.81*establish+.51*profile.mass+2.01*wide*profile.mass**2)*max(1,min(2.14,.99/max(.2,aspect)));
+    const angle=.386+.155*establish-.151*smooth(3,5.74,t);
+    shot.copy(focus).addScaledVector(axisX,-establish*.30);
+    shot.y+=.15*establish-.065*wide+.183*profile.mass*wide;
     view.copy(shot).addScaledVector(axisX,-depth*sin(angle)).addScaledVector(axisZ,depth*cos(angle));
-    view.y+=.46+.43*wide+.19*smooth(5.4,6.47,t);
+    view.y+=1.36-.23*wide+.27*profile.mass*wide+.21*smooth(6.41,8.37,t);
     eye.copy(view);look.copy(shot);return weight;
   }
-  function inspect(){
-    return {active,elapsed,phase,held,struck,released,focus:focus.clone(),boat:model?.boat.position.clone()??null};
+  function deckPose(){
+    return active&&strikes===2?{position:placed,yaw:fishYaw,pitch:fishPitch,roll:fishRoll}:null;
   }
-  return {start,update,clear,inspect,camera};
+  function inspect(){
+    return {active,elapsed,phase,held,struck:strikes>0,strikes,released,
+      focus:focus.clone(),boat:model?.boat.position.clone()??null};
+  }
+  return {start,update,clear,inspect,camera,deckPose};
 }

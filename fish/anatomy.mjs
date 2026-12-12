@@ -9,6 +9,8 @@ uniform vec4 uJawCentres[${MAX}];
 uniform vec4 uJawNormals[${MAX}];
 uniform int uJawCount;
 uniform float uJawHull;
+uniform vec4 uScuffPoint;
+uniform vec4 uScuffNormal;
 vec3 jawFrame(vec3 q,vec3 n){
   vec3 u=normalize(cross(abs(n.y)>.89?vec3(1.,0.,0.):vec3(0.,1.,0.),n));
   vec3 v=cross(n,u);
@@ -43,6 +45,18 @@ for(int j=0;j<${MAX};j++){
 }
 `;
 const paint=`
+if(uScuffNormal.w>.003){
+  vec3 q=(vJawRest-uScuffPoint.xyz)/uScuffPoint.w;
+  vec3 frame=jawFrame(q,uScuffNormal.xyz);
+  float lineY=frame.y+.13*frame.x+.018*sin(9.*frame.x);
+  float tip=1.-smoothstep(.42,1.,abs(frame.x));
+  float edge=1.-smoothstep(.22,.56,abs(frame.z));
+  float aa=max(fwidth(lineY),.011);
+  float a=(1.-smoothstep(.027,.027+aa,abs(lineY)))*tip*edge;
+  float b=(1.-smoothstep(.018,.018+aa,abs(lineY-.104+.035*frame.x)))*tip*edge*.36;
+  vec3 abrasion=outgoingLight*.90+vec3(.096,.096,.085);
+  outgoingLight=mix(outgoingLight,abrasion,(a+.48*b)*uScuffNormal.w);
+}
 for(int j=0;j<${MAX};j++){
   if(j>=uJawCount)break;
   vec3 q=(vJawRest-uJawCentres[j].xyz)/uJawCentres[j].w;
@@ -109,14 +123,14 @@ export function makeAnatomy(T,trace){
   const eye=v(),dir=v(),a=v(),b=v(),c=v(),q=v(),p=v(),normal=v(),line=v();
   const ray=new T.Ray(),inv=new T.Matrix4(),world=new T.Matrix4(),tmp=new T.Matrix4();
   const tri=new T.Triangle(),lambda=v(),box=new T.Box3();
-  const mats=new WeakMap();
+  const mats=new WeakMap(),scuffRay=v(),scuffQ=new T.Quaternion();
   function prepare(actor){
     let data=info.get(actor);if(data)return data;
     const centres=Array.from({length:MAX},()=>new T.Vector4(0,0,0,.1));
     const normals=Array.from({length:MAX},()=>new T.Vector4(0,1,0,0));
     const count={value:0};
     const hull=actor.root.userData.biteHull===true;
-    data={centres,normals,count,hull,meshes:[],box:new T.Box3()};info.set(actor,data);
+    data={centres,normals,count,hull,meshes:[],box:new T.Box3(),scuffPoint:new T.Vector4(0,0,0,1),scuffNormal:new T.Vector4(0,1,0,0)};info.set(actor,data);
     actor.root.traverse(child=>{
       const mat=child.material,g=child.geometry;
       if(!child.isMesh||!g?.attributes.position||!mat||Array.isArray(mat))return;
@@ -127,10 +141,10 @@ export function makeAnatomy(T,trace){
       if(mats.has(mat))return;
       const previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
       mats.set(mat,{});
-      mat.customProgramCacheKey=()=>key+'-jaw-v4';
+      mat.customProgramCacheKey=()=>key+'-jaw-v5';
       mat.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);mats.set(this,shader.uniforms);
-        Object.assign(shader.uniforms,{uJawCentres:{value:centres},uJawNormals:{value:normals},uJawCount:count,uJawHull:{value:hull?1:0}});
+        Object.assign(shader.uniforms,{uJawCentres:{value:centres},uJawNormals:{value:normals},uJawCount:count,uJawHull:{value:hull?1:0},uScuffPoint:{value:data.scuffPoint},uScuffNormal:{value:data.scuffNormal}});
         shader.vertexShader=header+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+dent);
         shader.fragmentShader=header+shader.fragmentShader
           .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+cavityNormal)
@@ -163,6 +177,37 @@ export function makeAnatomy(T,trace){
     // A bounded, body-relative coordinate independent of world coordinates.
     bb.getParameter(r,q);
     return (clamp(Math.round(q.x*31),0,31)<<11)|(clamp(Math.round(q.y*31),0,31)<<6)|clamp(Math.round(q.z*63),0,63);
+  }
+  function scuff(actor,nx,nz,strength=1){
+    if(!actor?.root.visible||Math.hypot(nx,nz)<.5)return false;
+    const data=prepare(actor),r=actor.root;
+    // Cosmetic rub, not a bite cast. Search only fixed skin coordinates so
+    // the first brush against a rock never runs the full animated raycast.
+    scuffRay.set(-nx,0,-nz).normalize().applyQuaternion(scuffQ.copy(r.quaternion).invert());
+    const [ux,uy,uz]=scuffRay.toArray();
+    let score=Infinity,px=0,py=0,pz=0,dx=ux,dy=uy,dz=uz;
+    for(const {geometry:g} of data.meshes){
+      const pos=g.attributes.position.array,normal=g.attributes.normal?.array;
+      if(!normal)continue;
+      for(let i=0;i<pos.length;i+=3){
+        const x=pos[i],y=pos[i+1],z=pos[i+2],ahead=x*ux+y*uy+z*uz;
+        if(ahead<.014)continue;
+        const n=normal[i]*ux+normal[i+1]*uy+normal[i+2]*uz;
+        if(n<.18)continue;
+        const cost=Math.max(0,x*x+y*y+z*z-ahead*ahead)*3.9-.15*ahead-.024*n;
+        if(cost>=score)continue;
+        score=cost;px=x;py=y;pz=z;dx=normal[i];dy=normal[i+1];dz=normal[i+2];
+      }
+    }
+    if(!Number.isFinite(score))return false;
+    const length=Math.hypot(dx,dy,dz)||1;
+    data.scuffPoint.set(px,py,pz,clamp((data.box.max.z-data.box.min.z)*.085,.11,.32));
+    data.scuffNormal.set(dx/length,dy/length,dz/length,clamp(.48*strength,.18,.68));
+    return true;
+  }
+  function ageScuff(actor,dt,reset=false){
+    const n=info.get(actor)?.scuffNormal;
+    if(n)n.w=reset?0:n.w*Math.exp(-dt*.34);
   }
   function marks(actor){
     const d=info.get(actor);
@@ -334,5 +379,5 @@ export function makeAnatomy(T,trace){
     if(n.lengthSq()<.5)n.set(1,0,0);
     wound(actor,{rest,localNormal:n},size);return true;
   }
-  return {prepare,clear,heal,wound,cast,small,marks,restore};
+  return {prepare,clear,heal,wound,cast,small,marks,restore,scuff,ageScuff};
 }
