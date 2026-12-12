@@ -114,7 +114,7 @@ function encode(x,clock,m=null){
 }
 export class SwimmerTimeline {
   constructor(){this.reset();}
-  reset(){this.samples=[];this.lastTick=-1;this.lastArrival=0;this.stream=0;this.offset=0;this.delay=390;this.playhead=NaN;this.display=null;this.duplicates=0;}
+  reset(){this.samples=[];this.lastTick=-1;this.lastArrival=0;this.stream=0;this.offset=0;this.delay=150;this.cadence=150;this.jitter=0;this.lastDraw=null;this.playhead=NaN;this.display=null;this.duplicates=0;}
   push(s,at){
     if(!s||!Array.isArray(s.p)||s.p.length!==3||!s.p.every((n,k)=>valid(n,k===1?-250:-POSITION_LIMIT,k===1?250:POSITION_LIMIT)))return false;
     // A dead fish is hidden. Its successor starts a fresh track instead of
@@ -128,10 +128,13 @@ export class SwimmerTimeline {
     else if(delta<=12000){
       this.stream+=delta;
       const gap=at-this.lastArrival;
-      const waiting=bound(Math.abs(gap-delta),0,800);
-      this.delay=mix(this.delay,bound(320+waiting*1.30,320,690),0.12);
+      const waiting=bound(Math.abs(gap-delta),0,480);
+      this.cadence=mix(this.cadence,bound(delta,80,620),.22);
+      this.jitter=mix(this.jitter,waiting,.22);
+      const buffer=bound(45+this.cadence*.70+this.jitter*.52,105,385);
+      this.delay=mix(this.delay,buffer,buffer>this.delay?.32:.19);
       const adjustment=at-(this.stream+this.offset);
-      this.offset+=bound(adjustment*0.048,-16,11);
+      this.offset+=bound(adjustment*(adjustment<0?.24:.06),-52,17);
     }
     const t=this.samples.length?Math.max(this.samples.at(-1).t+1,this.stream+this.offset):at;
     this.samples.push({...s,p:s.p.slice(),t});
@@ -146,8 +149,16 @@ export class SwimmerTimeline {
     if(!latest.active)return {...latest,visible:false};
     if(!this.display)this.display={p:b[0].p.slice(),yaw:b[0].yaw,pitch:b[0].pitch,speed:0};
     const wantTime=now-this.delay;
-    const ms=bound(dt*1000,0.1,80);
-    this.playhead=Number.isFinite(this.playhead)?this.playhead+ms*bound(1+(wantTime-this.playhead)/650,.50,1.70):wantTime;
+    // Game physics caps its dt to stay stable on weak GPUs. Network time
+    // cannot use that cap or the remote fish falls further behind each frame.
+    const ms=bound(this.lastDraw===null?dt*1000:now-this.lastDraw,.1,200);
+    this.lastDraw=now;
+    if(Number.isFinite(this.playhead)){
+      const advance=ms*bound(1+(wantTime-this.playhead-ms)/300,.40,1.90);
+      // After a tab stall use a fresh target, but still move the *fish*
+      // only by the limited world-space step below.
+      this.playhead=Math.max(wantTime-155,this.playhead+advance);
+    }else this.playhead=wantTime;
     const drawTime=this.playhead;
     let goal={...b[0],p:b[0].p.slice()};
     let i=1;
@@ -168,23 +179,26 @@ export class SwimmerTimeline {
       goal={...latest,p:latest.p.slice()};
       const a=b[b.length-2];
       if(a){
-        const elapsed=bound(drawTime-latest.t,0,210);
-        const d=Math.max(60,latest.t-a.t),e=elapsed*(1-elapsed/420);
+        const horizon=bound(this.cadence*.88,105,260);
+        const elapsed=bound(drawTime-latest.t,0,horizon);
+        const d=Math.max(58,latest.t-a.t),e=elapsed*(1-.42*elapsed/horizon);
         const dv=latest.p.map((p,j)=>(p-a.p[j])*1000/d);
         const scale=Math.min(1,(latest.species===10?25.5:latest.species===9?19.8:latest.species===8?15.2:latest.species===4?14:12.2)/(Math.hypot(...dv)||1));
         for(let j=0;j<3;j++)goal.p[j]+=dv[j]*scale*e/1000;
-        if(elapsed>=209)goal.speed*=Math.exp(-(drawTime-latest.t-209)/160);
+        if(elapsed>=horizon)goal.speed*=Math.exp(-(drawTime-latest.t-horizon)/145);
       }
     }
     const q=this.display;
     const dx=goal.p.map((v,j)=>v-q.p[j]), d=Math.hypot(...dx);
     // Hard bound applies after initial fade-in even after long losses:
     // never assign a live actor a received position directly.
-    const smoothing=1-Math.exp(-bound(dt,0.0001,0.08)*18);
-    const maxStep=Math.min(latest.species===10?1.35:latest.species===9?1.10:latest.species===8?.91:.78,(latest.species===10?26.5:latest.species===9?20.5:latest.species===8?16:latest.species===4?14.4:12.7)*bound(dt,.0001,.08));
+    const seconds=ms*.001, smoothing=1-Math.exp(-seconds*25);
+    const ordinary=latest.species===10?25.7:latest.species===9?16.2:latest.species===8?15.7:latest.species===4?14.1:11.2;
+    const catchup=bound((d-ordinary*.16)*1.65,0,6.4);
+    const maxStep=(ordinary+catchup)*seconds;
     const share=Math.min(smoothing,maxStep/(d||1));
     q.p=q.p.map((v,j)=>v+dx[j]*share);
-    const maxTurn=7.35*bound(dt,.0001,.08);
+    const maxTurn=7.35*seconds;
     q.yaw+=bound(unitAngle(goal.yaw-q.yaw)*smoothing,-maxTurn,maxTurn);
     q.pitch+=bound((goal.pitch-q.pitch)*smoothing,-maxTurn*.8,maxTurn*.8);
     q.speed=mix(q.speed,goal.speed,smoothing);
@@ -335,6 +349,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   }
   async function step(id){
     if(id!==serial||!room)return;
+    const started=performance.now();
     try{
       const v=await ask({...room,a:"tick",f:packet()});
       if(id!==serial||!room)return;
@@ -380,7 +395,10 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
           }
         }
       }
-      timerFor(id,connected?152:960);
+      // Keep one request in flight. RTT counts as part of the poll period;
+      // do not spend another full period waiting after a slow response.
+      const rtt=performance.now()-started;
+      timerFor(id,connected?(outbound?.active?bound(155-rtt,56,132):180):920);
     }catch(e){
       if(id!==serial)return;
       if(e.code==="closed"||++fails>=5){fail(messages[e.code]||"Связь с комнатой прервалась.");return;}

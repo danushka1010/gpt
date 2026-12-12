@@ -10,7 +10,7 @@ import {makePredator} from "./predator.mjs?v=10";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
 import {makeContacts} from "./contact.mjs?v=13";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=12";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=14";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");
