@@ -64,10 +64,18 @@ const species = [
     <path fill="url(#prism9)" stroke="#274452" stroke-width="1.2" d="M14 30Q28 26 41 20Q57 13 78 15Q90 15 97 23L96 33Q84 42 65 42Q50 41 38 38L21 34L14 34Z"/>
     <path fill="#d5ece9" d="M30 32Q54 33 68 34Q80 35 96 29L96 34Q85 42 66 42Q46 41 30 32Z"/>
     <path fill="none" stroke="#c4e3df" stroke-width="2.75" stroke-linecap="round" d="M38 27h.1M44 25h.1M50 23h.1M56 22h.1M62 21h.1M68 21h.1M74 21h.1M80 22h.1M85 22h.1M45 30h.1M51 28h.1M57 28h.1M63 27h.1M69 27h.1M76 27h.1"/>
-    <path d="M89 30Q95 28 98 27" stroke="#284b58" stroke-width="1.11" fill="none"/><circle cx="89" cy="24" r="1.8" fill="#172b34"/>`]
+    <path d="M89 30Q95 28 98 27" stroke="#284b58" stroke-width="1.11" fill="none"/><circle cx="89" cy="24" r="1.8" fill="#172b34"/>`],
+  ["Парусник","Istiophorus platypterus",`
+    <path fill="#2b619b" stroke="#172d56" d="M24 34Q30 21 42 11Q53 1 68 5L70 21L74 30Z"/>
+    <path fill="none" stroke="#5dd7ea" stroke-width="1.15" d="M31 30L43 12L42 26M42 25L54 7L52 25M54 23L65 5L63 25"/>
+    <path fill="#255c82" d="M24 36Q14 22 7 15L12 34L6 50Q15 46 24 38M58 37L44 50L66 40Z"/>
+    <path fill="url(#prism10)" stroke="#174768" stroke-width="1.3" d="M19 34Q51 22 71 25Q80 26 83 30L100 31L83 34Q54 43 19 37Z"/>
+    <path fill="#e0f5eb" d="M22 35Q48 36 65 34L79 31L82 33Q49 43 23 37Z"/>
+    <path fill="none" stroke="#3debfa" stroke-width="1.7" d="M41 29l-2 6m9-7l-2 7m9-8l-2 8m9-9l-2 8m9-8l-2 7"/>
+    <circle cx="76" cy="29" r="1.65" fill="#172744"/>`]
 ];
-const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"],["#3c6574","#789e9f"]];
-const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Крупная · рывок до 14,5 м/с","7,5 м · рывок до 19 м/с"];
+const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"],["#3c6574","#789e9f"],["#174578","#449ac4"]];
+const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус · до 13 м/с","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Крупная · рывок до 14,5 м/с","7,5 м · рывок до 15 м/с","Самый быстрый · рывок до 24 м/с"];
 const $=id=>document.getElementById(id);
 const setText=(id,value)=>{
   if(value===undefined || value===null) return;

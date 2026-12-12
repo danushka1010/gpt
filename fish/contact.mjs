@@ -11,6 +11,7 @@ const sections=[
   [[-.25,.18,.17],[.04,.30,.32],[.39,.29,.34],[.61,.15,.23]],
   [[-1.63,.18,.17],[-1.33,.21,.23],[-.99,.26,.30],[-.55,.34,.40],[.01,.45,.49],[.67,.46,.49],[1.30,.42,.36],[1.82,.27,.21]],
   [[-3,.17,.14],[-2.75,.19,.18],[-2.5,.21,.22],[-2.0,.30,.32],[-1.5,.42,.44],[-.88,.55,.55],[-.18,.66,.64],[.6,.69,.64],[1.34,.72,.60],[2.08,.755,.51],[2.69,.74,.38],[3.03,.40,.28,-.32],[3.03,.40,.28,.32],[3.23,.20,.17]],
+  [[-1.06,.055,.075],[-.82,.079,.116],[-.56,.105,.162],[-.26,.13,.20],[.07,.144,.222],[.38,.145,.205],[.65,.102,.15],[.83,.077,.09],[1.14,.028,.039],[1.46,.02,.026]],
   [[-2.04,.23,.20],[-1.67,.27,.26],[-1.20,.34,.39],[-.61,.52,.55],[.13,.62,.66],[1.02,.62,.58],[1.79,.52,.42],[2.29,.32,.24]],
   [[-.11,.10,.08],[.025,.10,.09],[.16,.09,.08]] // streamed horse mackerel
 ];
@@ -18,7 +19,7 @@ const sections=[
 // anticipate with the snout, shoulders and fin edges, before the eye or the
 // centre of mass gets there. Numbers are in the *scaled* model's local frame.
 const ends=[[.91,-.82],[1.03,-.95],[1.07,-.91],[1,-.81],[1.83,-1.47],
-  [.89,-.94],[1.20,-.93],[.80,-.64],[2.20,-2.20],[3.54,-3.25]];
+  [.89,-.94],[1.20,-.93],[.80,-.64],[2.20,-2.20],[3.54,-3.25],[1.61,-1.55]];
 const profiles=ends.map(([nose,tail],id)=>{
   const skin=[[nose,.09,.10],[tail,.1,.12],...sections[id]];
   for(const [z,w,h,x=0] of sections[id]){
@@ -35,6 +36,7 @@ const profiles=ends.map(([nose,tail],id)=>{
   }
   if(id===8)skin.push([-.47,.09,.10,0,.93]);
   if(id===9)skin.push([-.32,.09,.10,0,1.15]);
+  if(id===10)skin.push([.04,.055,.08,0,.84],[-.12,.06,.07,-.38,-.08],[-.12,.06,.07,.38,-.08]);
   return skin;
 });
 const directions=Array.from({length:16},(_,i)=>[Math.sin(i*Math.PI/8),Math.cos(i*Math.PI/8)]);
@@ -116,7 +118,7 @@ export function makeContacts(T,reef){
       const key=ids[n];if(!key||eaten.has(key))continue;
       // The instanced mesh is a scene child with identity transform.
       shoal.getMatrixAt(n,matrix);sample.setFromMatrixPosition(matrix);
-      add(key,null,11,1,sample);
+      add(key,null,12,1,sample);
     }
     for(const [key,b] of near)if(b.serial!==serial)near.delete(key);
   }
@@ -275,7 +277,7 @@ export function makeContacts(T,reef){
       const movingPeer=b.root===peer;
       let t=sweep(b,player,b.x-origin.x,b.y-origin.y,b.z-origin.z,dx,dy,dz);
       // After a blockage, rejoin the path at swimming speed, not in one frame.
-      if(b.held)t=Math.min(t,(movingPeer?17:b.type===10?11:3.75)*dt/Math.max(.00001,Math.hypot(dx,dy,dz)));
+      if(b.held)t=Math.min(t,(movingPeer?(b.type===10?26:17):b.type===11?11:3.75)*dt/Math.max(.00001,Math.hypot(dx,dy,dz)));
       b.held=t<1;if(t>=1)continue;
       sample.lerpVectors(last,sample,t);
       if(!reef.canSwim(sample.x,sample.y,sample.z))sample.copy(last);

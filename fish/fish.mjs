@@ -2,6 +2,7 @@
 // One shared loft and albedo/relief map per species and LOD. The caller owns
 // the root transform; only the skin and fin membranes move in the shader.
 import {makeMako} from "./predator.mjs?v=10";
+import {makeSailfish} from "./sailfish.mjs?v=12";
 import {makeWhaleShark} from "./whale.mjs?v=10";
 
 export const FISH_SPECIES = Object.freeze([
@@ -14,7 +15,8 @@ export const FISH_SPECIES = Object.freeze([
   {id:6, name:'Рыба-попугай', color:'#39dcaf', length:2.31, latin:'Scarus quoyi'},
   {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:1.60, latin:'Ostracion cubicus'},
   {id:8, name:'Акула-мако', color:'#538cc5', length:4.80, latin:'Isurus oxyrinchus'},
-  {id:9, name:'Китовая акула', color:'#7aa6b0', length:7.50, latin:'Rhincodon typus'}
+  {id:9, name:'Китовая акула', color:'#7aa6b0', length:7.50, latin:'Rhincodon typus'},
+  {id:10, name:'Парусник', color:'#2fa8cf', length:3.20, latin:'Istiophorus platypterus'}
 ].map(Object.freeze));
 
 const {sin,cos,pow,abs,sqrt,PI,max,min,floor,exp}=Math, TAU=2*PI;
@@ -1512,6 +1514,7 @@ function spawn(T,value,small){
   const id=limit(Number(value)|0,0,FISH_SPECIES.length-1);
   if(id===8)return makeMako(T);
   if(id===9)return makeWhaleShark(T);
+  if(id===10)return makeSailfish(T);
   const entry=entryFor(T,id);
   entry.advance();
   const geoKey=small?'school':'hero',geometries=entry[geoKey]??=makeGeometry(T,id,small);

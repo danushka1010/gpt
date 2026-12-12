@@ -1,6 +1,6 @@
 import {makeSharkPack} from "./shark_pack.mjs?v=10";
 import {makeFisher} from "./fisher.mjs?v=10";
-import {createUI} from "./ui.mjs?v=10";
+import {createUI} from "./ui.mjs?v=12";
 import {installOptics} from "./optics.mjs?v=10";
 import {makeSplashes} from "./splash.mjs?v=11";
 import {makeSediment} from "./sediment.mjs?v=10";
@@ -9,13 +9,13 @@ import {makeBites} from "./bites.mjs?v=10";
 import {makePredator} from "./predator.mjs?v=10";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
-import {makeContacts} from "./contact.mjs?v=11";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=10";
+import {makeContacts} from "./contact.mjs?v=12";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=12";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");
 const KEY="quiet-reef.settings.v1";
-const MAKO=8, WHALE=9, APEX=10, SPECIES_COUNT=10;
+const MAKO=8, WHALE=9, SAIL=10, APEX=11, SPECIES_COUNT=11;
 const isShark=species=>species===4||species===MAKO||species===WHALE;
 // cruise, burst (m/s), propulsion and coasting response, yaw response, clearance, draft
 const SWIM=[
@@ -23,12 +23,13 @@ const SWIM=[
   [5.4,9.3,4.7,3.35,7.2,.48,.30],
   [4.1,7.4,4.6,4.7,5.5,.51,.39],
   [5.1,8.7,5.1,3.7,7.2,.48,.38],
-  [6.3,10.9,3.15,2.8,4.2,.69,.53],
+  [6.3,13,3.15,2.8,4.2,.69,.53],
   [4.5,7.25,3.3,2.35,4.25,.54,.25],
   [5.25,8.9,4.55,3.55,6.3,.51,.37],
   [3.65,6.75,5.15,4.45,7.7,.44,.32],
   [8.25,14.5,3.75,2.12,3.2,.91,.70], // mako: holds speed, wider turns
-  [5.7,19,2.74,1.62,1.88,1.08,.95], // large plankton filter feeder; arcade sprint
+  [5.7,15,2.74,1.62,1.88,1.08,.95], // large plankton filter feeder
+  [9.45,24,3.55,2.12,3.6,.66,.48], // sailfish: fast in open water
 ];
 // nose offset, reach beyond the nose, bite power, cooldown, target body radius
 const BITERS=[
@@ -36,12 +37,13 @@ const BITERS=[
   [.92,1.43,77,1.02,.87],[.55,.94,23,.93,.79],[.68,1.32,36,.78,.67],[.44,1.07,22,.79,.53],
   [2.04,1.15,99,1.19,1.19], // playable mako
   [3.30,.10,0,1.43,1.9], // whale shark: mouth animation, no damage
+  [.86,1.16,53,.86,.70], // sailfish bites with its mouth, not its bill tip
   [2.62,.88,119,1.63,1.55], // adult white shark, NPC only
 ];
 const REEF_EATERS=new Set([6,7]);
-const PORTRAIT=[1,1,1.23,1.10,1.82,1.46,1.35,.86,2.95,4.42];
-const CHASE=[3.55,3.55,3.55,3.55,5.55,4.85,4.25,3.65,7.1,9.7];
-const SPRAY_WIDTH=[.45,.49,.55,.48,.83,1.0,.60,.50,1.10,1.55];
+const PORTRAIT=[1,1,1.23,1.10,1.82,1.46,1.35,.86,2.95,4.42,1.94];
+const CHASE=[3.55,3.55,3.55,3.55,5.55,4.85,4.25,3.65,7.1,9.7,5.25];
+const SPRAY_WIDTH=[.45,.49,.55,.48,.83,1.0,.60,.50,1.10,1.55,.71];
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const lerp=(a,b,t)=>a+(b-a)*t;
 const easing=(lambda,dt)=>1-Math.exp(-lambda*dt);
@@ -182,7 +184,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=11"),import("./fish.mjs?v=10")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=11"),import("./fish.mjs?v=12")]);
   renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:"high-performance",alpha:false});
   if(!renderer.capabilities.isWebGL2)throw Error("WebGL2 unavailable");
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
@@ -248,8 +250,8 @@ async function setup(){
   const feeding=makePredation(T,scene,nearShoal);
   const shoalSlots=[],eaten=new Map(),shoalMatrix=new T.Matrix4(),shoalCentre=v();
   const lengths=FISH_SPECIES.map(k=>k.length);lengths[APEX]=6.0;
-  const jawSizes=[.109,.116,.14,.106,.225,.138,.184,.111,.263,0,.34];
-  const gape=[.243,.255,.245,.25,.369,.28,.302,.25,.444,0,.56];
+  const jawSizes=[.109,.116,.14,.106,.225,.138,.184,.111,.263,0,.19,.34];
+  const gape=[.243,.255,.245,.25,.369,.28,.302,.25,.444,0,.338,.56];
   let killed=0,damageDealt=0,deathCount=0,protectedUntil=0,deadAt=-10;
   let hurtSerial=0,hurtBy=0,wound=null,peerHealth=100,peerInjury=-1,peerAttack=0,peerWound=-1,peerDeath=false;
   const targetHealth=(species,scale=1)=>Math.max(.065,Math.pow((lengths[species]??2)*scale*.5,1.35));
@@ -511,7 +513,7 @@ async function setup(){
     // In the middle of a pass, retain the actual centre/stone collision
     // but do not let the anticipatory fin/nose envelope stall small fish.
     const along=Math.hypot(dx,dz);
-    if(along<.00001||options.fish===WHALE||options.fish===MAKO)return false;
+    if(along<.00001||options.fish===WHALE||options.fish===MAKO||options.fish===SAIL)return false;
     if(Math.abs(x)<.95&&Math.abs(z)<3.15&&y>-13.5&&y<-6.25&&Math.abs(dz)>.91*along)return true;
     for(const h of reef.refuges??[]){
       if(Math.abs(y-h.y)>1.37)continue;
@@ -894,7 +896,7 @@ async function setup(){
           p.y=Math.min(threshold,p.y);airborne=true;airCrossed=false;canBreach=false;breachCount++;
           stroke.set(0,0,0);
           velocity.y=clamp(5.92+velocity.y*.26+(boost?.43:0)+(shark?.89:0),6.35,8.8);
-          const hs=Math.hypot(velocity.x,velocity.z), launchCap=options.fish===WHALE?13.8:options.fish===MAKO?12.2:shark?8.95:8.2;
+          const hs=Math.hypot(velocity.x,velocity.z), launchCap=options.fish===SAIL?16.2:options.fish===WHALE?11.8:options.fish===MAKO?12.2:shark?8.95:8.2;
           if(hs>launchCap){velocity.x*=launchCap/hs;velocity.z*=launchCap/hs;}
           if(hs<1.4){velocity.x=Math.sin(heading)*1.4;velocity.z=Math.cos(heading)*1.4;}
         }else{
@@ -1002,7 +1004,7 @@ async function setup(){
     peerFlag.visible=peerGlow.visible=false;
     if(!inRoom||!other?.root.visible||peerHealth<=0||mode==="title")return;
     const loc=other.root.position,d=loc.distanceTo(p),far=clamp((d-16)/22,0,1);
-    const lift=otherSpecies===WHALE?1.91:otherSpecies===MAKO?1.47:otherSpecies===4?1.17:otherSpecies===5?.52:.87;
+    const lift=otherSpecies===SAIL?1.43:otherSpecies===WHALE?1.91:otherSpecies===MAKO?1.47:otherSpecies===4?1.17:otherSpecies===5?.52:.87;
     const range=d>19?" · "+(d<45?Math.round(d):Math.round(d/5)*5)+" м":"";
     drawBadge((peerName||"Друг")+(peerHealth<100?" · "+Math.ceil(peerHealth)+"%":"")+range);
     const size=clamp(d/20,.93,8.6);
@@ -1036,7 +1038,7 @@ async function setup(){
     if(chase){
       const a=cameraMouse.yaw,e=cameraMouse.pitch,dist=cameraMouse.length;
       const whale=options.fish===WHALE,shark=isShark(options.fish);
-      const aimWeight=whale?1.31:options.fish===MAKO?1.04:shark?.88:.64;
+      const aimWeight=whale?1.31:options.fish===SAIL?1.12:options.fish===MAKO?1.04:shark?.88:.64;
       const back=Math.cos(e);
       dir.set(-Math.sin(a)*back+.105*Math.cos(a),-.89*Math.sin(e)+.14,-Math.cos(a)*back-.105*Math.sin(a)).normalize();
       // Sweep from the actual fish, never from its look target through a wall.
@@ -1073,7 +1075,7 @@ async function setup(){
       const facing=.45+Math.sin(t*.53)*.28, x=mini()?2.20:2.65,z=mini()?1.23:1.70;
       const portraitScale=(mini()?clamp(.83/camera.aspect,1.10,2.10):1.0)*PORTRAIT[options.fish];
       animatePortrait(dt,t);
-      wantedCam.copy(fishStage).add(v(x*Math.cos(facing)*.9*portraitScale,options.fish===WHALE?2.85:options.fish===5?1.72:.45,(z+Math.sin(facing)*.88)*portraitScale));
+      wantedCam.copy(fishStage).add(v(x*Math.cos(facing)*.9*portraitScale,options.fish===WHALE?2.85:options.fish===SAIL?1.37:options.fish===5?1.72:.45,(z+Math.sin(facing)*.88)*portraitScale));
       baseLook.copy(fish.root.position);
       dir.subVectors(baseLook,wantedCam).normalize();
       right.crossVectors(dir,T.Object3D.DEFAULT_UP).normalize();
@@ -1243,7 +1245,7 @@ async function setup(){
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;lookBy(dx,dy);
   });
   for(const n of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(n,()=>drag=null);
-  canvas.addEventListener("wheel",e=>{if(mode==="play"){e.preventDefault();cameraMouse.length=clamp(cameraMouse.length*Math.exp(e.deltaY*.0011),options.fish===WHALE?6.6:options.fish===MAKO?4.5:isShark(options.fish)?3.3:1.9,options.fish===WHALE?17:options.fish===MAKO?12:isShark(options.fish)?10:7.3);}},{passive:false});
+  canvas.addEventListener("wheel",e=>{if(mode==="play"){e.preventDefault();cameraMouse.length=clamp(cameraMouse.length*Math.exp(e.deltaY*.0011),options.fish===WHALE?6.6:options.fish===SAIL?3.85:options.fish===MAKO?4.5:isShark(options.fish)?3.3:1.9,options.fish===WHALE?17:options.fish===SAIL?11.5:options.fish===MAKO?12:isShark(options.fish)?10:7.3);}},{passive:false});
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail("Потеряна связь с видеокартой. Обнови страницу, чтобы вернуться на риф.",e);});
   addEventListener("keydown",e=>{
