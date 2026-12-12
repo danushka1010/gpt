@@ -58,10 +58,16 @@ const species = [
     <path fill="url(#prism8)" stroke="#283c60" stroke-width="1.45" d="M13 29Q27 27 38 21Q50 13 64 16Q78 17 99 27L86 34Q70 43 58 40Q43 40 32 36Q23 32 13 33Z"/>
     <path fill="#e0eef0" d="M26 32Q51 31 65 31Q77 31 92 30L85 35Q68 41 58 39Q42 40 26 32Z"/>
     <path fill="none" stroke="#7294b2" stroke-width="1.2" d="M67 23q-4 5-3 10m7-11q-4 6-3 10m7-11q-4 6-3 10"/>
-    <circle cx="81" cy="25" r="2.3" fill="#132033"/><circle cx="81.6" cy="24.4" r=".53" fill="white"/>`]
+    <circle cx="81" cy="25" r="2.3" fill="#132033"/><circle cx="81.6" cy="24.4" r=".53" fill="white"/>`],
+  ["Китовая акула","Rhincodon typus",`
+    <path fill="#467082" d="M24 29Q13 23 5 8L7 23L13 31L8 43L9 53Q18 45 24 34M46 21Q49 13 57 8L60 19M47 38Q47 45 39 54Q55 52 64 38"/>
+    <path fill="url(#prism9)" stroke="#274452" stroke-width="1.2" d="M14 30Q28 26 41 20Q57 13 78 15Q90 15 97 23L96 33Q84 42 65 42Q50 41 38 38L21 34L14 34Z"/>
+    <path fill="#d5ece9" d="M30 32Q54 33 68 34Q80 35 96 29L96 34Q85 42 66 42Q46 41 30 32Z"/>
+    <path fill="none" stroke="#c4e3df" stroke-width="2.75" stroke-linecap="round" d="M38 27h.1M44 25h.1M50 23h.1M56 22h.1M62 21h.1M68 21h.1M74 21h.1M80 22h.1M85 22h.1M45 30h.1M51 28h.1M57 28h.1M63 27h.1M69 27h.1M76 27h.1"/>
+    <path d="M89 30Q95 28 98 27" stroke="#284b58" stroke-width="1.11" fill="none"/><circle cx="89" cy="24" r="1.8" fill="#172b34"/>`]
 ];
-const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"]];
-const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Крупная · рывок до 14,5 м/с"];
+const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"],["#3c6574","#789e9f"]];
+const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Крупная · рывок до 14,5 м/с","7,5 м · рывок до 19 м/с"];
 const $=id=>document.getElementById(id);
 const setText=(id,value)=>{
   if(value===undefined || value===null) return;
@@ -100,7 +106,9 @@ export function createUI(callbacks={}) {
   function setWeather(value){
     for(const opt of weatherDialog.querySelectorAll("[data-weather]"))opt.setAttribute("aria-pressed",String(+opt.dataset.weather===value));
   }
-  function setWeatherAccess(allow){
+  function setWeatherAccess(allow,shared=false){
+    setText("weatherKicker",shared?"ХОЗЯИН ЛОББИ · Y":"АДМИН-МЕНЮ · Y");
+    setText("weatherHint",shared?"Выбранный режим увидят оба игрока.":"Меняй освещение и погоду в одиночной игре.");
     $("weatherBtn").hidden=!allow;
     if(!allow&&weatherDialog.open)weatherDialog.close();
   }
@@ -169,15 +177,17 @@ export function createUI(callbacks={}) {
     setText("waitLabel",state==="connecting"?"Подключение…":role==="guest"?"Ждём ведущего":"Ждём друга");
     if(state==="error" && (view==="play" || view==="pause")) notify(text);
   }
-  function setStatus({depth,speed,score,total,peer,goal,quality,sound:audio,health=null,canStir=false,canChew=false}={}){
+  function setStatus({depth,speed,score,total,peer,goal,quality,sound:audio,health=null,energy=100,boosting=false,recharging=false,filter=false,canStir=false,canChew=false}={}){
     $("combatHud").hidden=health==null;
     if(health!=null){
       $("healthFill").value=health;setText("healthNumber",health);
       $("hud").dataset.life=health===0?"lost":health<=28?"low":"steady";
+      $("energyFill").value=energy;setText("energyNumber",energy+"%");
+      $("energyHud").dataset.mode=energy===0?"empty":boosting?"boost":recharging?"charge":"ready";
     }
     else delete $("hud").dataset.life;
     $("stirBtn").classList.toggle("ready",!!canStir);
-    setText("reefActionHint",canStir?"F · Взворошить песок":canChew?"ЛКМ · Укусить / обгрызть риф":"ЛКМ · Укусить");
+    setText("reefActionHint",canStir?"F · Взворошить песок":filter?"ЛКМ · Фильтровать воду":canChew?"ЛКМ · Укусить / обгрызть риф":"ЛКМ · Укусить");
     if(depth!=null){
       setText("depth",metric(depth));
       $("hud").dataset.depth=depth>=55?"deep":depth>=23?"slope":"shelf";

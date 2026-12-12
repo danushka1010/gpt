@@ -1,6 +1,6 @@
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/room";
-const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, MAKO_TAG=0xf00000, ACTION_MASK=15;
+const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, MAKO_TAG=0xf00000, WHALE_TAG=0xc00000, ACTION_MASK=15;
 const bound=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(a,b,t)=>a+(b-a)*t;
 const valid=(x,a,b)=>typeof x==="number"&&Number.isFinite(x)&&x>=a&&x<=b;
 const unitAngle=(x)=>Math.atan2(Math.sin(x),Math.cos(x));
@@ -84,8 +84,8 @@ function decode(v){
     !Array.isArray(v.p)||v.p.length!==3||!v.p.every(a=>valid(a,-64,64))||
     !valid(v.y,-10,10)||!valid(v.g,1,2)||!valid(v.s,0,16)||typeof v.a!=="boolean")return null;
   // One additional model without changing the relay's accepted pose shape.
-  const stamp=parseInt(v.l[1].slice(1),16),tag=stamp>>>20,mako=tag===(MAKO_TAG>>>20);
-  const withActions=tag===(TIME_TAG>>>20)||mako,sectorized=withActions||tag===13;
+  const stamp=parseInt(v.l[1].slice(1),16),tag=stamp>>>20,mako=tag===(MAKO_TAG>>>20),whale=tag===(WHALE_TAG>>>20);
+  const withActions=tag===(TIME_TAG>>>20)||mako||whale,sectorized=withActions||tag===13;
   const action=withActions?stamp&ACTION_MASK:0;
   if(!sectorized&&v.l[0]!==sign)return null;
   const meta=decodeMeta(v.l[2],sectorized);
@@ -94,7 +94,7 @@ function decode(v){
     pp[0]+=((packed>>>12)-SECTOR_BIAS)*SECTOR_SIZE;
     pp[2]+=((packed&4095)-SECTOR_BIAS)*SECTOR_SIZE;
   }
-  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:v.s,species:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
+  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:whale?v.s*1.25:v.s,species:whale?9:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
     stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3,...lifeFrom(meta)};
 }
 function encode(x,clock,m=null){
@@ -107,7 +107,9 @@ function encode(x,clock,m=null){
   if(sx<0||sx>4095||sz<0||sz>4095)return null;
   const actions=(x.stir?1:0)|(x.bite?2:0)|((x.biteSeq&3)<<2);
   const v={k:"pose",p:local.map(n=>Math.round((n/WORLD_SCALE)*100)/100),y:unitAngle(x.yaw),g:1.5+bound(x.pitch,-Math.PI/2,Math.PI/2)/Math.PI,
-    s:bound(x.speed,0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex((x.species===8?MAKO_TAG:TIME_TAG)|(Math.floor(clock)&(WRAP-1)&~ACTION_MASK)|actions),encodeMeta(x,m??{i:31,value:0,weather:0}),(x.species===8?0:bound(x.species|0,0,7)&3),0,0,0]};
+    // The established relay bounds this field at 16. The extended whale
+    // tag scales only its speed; all older model packets stay unchanged.
+    s:bound(x.speed*(x.species===9?.8:1),0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex((x.species===9?WHALE_TAG:x.species===8?MAKO_TAG:TIME_TAG)|(Math.floor(clock)&(WRAP-1)&~ACTION_MASK)|actions),encodeMeta(x,m??{i:31,value:0,weather:0}),(x.species>=8?0:bound(x.species|0,0,7)&3),0,0,0]};
   return decode(v)?v:null;
 }
 export class SwimmerTimeline {
@@ -169,7 +171,7 @@ export class SwimmerTimeline {
         const elapsed=bound(drawTime-latest.t,0,210);
         const d=Math.max(60,latest.t-a.t),e=elapsed*(1-elapsed/420);
         const dv=latest.p.map((p,j)=>(p-a.p[j])*1000/d);
-        const scale=Math.min(1,(latest.species===8?15.2:12.2)/(Math.hypot(...dv)||1));
+        const scale=Math.min(1,(latest.species===9?19.8:latest.species===8?15.2:12.2)/(Math.hypot(...dv)||1));
         for(let j=0;j<3;j++)goal.p[j]+=dv[j]*scale*e/1000;
         if(elapsed>=209)goal.speed*=Math.exp(-(drawTime-latest.t-209)/160);
       }
@@ -179,7 +181,7 @@ export class SwimmerTimeline {
     // Hard bound applies after initial fade-in even after long losses:
     // never assign a live actor a received position directly.
     const smoothing=1-Math.exp(-bound(dt,0.0001,0.08)*18);
-    const maxStep=Math.min(latest.species===8?.91:.78,(latest.species===8?16:12.7)*bound(dt,.0001,.08));
+    const maxStep=Math.min(latest.species===9?1.10:latest.species===8?.91:.78,(latest.species===9?20.5:latest.species===8?16:12.7)*bound(dt,.0001,.08));
     const share=Math.min(smoothing,maxStep/(d||1));
     q.p=q.p.map((v,j)=>v+dx[j]*share);
     const maxTurn=7.35*bound(dt,.0001,.08);

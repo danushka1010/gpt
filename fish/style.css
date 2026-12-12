@@ -502,7 +502,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 #captureControl[hidden]{display:none}
 @media(pointer:fine){body[data-view=play] #scene{cursor:none}}
 
-#fishTabs{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px}
+#fishTabs{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
 #fishTabs .specimen{min-width:0;width:auto;padding-inline:1px}
 #fishTrait{color:#ffe5ad;font:500 clamp(10px,1.05vw,13px)/1.21 system-ui;margin-top:4px;max-width:100%;text-wrap:balance}
 #combatHud{position:absolute;bottom:max(var(--hud-v),env(safe-area-inset-bottom));right:max(var(--hud-h),env(safe-area-inset-right));width:clamp(118px,17vw,174px);color:#e1f5ee}
@@ -531,3 +531,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 #hud[data-life="lost"]::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,transparent 22%,rgba(3,12,34,.68) 100%);pointer-events:none}
 #hud[data-life="low"] #combatHud{color:#ffd1ac}
+
+/* Warm energy readout is distinct from the green health gauge. */
+#energyHud{margin-top:8px;color:#ffe7ac}
+#energyHud[data-mode="empty"]{color:#ffc1a4}
+#energyFill{display:block;width:100%;height:6px;accent-color:#f1be66;appearance:none;border:0;border-radius:20px;overflow:hidden;background:#103140a5}
+#energyFill::-webkit-progress-bar{background:#103140a5}
+#energyFill::-webkit-progress-value{background:linear-gradient(90deg,#ab773d,#e3b458,#ffe28c);transition:width .21s}
+#energyFill::-moz-progress-bar{background:#e3b458}
+#energyHud[data-mode="charge"] #energyFill::-webkit-progress-value{background:linear-gradient(90deg,#ab773d,#efd177,#fff0ae)}
+#energyHud[data-mode="boost"] #energyNumber{color:#fff8d3}
+@media (max-height:430px) and (pointer:coarse){#energyHud{margin-top:4px}}

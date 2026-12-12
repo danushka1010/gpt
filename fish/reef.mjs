@@ -15,6 +15,8 @@ function tex(T,bytes,n,repeat=true){
   map.generateMipmaps=true; map.needsUpdate=true;
   return map;
 }
+import {makeRefuges} from "./refuges.mjs?v=8";
+
 // Periodic value noise, with independent scales for the long ridges and fine mineral grain.
 function noise(n,L,rand){
   const g=Float32Array.from({length:L*L},()=>rand(-1,1)), img=new Float32Array(n*n);
@@ -216,10 +218,17 @@ void main(){
 const reefVertex=`
 attribute vec3 ink;
 attribute vec3 kind;
-uniform float uTime;
+attribute float band;
+uniform float uTime,uReveal;
+uniform bool uLow;
+varying float reveal;
 varying vec3 P,N,C,K;
 void main(){
   P=position;
+  // Continuous bed: the outer ring dissolves inside the water column.
+  // Detail: fade only the departing band, not the whole coral garden.
+  reveal=band<.5?1.-smoothstep(uLow?56.:72.,uLow?70.:86.,length(P-cameraPosition))
+                :clamp(uReveal+1.-band,0.,1.);
   if(kind.z>.001){
     float f=.93*uTime+P.z*.41+P.x*.63-P.y*.81;
     P.x+=kind.z*(.29*sin(f)+.14*sin(f*1.63));
@@ -232,6 +241,7 @@ void main(){
 const reefFragment=waterGLSL+`
 uniform sampler2D shadowAtlas;
 uniform sampler2D uFace,uRelief,uLiving,uSand,uSandRelief;
+varying float reveal;
 varying vec3 P,N,C,K;
 // Triplanar mapping uses the undeformed world normal. Thus deposits and
 // cracks stay put even when the viewer moves or a wave shadow passes.
@@ -283,6 +293,8 @@ void faceMap(vec3 p,vec3 n,vec3 w,out vec3 base,out vec3 ts){
   ts-=n*dot(n,ts);
 }
 void main(){
+  // A stable subpixel mask keeps opaque depth testing and draw order intact.
+  if(reveal<1. && fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))>=reveal)discard;
   vec3 delta=P-cameraPosition;
   float d=max(.001,length(delta));
   vec3 ray=delta/d;
@@ -419,7 +431,7 @@ const rockWhite=[1,1,1], seaShadow=[.82,.95,1.03];
 // The lagoon landmark is a small spur in the reef, not a wall in the shallows.
 const archBase=-12.0,archRise=4.45,archSpan=5.66,archTube=1.32,archRatio=archSpan/archRise;
 // A cay belongs to a 16 m map tile. The coordinate hash, not the order in
-// which clients discover tiles, rolls the five-percent chance. Leave the
+// which clients discover tiles, rolls a 1 in 5,000 chance. Leave the
 // home lagoon, passages, wreck and active vent mouths open for exploration.
 const cayCache=new Map();
 function cayAt(i,j){
@@ -428,7 +440,7 @@ function cayAt(i,j){
   let s=Math.imul(i^0x5c417d,0x9e3779b1)^Math.imul(j^0x3d1227,0x85ebca77);
   s=Math.imul(s^(s>>>16),0x7feb352d);s=Math.imul(s^(s>>>15),0x846ca68b);s^=s>>>16;
   let island=null;
-  if((s>>>0)<4294967296*.05){
+  if((s>>>0)<4294967296*.0002){
     const r=rng(s^0x769ca6),x=(i+.5)*16+r(-2.6,2.6),z=(j+.5)*16+r(-2.6,2.6);
     const angle=r(0,tau);
     if(x*x+z*z>66*66&&!(Math.abs(x+85)<32&&Math.abs(z)<25)
@@ -629,7 +641,7 @@ function outerBath(){
       A[q+w+1]+(A[q+w]-A[q+w+1])*(1-dx)+(A[q+1]-A[q+w+1])*(1-dz);
   }
   function trim(x,z){
-    if(grids.size>168)for(const [id,b] of grids)if(Math.hypot((b.cx+.5)*oceanSpan-x,(b.cz+.5)*oceanSpan-z)>103)grids.delete(id);
+    if(grids.size>270)for(const [id,b] of grids)if(Math.hypot((b.cx+.5)*oceanSpan-x,(b.cz+.5)*oceanSpan-z)>174)grids.delete(id);
   }
   function seabed(batch,cx,cz){
     const A=grid(cx,cz).Y;
@@ -728,7 +740,7 @@ class Batch{
   cap(a,b,n){
     for(let q=0;q<n;q++)this.i.push(a+q,b,a+(q+1)%n);
   }
-  build(T,material){
+  build(T,material,bed=false){
     const g=new T.BufferGeometry();
     for(const [key,arr] of [['position',this.p],['normal',this.n],['ink',this.c],['kind',this.k]])
       g.setAttribute(key,new T.Float32BufferAttribute(arr,3));
@@ -737,12 +749,45 @@ class Batch{
     g.userData.cut=cut;
     const Index=this.p.length/3>65535?Uint32Array:Uint16Array;
     const index=new Index(total);
+    const band=new Uint8Array(this.p.length/3);
     let offset=0;
-    for(const layer of this.layers){index.set(layer,offset);offset+=layer.length;}
+    for(let j=0;j<this.layers.length;j++){
+      const layer=this.layers[j];
+      index.set(layer,offset);offset+=layer.length;
+      if(!bed)for(let k=0;k<layer.length;k++)band[layer[k]]=j+1;
+    }
+    g.setAttribute('band',new T.BufferAttribute(band,1));
     g.setIndex(new T.BufferAttribute(index,1));g.computeBoundingSphere();this.layers=null;
     this.p=this.n=this.c=this.k=this.i=null;
-    return new T.Mesh(g,material);
+    const mesh=new T.Mesh(g,material);
+    if(!bed)mesh.onBeforeRender=bindDetailLevel;
+    return mesh;
   }
+}
+
+// Keep the shared reef material: one byte per vertex labels its detail tier.
+// Only a single tier transitions at a time. Boundaries are metres from a
+// patch, never tied to tile creation time or to a particular frame rate.
+function bindDetailLevel(renderer,scene,camera,geometry,material){
+  const u=material.uniforms?.uReveal;
+  if(u&&u.value!==this.userData.reveal){
+    u.value=this.userData.reveal??4;material.uniformsNeedUpdate=true;
+  }
+}
+const homeTiers=[[43,23,15,0],[55,38,30,23]];
+const outerTiers=[[46,28,18,0],[59,40,30,20]];
+function showGarden(m,eye,tiers){
+  const g=m.geometry,s=g.boundingSphere;
+  let d=s.center.distanceTo(eye);
+  if(s.radius>17.5){
+    if(!g.boundingBox)g.computeBoundingBox();
+    d=g.boundingBox.distanceToPoint(eye)+4;
+  }
+  m.visible=d<tiers[0];
+  if(!m.visible)return;
+  const k=d<tiers[3]?3:d<tiers[2]?2:d<tiers[1]?1:0;
+  m.userData.reveal=k+smooth(0,k===0?10:5,tiers[k]-d);
+  g.setDrawRange(0,g.userData.cut[k]);
 }
 
 function buildWorld(T,scene,sun,mat){
@@ -782,7 +827,7 @@ function buildWorld(T,scene,sun,mat){
   }
   // Share terrain vertices; separate index tiles allow the frustum to
   // reject whole stretches behind the camera, also on software renderers.
-  const terrain=O.build(T,mat),terrainTiles=[];
+  const terrain=O.build(T,mat,true),terrainTiles=[];
   const width=size/4;
   for(let row=0;row<4;row++)for(let col=0;col<4;col++){
     const indices=new Uint16Array(width*width*6),t=new T.BufferGeometry();
@@ -876,8 +921,8 @@ function buildWorld(T,scene,sun,mat){
     const up=1/Math.sqrt(1+(gx*gx+gz*gz)/(4*oceanStep*oceanStep));
     return 1-smooth(.10,.89,bedRock+.70*(1-up));
   }
-  function canSwim(x,y,z,coralPad=.14){
-    if(!(y>height(x,z)+.50)||hitLandmark(x,y,z)||coralBlocked(x,y,z,clamp(coralPad,0,.45)))return false;
+  function canSwim(x,y,z,coralPad=.14,groundGap=.50){
+    if(!(y>height(x,z)+groundGap)||hitLandmark(x,y,z)||coralBlocked(x,y,z,clamp(coralPad,0,.45)))return false;
     if(Math.abs(z)<2.35&&y>archBase-.4){
       const radial=Math.hypot(x,(y-archBase)*archRatio);
       if(((radial-archSpan)/1.71)**2+((z-.21*sin(x*.6))/2.05)**2<1.)return false;
@@ -1358,6 +1403,13 @@ function buildWorld(T,scene,sun,mat){
     item.geometry.boundingSphere.radius+=1.5;
     scene.add(item);details.push(item);
   }
+  const refuges=makeRefuges({Batch,ground,solid,commit:staticMesh,
+    decorate:(b,x,y,z,s,variant)=>{
+      b.i=b.layers[0];
+      if(variant%3===0)gorgonia(b,x,y-.04,z,.59*s);
+      else if(variant%3===1)antler(b,x,y-.06,z,.52*s,true);
+      else plates(b,x,y-.05,z,.55*s);
+    }});
   // Extra sea fans and ochre stars nesting on the lit edge of the home reef.
   rand=rng(430954);
   for(const [x,z] of [[-4.43,-13.9],[4.6,-10.2],[4.52,-16.19],[-4.64,-7.3],[4.36,-5.5],[-5.52,-20.3],[-6.74,1.04],[6.45,-.6],[7,7],[-9,-18.2],[2.51,9.43],[-1.25,12.3]]){
@@ -1496,50 +1548,67 @@ function buildWorld(T,scene,sun,mat){
     staticMesh(b,'Дымные ключи');
   }
 
-  // Stream terrain and decoration separately. New tiles are built in travel
-  // order with a margin long before their reveal; no invisible collision wall.
+  // Prepare a disc around the camera plus a short corridor in its direction
+  // of travel. Separate ready/visible bands give the queue time even when a
+  // fast mako reverses. Evict dense flora sooner than the inexpensive bed.
   const cache=new Map(),pendingBed=[],pendingLife=[];
-  let lastTX=NaN,lastTZ=NaN,lastQuality=null;
-  function requestTiles(x,z,low){
-    const tx=Math.floor(x/oceanSpan),tz=Math.floor(z/oceanSpan);
-    if(tx===lastTX&&tz===lastTZ&&lastQuality===low)return;
-    lastQuality=low;
-    const jump=Math.abs(lastTX-tx)>1||Math.abs(lastTZ-tz)>1;
-    lastTX=tx;lastTZ=tz;
+  let lastX=NaN,lastZ=NaN,lastLeadX=0,lastLeadZ=0,lastQuality=null;
+  function releaseLife(t){
+    removeCoral(t.coral);t.coral=null;
+    if(t.life){scene.remove(t.life);t.life.geometry.dispose();t.life=null;}
+    t.planted=false;
+  }
+  function requestTiles(x,z,low,swimmer){
+    const vx=swimmer.velocity?.x||0,vz=swimmer.velocity?.z||0;
+    const lead=Math.min(1.55,22/Math.max(.1,Math.hypot(vx,vz)));
+    const lx=vx*lead,lz=vz*lead;
+    const move=(x-lastX)**2+(z-lastZ)**2;
+    if(move<16&&(lx-lastLeadX)**2+(lz-lastLeadZ)**2<25&&lastQuality===low)return;
+    const initial=!Number.isFinite(move),jump=initial||move>24*24;
+    lastQuality=low;lastX=x;lastZ=z;lastLeadX=lx;lastLeadZ=lz;
     pendingBed.length=0;pendingLife.length=0;
-    const maxDist=low?80:95;
+    const maxDist=low?116:132,lifeDist=low?72:85;
+    const distance=(dx,dz)=>Math.sqrt(Math.min(dx*dx+dz*dz,(dx-lx)**2+(dz-lz)**2));
     for(const [id,t] of cache){
-      const d=Math.hypot(t.x-x,t.z-z);
+      const d=distance(t.x-x,t.z-z);
+      if(d>lifeDist+14&&t.planted)releaseLife(t);
       if(d>maxDist+14){
-        removeCoral(t.coral);
-        for(const m of [t.bed,t.life])if(m){scene.remove(m);m.geometry.dispose();}
+        if(t.bed){scene.remove(t.bed);t.bed.geometry.dispose();}
         cache.delete(id);
       }
     }
     outside.trim(x,z);
-    for(let j=tz-6;j<=tz+6;j++)for(let i=tx-6;i<=tx+6;i++){
-      const cx=(i+.5)*oceanSpan,cz=(j+.5)*oceanSpan,d=Math.hypot(cx-x,cz-z);
+    const x0=Math.floor((x+Math.min(0,lx)-maxDist)/oceanSpan),x1=Math.floor((x+Math.max(0,lx)+maxDist)/oceanSpan);
+    const z0=Math.floor((z+Math.min(0,lz)-maxDist)/oceanSpan),z1=Math.floor((z+Math.max(0,lz)+maxDist)/oceanSpan);
+    for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){
+      const cx=(i+.5)*oceanSpan,cz=(j+.5)*oceanSpan,dx=cx-x,dz=cz-z,d=distance(dx,dz);
       if(d>maxDist)continue;
       const centre=Math.abs(cx)<64&&Math.abs(cz)<64;
       if(centre&&cx*cx+cz*cz<28*28)continue;
       const id=i+j*65536;
       let t=cache.get(id);
       if(!t){t={i,j,x:cx,z:cz,bed:null,life:null,planted:false};cache.set(id,t);}
-      t.dist=d;
+      t.dist=Math.sqrt(dx*dx+dz*dz);
+      // Prioritise by time left before reveal, without starving the sides.
+      t.priority=.60*t.dist+.40*d;
       if(!centre&&!t.bed)pendingBed.push(t);
-      if(!t.planted&&d<(low?54:67))pendingLife.push(t);
+      if(!t.planted&&d<lifeDist)pendingLife.push(t);
     }
-    const farFirst=(a,b)=>b.dist-a.dist;
+    const farFirst=(a,b)=>b.priority-a.priority;
     pendingBed.sort(farFirst);pendingLife.sort(farFirst);
     if(jump){
-      while(pendingBed.length&&pendingBed.at(-1).dist<39)loadBed(pendingBed.pop());
-      while(pendingLife.length&&pendingLife.at(-1).dist<22)loadLife(pendingLife.pop());
+      // No prefetch history yet: prepare the first visible ring behind the
+      // loading screen. A later respawn needs only the collision corridor.
+      const bedMin=initial?(low?83:99):39,lifeMin=initial?(low?59:72):23;
+      while(pendingBed.length&&pendingBed.at(-1).priority<bedMin)loadBed(pendingBed.pop());
+      while(pendingLife.length&&pendingLife.at(-1).priority<lifeMin)loadLife(pendingLife.pop());
     }
   }
   function loadBed(t){
     const b=new Batch();
-    outside.seabed(b,t.i,t.j);t.bed=b.build(T,mat);
+    outside.seabed(b,t.i,t.j);t.bed=b.build(T,mat,true);
     t.bed.name='Шельф · '+region(t.x,t.z);
+    t.bed.geometry.computeBoundingBox();
     scene.add(t.bed);
   }
   function loadLife(t){
@@ -1552,31 +1621,26 @@ function buildWorld(T,scene,sun,mat){
       scene.add(t.life);
     }
   }
-  function stream(cam,low,t){
+  function stream(cam,low,t,dt,swimmer){
     const {x,z}=cam.position;
-    requestTiles(x,z,low);
-    if(pendingBed.length&&(!pendingLife.length||pendingBed.at(-1).dist<=pendingLife.at(-1).dist))loadBed(pendingBed.pop());
-    if(pendingLife.length&&(!pendingBed.length||pendingLife.at(-1).dist<pendingBed.at(-1).dist))loadLife(pendingLife.pop());
-    for(const slot of cache.values()){
-      const r=(slot.x-x)**2+(slot.z-z)**2;
-      if(slot.bed)slot.bed.visible=r<(low?62:75)**2;
-      const m=slot.life;
-      if(!m)continue;
-      const g=m.geometry;
-      let d=g.boundingSphere.center.distanceTo(cam.position);
-      if(g.boundingSphere.radius>17.5){
-        if(!g.boundingBox)g.computeBoundingBox();
-        d=g.boundingBox.distanceToPoint(cam.position)+5.;
-      }
-      m.visible=d<(low?34:48);
-      if(m.visible){
-        const k=low?(d<15?2:d<25?1:0):(d<18?3:d<27?2:d<36?1:0);
-        m.geometry.setDrawRange(0,m.geometry.userData.cut[k]);
-      }
+    requestTiles(x,z,low,swimmer);
+    // Limit background work by time as well as job count. At low FPS a
+    // little more time is available per frame, but never drain a full queue.
+    const budget=clamp(dt*77,1.9,4.3),start=performance.now();
+    const reach=low?70:86,tiers=outerTiers[low?0:1];
+    for(let n=0;n<4&&(pendingBed.length||pendingLife.length);n++){
+      const bed=pendingBed.at(-1),life=pendingLife.at(-1);
+      if(!life||bed&&bed.priority-reach-8<=life.priority-tiers[0])loadBed(pendingBed.pop());
+      else loadLife(pendingLife.pop());
+      if(performance.now()-start>=budget)break;
     }
-    shoalUpdate(cam.position,t,low);
+    for(const slot of cache.values()){
+      if(slot.bed)slot.bed.visible=slot.bed.geometry.boundingBox.distanceToPoint(cam.position)<reach;
+      if(slot.life)showGarden(slot.life,cam.position,tiers);
+    }
+    shoalUpdate(cam,t,low,dt,swimmer);
   }
-  const shoalUpdate=roamingShoals(T,scene,height);
+  const shoalUpdate=roamingShoals(T,scene,height,canSwim);
 
   const sites=[
     [0,-8.7,.18,'Каменная арка'],
@@ -1586,14 +1650,14 @@ function buildWorld(T,scene,sun,mat){
     [-16.3,-6.8,-18.7,'Янтарная отмель'],
     [0,-9.1,29.5,'Бирюзовый пролив']
   ].map(([x,y,z,label])=>({x,y:Math.max(y,height(x,z)+1.6),z,label}));
-  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles};
+  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges};
 }
 
 // Motes are anchored in world space and wrap beyond their visibility range.
 // Bubble streams have a moving rim, a tiny specular lobe and a hollow centre.
 // A single instanced mesh for all visible schools, with independent tails and
 // banking. Their paths are tied to reef coordinates, not to the chasing camera.
-function roamingShoals(T,scene,floor){
+function roamingShoals(T,scene,floor,canSwim){
   const rand=rng(5503823),groups=[],tmp=new T.Object3D();
   for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){
     const x=(i+.5)*51+rand(-9,9),z=(j+.5)*51+rand(-9,9);
@@ -1614,6 +1678,18 @@ function roamingShoals(T,scene,floor){
     [.47,-43,49.3,1702],[1.3,-73,50.5,1703,2.78,1.39],[-52,-89,-28,1704,2.08,3.91],
     [1,-83,149,1705,4.51,2.62],[-2.8,-139,149,1706,2.73,1.81],[-151,-68,.45,1707,2.29,4.29]
   ])groups.push(openWater(x,y,z,key,rx,rz));
+  // Young fish occupy smaller nurseries between the main shoals. Their
+  // separate random stream cannot renumber or move a pre-existing member.
+  function nursery(x,y,z,id){
+    const r=rng(id),members=[],count=Math.floor(r(10,16));
+    for(let k=0;k<count;k++)members.push([r(-.85,.85),r(-.66,.66),r(-.74,.74),r(.39,.74)]);
+    return {x,y,z,seed:r(0,tau),members,rx:r(2.15,3.75),rz:r(1.75,3.35)};
+  }
+  for(const [x,y,z,key] of [
+    [.82,-4.82,-10.65,191],[-4.7,-5.61,17.1,192],[-26.1,-4.71,-5.33,193],
+    [28.7,-5.8,1.65,194],[5.18,-6.12,-45.9,195],[-39.6,-5.46,36.85,196],
+    [46.38,-4.71,-26.02,197],[6.06,-9.10,47.1,198]
+  ])groups.push(nursery(x,y,z,key));
   const pos=[],color=[],indices=[],ring=12;
   const ink=[0x264973,0x3b658e,0x5d94a5,0xc8e0e2,0xf4efd2,0xf1e8c3,0xe6dcb2,0xf1e8c3,0xf4efd2,0xc8e0e2,0x5d94a5,0x3b658e].map(rgb);
   for(const [z,k] of [[-.27,.065],[-.228,.13],[-.182,.39],[-.123,.64],[-.050,.91],[.01,1],[.087,.91],[.143,.77],[.194,.45],[.227,.17],[.243,.03]]){
@@ -1662,27 +1738,31 @@ function roamingShoals(T,scene,floor){
     const span=51,i0=Math.floor(x/span),j0=Math.floor(z/span),id=i0+":"+j0;
     if(id===farTile)return farNearby;
     farTile=id;farNearby=[];
-    for(let j=j0-1;j<=j0+1;j++)for(let i=i0-1;i<=i0+1;i++){
+    for(let j=j0-2;j<=j0+2;j++)for(let i=i0-2;i<=i0+2;i++){
       const key=i+":"+j;
       if(!farSchools.has(key)){
         const random=rng(Math.imul(i^0x3862ca,19349663)^Math.imul(j^0x487ac9,73856093));
         const xx=(i+.5)*span+random(-10,10),zz=(j+.5)*span+random(-10,10);
         let g=null;
-        if(Math.hypot(xx,zz)>220&&random()<.72){
+        if(Math.hypot(xx,zz)>220&&random()<.95){
           const seed=random(0,tau),members=[],count=Math.floor(random(15,31));
           const rx=random(4.2,9),rz=random(3.5,7.2),y=random(-15,-4.9);
           for(let k=0;k<count;k++)members.push([random(-2.15,2.15),random(-1.35,1.35),random(-.73,.73),random(.53,1.20)]);
           g={x:xx,z:zz,y,seed,members,rx,rz};
         }
-        farSchools.set(key,g);
+        const local=[];
+        if(g){
+          local.push(g);
+          const bed=outerBed(g.x,g.z,islandsNear(g.x,g.z,25));
+          if(bed< -49)local.push(openWater(g.x+.28,bed*.71,g.z-.23,
+            Math.imul(i,0x1b873593)^Math.imul(j,0x85ebca6b)));
+        }
+        const id=Math.imul(i^0x42d83,0x7feb352d)^Math.imul(j^0xfac13,0x846ca68b);
+        const young=rng(id),u=i*span+young(-10,10),v=j*span+young(-10,10);
+        if(Math.hypot(u,v)>58&&young()<.38)local.push(nursery(u,young(-10.9,-3.6),v,id^0xdb531c));
+        farSchools.set(key,local);
       }
-      const g=farSchools.get(key);
-      if(g){
-        farNearby.push(g);
-        const bed=outerBed(g.x,g.z,islandsNear(g.x,g.z,25));
-        if(bed< -49)farNearby.push(openWater(g.x+.28,bed*.71,g.z-.23,
-          Math.imul(i,0x1b873593)^Math.imul(j,0x85ebca6b)));
-      }
+      farNearby.push(...farSchools.get(key));
     }
     if(farSchools.size>85){
       for(const key of farSchools.keys()){
@@ -1692,28 +1772,115 @@ function roamingShoals(T,scene,floor){
     }
     return farNearby;
   }
-  const school=new T.InstancedMesh(geo,material,160);
+  // Escape offsets are local, temporary and stored by school/member, never
+  // by a GPU slot. The path itself keeps moving, so the school can reunite
+  // after a pass without snapping to a different point in the orbit.
+  function avoid(g,k,x,y,z,yaw,pitch,t,dt,swimmer){
+    const p=swimmer.position;
+    if(!p)return null;
+    let s=g.flight?.[k];
+    const rx=x-p.x,ry=y-p.y,rz=z-p.z;
+    if(!s&&rx*rx+ry*ry+rz*rz>36)return null;
+    const v=swimmer.velocity,dx=v?.x||0,dy=v?.y||0,dz=v?.z||0;
+    const speed=Math.hypot(dx,dy,dz),lead=Math.min(.12,1.45/Math.max(.01,speed));
+    const range=2.95+Math.min(1.05,speed*.105);
+    if(!s||t-s.t>.4){
+      if((rx-lead*dx)**2+(ry-lead*dy)**2+(rz-lead*dz)**2>=range*range){
+        if(s)g.flight[k]=null;
+        return null;
+      }
+      const bias=sin(g.seed*4.5+k*7.97);
+      s={x,y,z,yaw,pitch,ox:x,oy:y,oz:z,fx:0,fy:0,fz:0,t,
+        side:bias>0?.25+.54*bias:-.25+.54*bias,lift:sin(g.seed*13.6+4.16*k)*.44};
+      (g.flight??=[])[k]=s;
+      return s;
+    }
+    const ax=s.x-p.x-lead*dx,ay=s.y-p.y-lead*dy,az=s.z-p.z-lead*dz;
+    const d=Math.hypot(ax,ay,az),panic=smooth(range,.76,d);
+    const inv=1/Math.max(d,.19),u=ax*inv,w=az*inv;
+    const hx=speed>.5?dx/speed:sin(swimmer.heading),hz=speed>.5?dz/speed:cos(swimmer.heading);
+    const strength=panic*(3.15+s.side*s.side);
+    const goalX=(u+s.side*(.60*w+.75*hz))*strength;
+    const goalZ=(w-s.side*(.60*u+.75*hx))*strength;
+    const goalY=(.51*ay*inv+s.lift)*strength;
+    const body=1-Math.exp(-dt*(panic>.04?12:2.2));
+    s.fx+=body*(goalX-s.fx);s.fy+=body*(goalY-s.fy);s.fz+=body*(goalZ-s.fz);
+    const turn=1-Math.exp(-dt*5.1);
+    const vx=x-s.ox+turn*(s.ox+s.fx-s.x),vz=z-s.oz+turn*(s.oz+s.fz-s.z);
+    const vy=clamp(y-s.oy+turn*(s.oy+s.fy-s.y),-1.87*dt,1.87*dt);
+    const stride=Math.min(1,dt*4.35/Math.max(.0001,Math.hypot(vx,vy,vz)));
+    let nx=s.x+vx*stride,ny=Math.min(-.48,s.y+vy*stride),nz=s.z+vz*stride;
+    if(!canSwim(nx,ny,nz,.065,.19)){
+      if(canSwim(nx,ny,s.z,.065,.19))nz=s.z;
+      else if(canSwim(s.x,ny,nz,.065,.19))nx=s.x;
+      else{
+        nx=s.x;nz=s.z;
+        ny=Math.min(-.48,s.y+1.56*dt);
+        if(!canSwim(nx,ny,nz,.065,.19))ny=s.y;
+      }
+    }
+    const move=Math.hypot(nx-s.x,nz-s.z);
+    if(move>.0001){
+      const aim=Math.atan2(nx-s.x,nz-s.z)-s.yaw;
+      const ease=1-Math.exp(-dt*11.5);
+      s.yaw+=ease*Math.atan2(sin(aim),cos(aim));
+      s.pitch+=ease*(clamp(-Math.atan2(ny-s.y,move),-.69,.69)-s.pitch);
+    }
+    s.ox=x;s.oy=y;s.oz=z;s.x=nx;s.y=ny;s.z=nz;s.t=t;
+    if(!panic&&Math.hypot(s.fx,s.fy,s.fz)<.02&&Math.hypot(nx-x,ny-y,nz-z)<.02){
+      const a=yaw-s.yaw;
+      s.yaw+=(1-Math.exp(-dt*20))*Math.atan2(sin(a),cos(a));
+      s.pitch+=(1-Math.exp(-dt*20))*(pitch-s.pitch);
+      if(Math.abs(Math.atan2(sin(a),cos(a)))<.026&&Math.abs(pitch-s.pitch)<.026){
+        g.flight[k]=null;return null;
+      }
+    }
+    return s;
+  }
+  const capacity=224,visibleGroups=[],look=new T.Vector3();
+  const school=new T.InstancedMesh(geo,material,capacity);
   school.name='Стаи ставрид';school.count=0;school.frustumCulled=false;
   school.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(school);
-  return (cam,t,low)=>{
+  return (camera,t,low,dt,swimmer)=>{
     tick.value=t;
     let n=0;
-    const extra=nearbyFarSchools(cam.x,cam.z);
-    for(let kGroup=0;kGroup<groups.length+extra.length;kGroup++){
-      const g=kGroup<groups.length?groups[kGroup]:extra[kGroup-groups.length];
-      const d=(cam.x-g.x)**2+(cam.z-g.z)**2;
-      if(d+(cam.y-g.y)**2>(low?30:40)**2)continue;
+    const cam=camera.position,p=swimmer.position,proj=camera.projectionMatrix?.elements;
+    const cone=proj?1/Math.sqrt(1+1/(proj[0]*proj[0])+1/(proj[5]*proj[5])):0;
+    if(cone)look.set(0,0,-1).applyQuaternion(camera.quaternion);
+    const extra=nearbyFarSchools(cam.x,cam.z),reach=low?40:49,limit=low?128:capacity;
+    visibleGroups.length=0;
+    for(let k=0;k<groups.length+extra.length;k++){
+      const g=k<groups.length?groups[k]:extra[k-groups.length];
+      const d=(cam.x-g.x)**2+(cam.z-g.z)**2+(cam.y-g.y)**2;
+      if(d>(reach+15)**2)continue;
+      g.dist=d;visibleGroups.push(g);
+    }
+    // Fill the nearest schools first. Individual fish (not entire schools)
+    // dissolve near the fog horizon, well before their source cell expires.
+    visibleGroups.sort((a,b)=>a.dist-b.dist);
+    for(const g of visibleGroups){
       const a=t*(.23+.05*sin(g.seed))+g.seed;
       for(let k=0;k<g.members.length;k++){
-        if(n>=160||low&&k>=13)break;
+        if(n>=limit||low&&k>=15)break;
         const [spread,dy,da,scale]=g.members[k],u=a+da+.05*sin(t*.9+k),c=cos(u),s=sin(u);
         const x=g.x+c*(g.rx+spread),z=g.z+s*(g.rz+spread),wobble=sin(2*u+.53*t+k*.27);
+        const d2=(cam.x-x)**2+(cam.z-z)**2;
+        if(d2>(reach+4)**2)continue;
         const bottom=floor(x,z);
-        if(bottom>-1.22||school.userData.skipFish?.(g,k,t,n))continue;
+        if(bottom> -1.22||g.y< -25&&bottom>g.y+2)continue;
         const y=Math.min(-.68,Math.max(bottom+.8,g.y+dy+.46*wobble));
-        tmp.position.set(x,y,z);tmp.scale.setScalar(scale);
-        tmp.rotation.set(-.11*cos(2*u+.53*t+k*.27),Math.atan2(-(g.rx+spread)*s,(g.rz+spread)*c),-.18+.08*wobble,'YXZ');
+        // A single instanced mesh has no per-fish hardware frustum cull.
+        // Keep a complete interaction sphere, even behind a zoomed camera.
+        const dist=Math.sqrt(d2+(cam.y-y)**2);
+        if(cone&&dist>18&&(!p||(p.x-x)**2+(p.y-y)**2+(p.z-z)**2>13*13)&&
+          (x-cam.x)*look.x+(y-cam.y)*look.y+(z-cam.z)*look.z<dist*cone-3)continue;
+        const pitch=-.11*cos(2*u+.53*t+k*.27),yaw=Math.atan2(-(g.rx+spread)*s,(g.rz+spread)*c);
+        const f=avoid(g,k,x,y,z,yaw,pitch,t,dt,swimmer);
+        const fade=smooth(reach,reach-10,dist)*smooth(-1.22,-1.89,bottom);
+        if(fade<.015||school.userData.skipFish?.(g,k,t,n))continue;
+        tmp.position.set(f?.x??x,f?.y??y,f?.z??z);tmp.scale.setScalar(scale*fade);
+        tmp.rotation.set(f?.pitch??pitch,f?.yaw??yaw,-.18+.08*wobble,'YXZ');
         tmp.updateMatrix();school.setMatrixAt(n++,tmp.matrix);
       }
     }
@@ -1803,41 +1970,39 @@ export function createReef(THREE,scene){
   bounce.position.set(6,2,-8);
   scene.add(domeLight,sunlight,bounce);
   const {wave,stone}=textures(T),shore=coastMap(T);
-  const uniforms={uLow:{value:false},uTime:{value:0},waves:{value:wave},strata:{value:stone},toSun:{value:sun},shadowAtlas:{value:null},...detailMaps(T)};
+  const uniforms={uLow:{value:false},uReveal:{value:4},uTime:{value:0},waves:{value:wave},strata:{value:stone},toSun:{value:sun},shadowAtlas:{value:null},...detailMaps(T)};
   const water=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
     vertexShader:waterVertex,fragmentShader:waterFragment,uniforms,side:T.FrontSide,
     depthWrite:false,depthFunc:T.LessEqualDepth
   }));
   water.name='Риф · окно Снеллиуса';water.frustumCulled=false;water.renderOrder=99;scene.add(water);
   const mat=new T.ShaderMaterial({vertexShader:reefVertex,fragmentShader:reefFragment,side:T.DoubleSide,uniforms});
-  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles}=buildWorld(T,scene,sun,mat);
+  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges}=buildWorld(T,scene,sun,mat);
   const dust=plankton(T,scene,uniforms,height,bubbles);
   function setLowQuality(low){
     uniforms.uLow.value=!!low;
     dust.geometry.setDrawRange(low?1100:0,Infinity);
+  }
+  const swimmer={position:null,velocity:null,heading:0};
+  function setSwimmer(position,velocity,heading=0){
+    swimmer.position=position;
+    swimmer.velocity=position?velocity:null;
+    swimmer.heading=heading;
   }
   function update(dt,t,camera){
     uniforms.uTime.value=t;
     if(!camera)return;
     const low=uniforms.uLow.value;
     shore.update(camera.position.x,camera.position.z);
-    stream(camera,low,t);
-    for(const mesh of details){
-      const g=mesh.geometry;
-      let dist=g.boundingSphere.center.distanceTo(camera.position);
-      if(g.boundingSphere.radius>17.5){
-        if(!g.boundingBox)g.computeBoundingBox();
-        dist=g.boundingBox.distanceToPoint(camera.position)+4.;
-      }
-      mesh.visible=dist<(low?30:42);
-      const lod=low?(dist<11?2:dist<19?1:0):(dist<22?3:dist<28?2:dist<35?1:0);
-      g.setDrawRange(0,g.userData.cut[lod]);
-    }
+    stream(camera,low,t,dt,swimmer);
+    const tiers=homeTiers[low?0:1];
+    for(const mesh of details)showGarden(mesh,camera.position,tiers);
     for(const m of terrainTiles){
       const sphere=m.geometry.boundingSphere;
-      m.visible=sphere.center.distanceToSquared(camera.position)<(sphere.radius+(low?47:66))**2;
+      m.visible=sphere.center.distanceToSquared(camera.position)<(sphere.radius+(low?70:86))**2;
     }
   }
-  return {height,sandAt,canSwim,coralBlocked,update,sites,setLowQuality,region,zoneAt:region,
+  return {height,sandAt,canSwim,coralBlocked,update,sites,setSwimmer,setLowQuality,region,zoneAt:region,
+    refugeAt:refuges.at,findRefuge:refuges.closest,refuges:refuges.locations,
     islandsNear,shallows:shore.map,shoreOrigin:shore.origin};
 }

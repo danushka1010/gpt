@@ -7,7 +7,7 @@
 <meta name="description" content="Выбери рыбу и исследуй коралловую лагуну. Сыграй один или пригласи друга в свой риф по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=7">
+<link rel="stylesheet" href="./style.css?v=8">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -137,12 +137,16 @@
     </div>
     <div class="hud-tools">
       <span id="peer"></span>
-      <button class="tool round" id="weatherBtn" type="button" aria-label="Погода лобби" title="Погода лобби (Y)" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16a4 4 0 1 1 .8-7.8A5.6 5.6 0 0 1 17.5 11 2.5 2.5 0 1 1 0 5H6m4 2-1 2m5-2-1 2"/></svg></button>
+      <button class="tool round" id="weatherBtn" type="button" aria-label="Меню погоды" title="Меню погоды (Y)" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16a4 4 0 1 1 .8-7.8A5.6 5.6 0 0 1 17.5 11 2.5 2.5 0 1 1 0 5H6m4 2-1 2m5-2-1 2"/></svg></button>
       <button class="tool round" id="pauseBtn" type="button" aria-label="Пауза" title="Пауза (Esc)"><svg class="icon"><use href="#pauseIcon"/></svg></button>
     </div>
     <div id="combatHud" hidden>
       <div class="health-tag"><span>Здоровье</span><b id="healthNumber">100</b></div>
       <progress id="healthFill" value="100" max="100" aria-label="Здоровье рыбы"></progress>
+      <div id="energyHud" data-mode="ready" title="Расходуется при рывке и восстанавливается на обычном ходу">
+        <div class="health-tag"><span>Энергия</span><b id="energyNumber">100%</b></div>
+        <progress id="energyFill" value="100" max="100" aria-label="Энергия для рывка"></progress>
+      </div>
     </div>
     <div id="reefReticle" aria-hidden="true"></div>
     <div id="reefActionHint" class="pointer" aria-live="off"></div>
@@ -180,7 +184,7 @@
     <div><dt>Плыть по взгляду / в стороны</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
     <div><dt>Всплыть и выпрыгнуть</dt><dd><kbd>Пробел</kbd></dd></div>
     <div><dt>Нырнуть</dt><dd><kbd>C</kbd> или <kbd>Ctrl</kbd></dd></div>
-    <div><dt>Ускориться</dt><dd><kbd>Shift</kbd></dd></div>
+    <div><dt>Ускориться за счёт энергии</dt><dd><kbd>Shift</kbd></dd></div>
     <div><dt>Взворошить песок возле дна</dt><dd><kbd>F</kbd></dd></div>
     <div><dt>Укусить рыбу или риф</dt><dd><kbd>ЛКМ</kbd> или <kbd>X</kbd></dd></div>
     <div><dt>Осмотреться</dt><dd>Мышь · Esc возвращает курсор</dd></div>
@@ -194,7 +198,7 @@
     <div><dt>Осмотреться</dt><dd>Проведи по воде</dd></div>
     <div><dt>Песок и укус</dt><dd>Две кнопки над стрелками</dd></div>
   </dl>
-  <p>Смотри мышью, а W ведёт рыбу в направлении взгляда. Для прыжка удерживай пробел при подъёме к поверхности. Рыба-попугай и кузовок также обгрызают риф. В игре вдвоём хозяин меняет погоду клавишей Y.</p>
+  <p>Смотри мышью, а W ведёт рыбу в направлении взгляда. Для прыжка удерживай пробел при подъёме к поверхности. Рыба-попугай и кузовок также обгрызают риф. Y открывает меню погоды. В игре вдвоём погодой управляет хозяин.</p>
 </dialog>
 <dialog class="reef-dialog" id="profileDialog" aria-labelledby="profileTitle">
   <button class="tool round reef-close" id="closeProfile" type="button" aria-label="Закрыть настройку ника"><svg class="icon"><use href="#close"/></svg></button>
@@ -210,9 +214,9 @@
 </dialog>
 <dialog class="reef-dialog" id="weatherDialog" aria-labelledby="weatherTitle">
   <button class="tool round reef-close" id="closeWeather" type="button" aria-label="Закрыть меню погоды"><svg class="icon"><use href="#close"/></svg></button>
-  <p class="reef-kicker">ХОЗЯИН ЛОББИ · Y</p>
+  <p class="reef-kicker" id="weatherKicker">АДМИН-МЕНЮ · Y</p>
   <h2 id="weatherTitle">Погода на рифе</h2>
-  <p class="reef-subtitle">Выбранный режим увидят оба игрока.</p>
+  <p class="reef-subtitle" id="weatherHint">Меняй освещение и погоду в одиночной игре.</p>
   <div class="weather-grid" role="group" aria-label="Выбор погоды">
     <button type="button" class="weather-card" data-weather="0" aria-pressed="true"><span class="weather-icon">☀</span><span><b>Ясно</b><small>Солнечные лучи и тихая зыбь</small></span></button>
     <button type="button" class="weather-card" data-weather="1" aria-pressed="false"><span class="weather-icon">⛈</span><span><b>Шторм</b><small>Дождь, порывы и высокие волны</small></span></button>
@@ -221,6 +225,6 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./main.mjs?v=7"></script>
+<script type="module" src="./main.mjs?v=8"></script>
 </body>
 </html>

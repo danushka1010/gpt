@@ -398,6 +398,17 @@ export function makeMako(T){
   return {root:built.root,update,dispose:built.dispose};
 }
 
+// A fixed chart, independent of frame rate, tile loading order and re-entry.
+// Each 80 m territory covers five reef tiles on a side. The nursery and
+// the route out to the first sinkhole are naturally outside hunting grounds.
+const GROUND_SIZE=80, OCCUPANCY=.16, APPROACH_DELAY=1.75;
+function hasResident(i,j){
+  let s=(Math.imul(i,0x9e3779b1)+Math.imul(j,0x85ebca77)+0xaca1f00d)|0;
+  s=Math.imul(s^(s>>>16),0x7feb352d);
+  s=Math.imul(s^(s>>>15),0x846ca68b);
+  return ((s^(s>>>16))>>>0)<4294967296*OCCUPANCY;
+}
+
 // Predation is local fauna, not another network peer. A charge locks its
 // bearing; moving across its path after the tell is a reliable dodge.
 export function makePredator(T,scene,reef){
@@ -406,10 +417,28 @@ export function makePredator(T,scene,reef){
   let state='absent',age=0,time=0,yaw=0,pitch=0,bank=0,jaw=0,speed=0;
   let side=1,bites=0,passes=0,rest=0,warn=0,wait=0,clearance=0,opacity=0,stuck=0,turnBias=0;
   let signed=1,pursuit=0,deathRoll=0;
+  let ground=null,resident=null,elapsed=0,dwell=0;
+  const quietUntil=new Map();
+  function locate(p){
+    const i=Math.floor(p.x/GROUND_SIZE+.5),j=Math.floor(p.z/GROUND_SIZE+.5);
+    if(ground?.i===i&&ground.j===j)return;
+    for(const [key,end] of quietUntil)if(end<=elapsed)quietUntil.delete(key);
+    const id=i+':'+j;
+    ground={i,j,id,occupied:hasResident(i,j),spent:quietUntil.has(id)};
+    dwell=0;
+  }
+  function leave(seconds){
+    root.visible=false;set('absent');wait=seconds;
+    // Rest the original range and the end of a chase. Remain quiet if
+    // the player stays there, even after the return cooldown has elapsed.
+    quietUntil.set(resident,elapsed+180);
+    quietUntil.set(ground.id,elapsed+180);
+    ground.spent=true;resident=null;dwell=0;
+  }
   const water=(x,z)=>reef.surface?.(x,z,time)??0;
   const bottom=(x,z)=>reef.height(x,z);
   function free(x,y,z,h=.91){
-    return y>bottom(x,z)+h&&y<water(x,z)-.77&&reef.canSwim(x,y,z);
+    return y>bottom(x,z)+h&&y<water(x,z)-.77&&reef.canSwim(x,y,z)&&!reef.refugeAt?.(x,y,z);
   }
   function course(a,b,vector=forward){
     return vector.set(sin(a)*cos(b),sin(b),cos(a)*cos(b));
@@ -428,6 +457,7 @@ export function makePredator(T,scene,reef){
     root.visible=false;root.userData.dead=false;set('absent');
     rest=wait=warn=speed=jaw=bank=pitch=yaw=bites=passes=pursuit=stuck=opacity=0;
     turnBias=0;side=signed=1;
+    ground=resident=null;elapsed=dwell=0;quietUntil.clear();
   }
   function enter(p,heading){
     // Pick a submerged approach from outside close view. On a shelf
@@ -471,9 +501,10 @@ export function makePredator(T,scene,reef){
   function step(dt,opts){
     const p=opts.position,V=opts.velocity;
     wait-=dt;warn-=dt;rest-=dt;age+=dt;
+    if(state==='absent'&&(wait>0||!ground.occupied||ground.spent))return;
     const shelter=p.x*p.x+(p.z+18)*(p.z+18);
     const active=shelter>23*23||p.y< -13.5;
-    const target=!!opts.alive&&(shelter>30*30||p.y< -14)&&p.y<water(p.x,p.z)-1.23
+    const target=!!opts.alive&&!reef.refugeAt?.(p.x,p.y,p.z)&&(shelter>30*30||p.y< -14)&&p.y<water(p.x,p.z)-1.23
       &&bottom(p.x,p.z)<water(p.x,p.z)-3.92;
     if(state==='dead'){
       speed*=exp(-dt*1.82);pitch=mix(pitch,-.154,1-exp(-dt*2));
@@ -482,16 +513,20 @@ export function makePredator(T,scene,reef){
       move.copy(pos).addScaledVector(course(yaw,pitch),speed*dt);
       if(free(move.x,move.y,move.z))pos.copy(move);
       jaw=mix(jaw,.31,1-exp(-dt*2));opacity=1-smooth(3,5.12,age);
-      if(age>=5.12){root.visible=false;set('absent');wait=34;}
+      if(age>=5.12)leave(90);
       return;
     }
     if(state==='absent'){
-      if(wait>0||!active||!opts.alive)return;
+      if(!active||!target){dwell=0;return;}
+      dwell+=dt;
+      if(dwell<APPROACH_DELAY)return;
+      dwell=0;
       if(!enter(p,opts.heading)){wait=1.15;return;}
+      resident=ground.id;
     }
     const dist=p.distanceTo(pos);
     if(dist>46||(!active&&dist>35)){
-      root.visible=false;set('absent');wait=12.5;side=-side;return;
+      leave(45);side=-side;return;
     }
     opacity=min(1,opacity+dt*.88,1-smooth(36,45.7,dist));
     if(!opts.alive&&state==='recover'&&age<.45&&bites>0)rest=max(rest,25);
@@ -579,7 +614,7 @@ export function makePredator(T,scene,reef){
     }else{
       speed*=exp(-9*dt);stuck+=dt;
       if(stuck>2.6&&state!=='recover')retreat();
-      if(stuck>4.3&&dist>20){root.visible=false;set('absent');wait=1.7;return;}
+      if(stuck>4.3&&dist>20){leave(45);return;}
     }
     if(state==='lunge'&&target&&dist<4.8){
       jawOrigin.copy(pos).addScaledVector(forward,1.72);
@@ -594,7 +629,7 @@ export function makePredator(T,scene,reef){
   }
   function update(dt,t,opts){
     if(!opts?.position||!Number.isFinite(dt)||dt<=0)return;
-    dt=min(.12,dt);time=t;
+    dt=min(.12,dt);time=t;elapsed+=dt;locate(opts.position);
     const steps=Math.ceil(dt*31),before=yaw;
     for(let i=0;i<steps;i++)step(dt/steps,opts);
     if(!root.visible)return;
@@ -603,7 +638,8 @@ export function makePredator(T,scene,reef){
   }
   function inspect(){
     return {state,age,visible:root.visible,position:pos.toArray(),yaw,pitch,bank,speed,jaw,life:root.userData.life,
-      dead:root.userData.dead,passes,bites,clearance,stuck,opacity};
+      dead:root.userData.dead,passes,bites,clearance,stuck,opacity,ground:ground&&{...ground},resident,
+      dwell,wait:max(0,wait)};
   }
   return {root,update,clear,repel,kill,inspect,dispose:shark.dispose};
 }
