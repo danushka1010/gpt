@@ -255,6 +255,7 @@ const pigment=`
   vec4 cloud=texture2D(uWhaleNoise,skinUV*vec2(.051,.066));
   vec4 fleck=texture2D(uWhaleNoise,skinUV*vec2(.32,.38));
   vec4 tooth=texture2D(uWhaleNoise,skinUV*vec2(1.88,2.96)+.0006*fleck.xy);
+  vec3 toothLamina=dermalLamina((skinUV+.0006*fleck.rg)*vec2(88.,66.),1.45);
   if(whaleKind>4.5){
     float rib=skinUV.x+.017*sin(3.14*skinUV.y)*cos(skinUV.x*6.28);
     diffuseColor.rgb*=.91+.131*sin(rib*213.)+.17*cloud.b;
@@ -294,9 +295,17 @@ const pigment=`
     float edge=1.-smoothstep(-.08,.91,side);
     vec3 slate=mix(vec3(.023,.056,.089),vec3(.124,.184,.212),edge);
     slate*=.69+.45*cloud.g+.17*fleck.b;
-    vec3 pearl=vec3(.745,.746,.643)*(.87+.19*cloud.r);
+    float whiteMarble=.61*fleck.b+.39*cloud.r;
+    float shadeCloud=sin(17.3*s+6.1*v+1.1*cloud.r)*sin(13.7*v-5.2*s+2.*cloud.b);
+    slate*=1.+.24*shadeCloud+.09*(fleck.g-.5);
+    vec3 pearl=mix(vec3(.624,.686,.638),vec3(.795,.806,.708),whiteMarble);
+    pearl*=.88+.16*cloud.r+.15*fleck.r+.047*smoothstep(.01,.49,size-d);
     vec3 hide=mix(slate,pearl,min(.97,weight));
     hide=mix(hide,vec3(.62,.68,.63)*(.881+.18*cloud.g+.056*fleck.r),pale);
+    float freckles=toothLamina.z*(.22+.15*head);
+    float nacre=toothLamina.y*(.12+.32*weight);
+    hide*=1.+freckles+nacre;
+    hide+=vec3(.015,.037,.041)*toothLamina.y*(1.-.60*weight);
     diffuseColor.rgb*=hide*(.938+.124*tooth.r);
   }
   float coverage=smoothstep(.15,.67,length(vViewPosition));
@@ -307,7 +316,7 @@ const relief=`
   vec3 pxW=dFdx(-vViewPosition),pyW=dFdy(-vViewPosition);
   vec3 rxW=cross(pyW,normal),ryW=cross(normal,pxW);
   float detW=dot(pxW,rxW);
-  float bumpW=(.63*tooth.g+.35*fleck.r)*(whaleBody+whaleFin);
+  float bumpW=(.63*tooth.g+.35*fleck.r+.46*toothLamina.x)*(whaleBody+whaleFin);
   vec3 gradW=(dFdx(bumpW)*rxW+dFdy(bumpW)*ryW)*(.00055*sign(detW)/max(1.e-8,abs(detW)));
   normal=normalize(normal-gradW*min(1.,.22/max(.0001,length(gradW))));
 `;
@@ -349,11 +358,30 @@ export function makeWhaleShark(T){
       uniform vec4 uWhaleBones[32];
       uniform vec2 uWhaleFin;
     `+s.vertexShader.replace('#include <beginnormal_vertex>',joints).replace('#include <begin_vertex>',vertex);
-    s.fragmentShader=common+'uniform sampler2D uWhaleNoise;\n'+s.fragmentShader
+    s.fragmentShader=common+`
+vec3 dermalLamina(vec2 st,float style){
+  vec2 footprint=fwidth(st);
+  float res=1.-smoothstep(.23,1.03,max(footprint.x,footprint.y));
+  vec2 cell=st;
+  cell.x+=.5*mod(floor(cell.y),2.);
+  vec2 id=floor(cell);
+  float seed=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5453);
+  vec2 q=fract(cell)-.5;
+  q.x+=style*q.y*q.y-.075*(seed-.5);
+  float band=.025+.44*max(footprint.x,footprint.y);
+  float dist=length(vec2(q.x*(.94+.24*style),q.y*(1.02-.15*style)));
+  float lip=(1.-smoothstep(.018,.05+band,abs(dist-.35-.031*seed)));
+  lip*=smoothstep(-.36,.30,q.x+.30*q.y*q.y);
+  float crown=1.-smoothstep(.11,.36,dist);
+  float ridge=smoothstep(.04,.69,abs(q.y)*3.)*(1.-smoothstep(.045,.11,abs(q.x-.13*q.y)));
+  float h=(.32*crown+.46*lip+.16*style*ridge)*res;
+  return vec3(h,lip*res,(seed-.5)*crown*res);
+}
+`+'uniform sampler2D uWhaleNoise;\n'+s.fragmentShader
       .replace('#include <map_fragment>',pigment)
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
-        roughnessFactor=mix(roughnessFactor+.14*(tooth.r-.5),.121,whaleEye);
+        roughnessFactor=mix(roughnessFactor+.14*(tooth.r-.5)-.097*toothLamina.y,.087,whaleEye);
       `).replace('#include <normal_fragment_maps>',relief).replace('#include <opaque_fragment>',light);
   };
   const geometry=geometryFor(T),mesh=new T.Mesh(geometry,material);

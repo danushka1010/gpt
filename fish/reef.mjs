@@ -1769,12 +1769,24 @@ function roamingShoals(T,scene,floor,canSwim){
   stroke.setUsage(T.DynamicDrawUsage);geo.setAttribute('aShoalStroke',stroke);
   const material=new T.MeshPhongMaterial({vertexColors:true,specular:0x799fb0,shininess:55,side:T.DoubleSide});
   material.onBeforeCompile=s=>{
-    s.vertexShader='attribute vec2 aShoalStroke;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+    s.vertexShader='attribute vec2 aShoalStroke; varying vec3 vShoalSkin;\n'+s.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
+      vShoalSkin=position;
       float tail = (1.-smoothstep(-.34,.09,position.z))*sin(aShoalStroke.x+position.z*7.);
       transformed.x += tail*aShoalStroke.y;
       transformed.z += tail*tail*.016;
       transformed.y += max(0.,abs(position.x)-.053)*.25*cos(aShoalStroke.x);
+    `);
+    s.fragmentShader='varying vec3 vShoalSkin;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      float z=vShoalSkin.z,y=vShoalSkin.y;
+      float body=smoothstep(-.222,-.135,z)*(1.-smoothstep(.205,.228,z));
+      float flank=1.-smoothstep(.025,.071,abs(y+.004));
+      float gill=(1.-smoothstep(.002,.010,abs(z-.143-.47*y*y)))*smoothstep(.009,.041,abs(vShoalSkin.x));
+      float texture=sin(890.*z)*sin(920.*y+470.*z);
+      float lod=1.-smoothstep(.10,.58,length(fwidth(vec2(z,y)*128.)));
+      diffuseColor.rgb*=1.+body*flank*.21*texture*lod-.34*gill;
+      diffuseColor.rgb+=vec3(.047,.074,.085)*body*flank*lod;
     `);
   };
   // Distant schools stream on the same deterministic coordinates as the

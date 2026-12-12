@@ -136,17 +136,17 @@ export function makeContacts(T,reef){
       const l=Math.hypot(nx,nz);nx/=l;nz/=l;
     }
     wall.nx=nx;wall.nz=nz;
+    return s;
   }
   function resetWall(){
     wall.hold=wall.speed=wall.tx=wall.tz=0;wall.contact=false;
   }
   function wallNormal(){return wall.contact?wall:null;}
 
-  // No stand-off distance, side-flipping timer, reverse kick or heading
-  // correction. Advance to a measured first contact, then spend the rest
-  // of this *same step* sliding on a free tangent. No path can exceed its
-  // time budget; every chord is tested against solid scenery.
-  function slide(v,steer,dt,swimOK){
+  // Advance to a measured first contact. A hard strike can absorb this
+  // step's remaining impulse; ordinary brushes spend it on a free tangent.
+  // No stand-off distance or heading correction. Every chord is swept.
+  function slide(v,steer,dt,swimOK,onContact){
     const px=origin.x,pz=origin.z,raw=Math.hypot(v.x,v.z);
     wall.contact=false;
     if(raw<1e-7||dt<=0){resetWall();return false;}
@@ -166,9 +166,17 @@ export function makeContacts(T,reef){
       if(swimOK(px+dx*mid,pz+dz*mid))safe=mid;
       else limit=mid;
     }
-    findNormal(px+dx*limit,pz+dz*limit,ux,uz,held,swimOK);
+    const bx=px+dx*limit,bz=pz+dz*limit;
+    const part=findNormal(bx,bz,ux,uz,held,swimOK);
     wall.contact=true;
     const firstX=dx*safe,firstZ=dz*safe;
+    if(onContact?.(wall.nx,wall.nz,bx,bz,part)){
+      // Do not convert an absorbed head-on impulse into a sideways dash.
+      // Any recoil is velocity for the *next* sweep, never a position jump.
+      origin.x=px+firstX;origin.z=pz+firstZ;
+      wall.hold=wall.speed=wall.tx=wall.tz=0;
+      return true;
+    }
     // Consecutive steering impulses into a face must not drain the
     // tangential speed every frame. Rebuild it gently from *current*
     // input; coasting or releasing sprint never receives a new impulse.

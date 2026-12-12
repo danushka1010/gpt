@@ -1,9 +1,9 @@
 // Reef fish. Measured in game metres; forward +Z, dorsal +Y.
 // One shared loft and albedo/relief map per species and LOD. The caller owns
 // the root transform; only the skin and fin membranes move in the shader.
-import {makeMako} from "./predator.mjs?v=10";
-import {makeSailfish} from "./sailfish.mjs?v=12";
-import {makeWhaleShark} from "./whale.mjs?v=16";
+import {makeMako} from "./predator.mjs?v=17";
+import {makeSailfish} from "./sailfish.mjs?v=17";
+import {makeWhaleShark} from "./whale.mjs?v=17";
 
 export const FISH_SPECIES = Object.freeze([
   {id:0, name:'Рыба-клоун',     color:'#ff7622', length:1.88, latin:'Amphiprion ocellaris'},
@@ -267,8 +267,15 @@ function spottedSkin(T,id){
         const streak=abs(x)-(.072+.29*(y+.574));
         c=paint(c,0x0fb7e5,fine(streak*91)*smooth(-.285,-.586,y)*.825);
         const lines=sin(edge*75+103*y+1.9*sin(x*7-y*3.5));
-        k=1+.066*grain+.033*fleck+.025*warp+.024*lines*smooth(.32,.88,edge)-speck;
-        relief=.49+.144*grain+.081*fleck+.043*lines+.09*fine((dot-1.04)*8);
+        const nerve=sin(31.*edge-17*y+.83*sin(10*y+4*edge));
+        const membrane=fine(nerve*3.7)*smooth(.17,.81,edge);
+        const clusters=smooth(.12,.74,sin(29*x+sin(y*17))*sin(25*y-x*23));
+        const rim=fine((dot-.91)*15),blueTissue=smooth(1.05,.67,dot);
+        c=paint(c,0x75edfc,.23*rim*blueTissue*(.45+.55*clusters));
+        c=paint(c,0xa9784c,clusters*smooth(.98,1.32,dot)*.21);
+        c=paint(c,0xe9c98f,.21*membrane*smooth(.97,1.4,dot));
+        k=1+.09*grain+.062*fleck+.04*warp+.038*lines*smooth(.32,.88,edge)-speck;
+        relief=.49+.16*grain+.12*fleck+.06*lines+.16*rim+.077*membrane;
       }else{
         // Hexagonal scutes in a staggered array, with a raised pale bevel.
         const b=(y+.007*sin(15*x))/ .0508,jb=floor(b),dy=abs(b-jb-.5);
@@ -516,7 +523,11 @@ function blacktipSkin(T){
       c=paint(c,0x374e5c,smooth(.18,.8,marks)*.144*field);
       c=paint(c,0xcadae0,limit((.28*streak+.19*streak2+.17*crease)+.19*keel*fine(t*26.)));
       const freckle=fine((t+.03)*2.83)*fore*smooth(.85,.992,noise(x>>1,j>>1));
-      const k=1+.076*grain+.059*mottling+.021*dent+.049*marks*field+.10*band-.14*sensory-.080*darts
+      const swirls=sin(41.*z+7.2*t+.89*sin(18*z-12*t))*sin(39.*t-8.*z);
+      const shoulderGrain=smooth(.26,.92,swirls)*smooth(.10,.59,t)*mask;
+      c=paint(c,0x4e6876,.23*shoulderGrain);
+      c=paint(c,0xc3d1d7,.15*band*(.46+.54*swirls*swirls));
+      const k=1+.104*grain+.097*mottling+.037*dent+.084*marks*field+.14*band-.14*sensory-.109*darts
           -.341*pore-.178*freckle-.086*noseDots-.135*poreTrail-.086*cart+.16*crest*fine((t-.45)*12.);
       const i=(j*w+x)*4;
       data[i]=limit((c>>16)*k+.5,0,255);
@@ -1387,6 +1398,25 @@ transformed=fishRot*(transformed-vec3(0.,0.,shoulder))
 vFishWorld=(modelMatrix*vec4(transformed,1.)).xyz;
 `;
 const fragHeader=`
+vec3 dermalLamina(vec2 st,float style){
+  vec2 footprint=fwidth(st);
+  float res=1.-smoothstep(.23,1.03,max(footprint.x,footprint.y));
+  vec2 cell=st;
+  cell.x+=.5*mod(floor(cell.y),2.);
+  vec2 id=floor(cell);
+  float seed=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5453);
+  vec2 q=fract(cell)-.5;
+  q.x+=style*q.y*q.y-.075*(seed-.5);
+  float band=.025+.44*max(footprint.x,footprint.y);
+  float dist=length(vec2(q.x*(.94+.24*style),q.y*(1.02-.15*style)));
+  float lip=(1.-smoothstep(.018,.05+band,abs(dist-.35-.031*seed)));
+  lip*=smoothstep(-.36,.30,q.x+.30*q.y*q.y);
+  float crown=1.-smoothstep(.11,.36,dist);
+  float ridge=smoothstep(.04,.69,abs(q.y)*3.)*(1.-smoothstep(.045,.11,abs(q.x-.13*q.y)));
+  float h=(.32*crown+.46*lip+.16*style*ridge)*res;
+  return vec3(h,lip*res,(seed-.5)*crown*res);
+}
+
 uniform float uWaterClock;
 uniform float uSpecies;
 varying vec3 vFishRig;
@@ -1402,6 +1432,26 @@ vec4 fishTex=texture2D(map,vMapUv);
 diffuseColor.rgb*=mix(vec3(1.),fishTex.rgb,fishBody);
 float membraneRelief=0.;
 float patchLum=0.;
+vec3 lamina=vec3(0.);
+float pearlescent=0.;
+if(fishBody>.5){
+  float sharkTex=1.-step(.48,abs(uSpecies-4.));
+  float rayTex=1.-step(.48,abs(uSpecies-5.));
+  float boxTex=1.-step(.48,abs(uSpecies-7.));
+  float parrotTex=1.-step(.48,abs(uSpecies-6.));
+  vec2 flow=vMapUv;
+  flow.y+=.027*sin(flow.x*5.7)+.007*sin(flow.x*13.+flow.y*8.);
+  vec2 density=mix(vec2(146.,111.),vec2(283.,177.),sharkTex+rayTex);
+  density=mix(density,vec2(211.,161.),boxTex);
+  density=mix(density,vec2(110.,75.),parrotTex);
+  lamina=dermalLamina(flow*density,mix(.58,1.27,sharkTex)+.23*boxTex);
+  float flank=(.51+.49*(1.-smoothstep(.25,.49,abs(vMapUv.y-.50))));
+  float texStrength=(1.-.48*rayTex-.33*boxTex)*flank;
+  diffuseColor.rgb*=1.+texStrength*(.19*lamina.y+.20*lamina.z-.038*lamina.x);
+  diffuseColor.rgb+=vec3(.031,.031,.022)*lamina.y*texStrength;
+  pearlescent=lamina.y*texStrength*(1.-.63*sharkTex-.41*rayTex);
+  lamina.x*=texStrength;
+}
 if(fishWing>.5){
   // The primary struts fork into two tapering rays over the last third.
   // Suppress the fine bifurcation once a branch gets sub-pixel.
@@ -1417,10 +1467,13 @@ if(fishWing>.5){
   float edge=smoothstep(.921,.996,lengthwise);
   float segments=.57+.43*smoothstep(-.82,-.26,meshTone);
   float rib=(ridge*.53+ray*.47)*segments;
-  membraneRelief=converge*(.88*rib+.061*strands-.064*meshTone-.135);
+  float jointU=19.5*lengthwise+.39*sin(radial*4.1)+.35*fork;
+  float jointMask=(1.-smoothstep(.035,.135+fwidth(jointU),abs(fract(jointU+.5)-.5)))*max(0.,1.-fwidth(jointU));
+  membraneRelief=converge*(.88*rib+.061*strands-.064*meshTone-.135-.14*jointMask*ridge);
   diffuseColor.rgb*=1.+converge*(.44*rib+.048*strands-.094+.028*meshTone);
   diffuseColor.rgb+=vec3(.139,.139,.096)*(.48+distal*.52)*rib*converge
-                  +vec3(.027,.029,.023)*edge*converge;
+                  +vec3(.027,.029,.023)*edge*converge
+                  -diffuseColor.rgb*.075*jointMask*ray*converge;
 }
 if(fishFoil>.5){
   // Low contrast bundled collagen beneath the shark's skin follows
@@ -1449,6 +1502,12 @@ if(fishEye>.5){
           +.15*smoothstep(-.07,.4,uvEye.y))*darkRim;
   // Partial reflection of the bright surface on a glossy convex cornea.
   patchLum*=.68+.32*cos(uvEye.x*14.5+uWaterClock*.82);
+  float crypt=sin(73.*angle+18.*radius+2.*sin(11.*angle));
+  float irisFibres=(.57*corona+.43*crypt)*resolve*band;
+  diffuseColor.rgb*=1.+.29*irisFibres;
+  float highlight=exp(-dot((uvEye-vec2(-.23,.32))*vec2(8.4,12.5),(uvEye-vec2(-.23,.32))*vec2(8.4,12.5)));
+  float reflected=exp(-dot((uvEye-vec2(.28,-.18))*vec2(15.1,19.),(uvEye-vec2(.28,-.18))*vec2(15.1,19.)));
+  patchLum+=.72*highlight+.28*reflected;
 }
 `;
 const schoolColor=`
@@ -1460,9 +1519,12 @@ float fishFoil=1.-step(.45,abs(vFishRig.z-5.));
 diffuseColor.rgb*=mix(vec3(1.),fishTex.rgb,fishBody);
 float blip=clamp(1.-fwidth(vMapUv.x)*2.1,0.,1.);
 diffuseColor.rgb+=fishWing*vec3(.074,.069,.051)*blip*smoothstep(.53,.98,cos(vMapUv.x*6.283185));
+float lattice=sin(vMapUv.x*441.+sin(vMapUv.y*28.))*sin(vMapUv.y*302.);
+float retain=1.-smoothstep(.19,.83,length(fwidth(vMapUv*vec2(70.,48.))));
+diffuseColor.rgb+=diffuseColor.rgb*.132*lattice*retain*fishBody;
 `;
 const relief=`
-float micro=fishTex.a*fishBody+.36*membraneRelief;
+float micro=fishTex.a*fishBody+.36*membraneRelief+.35*lamina.x;
 vec3 posDx=dFdx(-vViewPosition),posDy=dFdy(-vViewPosition);
 vec3 tangentY=cross(posDy,normal),tangentX=cross(normal,posDx);
 float det=dot(posDx,tangentY);
@@ -1488,13 +1550,14 @@ float irid=smoothstep(.58,.898,fishTex.a)*fishBody
 float vivid=1.-step(3.51,uSpecies);
 vec3 mineral=mix(vec3(.15,.23,.24),vec3(.112,.154,.315),vivid);
 if(uSpecies<.5 || abs(uSpecies-2.)<.25)mineral=vec3(.236,.163,.079);
-outgoingLight+=mineral*irid*(.064+.110*shallow+.25*glimmer);
+outgoingLight+=mineral*(irid*(.064+.110*shallow+.25*glimmer)
+  +pearlescent*(.105+.23*shallow+.62*glimmer));
 `;
 function material(T,tex,uniforms,fin,small){
   const m=new T.MeshStandardMaterial({map:tex,vertexColors:true,side:T.DoubleSide,roughness:fin?.57:.49,metalness:.035,
     transparent:fin,depthWrite:!fin});
   m.forceSinglePass=true;
-  m.customProgramCacheKey=()=>small?'reef-school-skin-v5':'reef-hero-skin-v5';
+  m.customProgramCacheKey=()=>small?'reef-school-skin-v17':'reef-hero-skin-v17';
   m.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
     shader.vertexShader=vertexRig+shader.vertexShader

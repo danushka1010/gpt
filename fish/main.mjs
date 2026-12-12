@@ -1,4 +1,4 @@
-import {makeSharkPack} from "./shark_pack.mjs?v=10";
+import {makeSharkPack} from "./shark_pack.mjs?v=17";
 import {makeFisher} from "./fisher.mjs?v=16";
 import {createUI} from "./ui.mjs?v=16";
 import {installOptics} from "./optics.mjs?v=10";
@@ -6,16 +6,16 @@ import {makeSplashes} from "./splash.mjs?v=13";
 import {makeSediment} from "./sediment.mjs?v=10";
 import {makePredation} from "./predation.mjs?v=11";
 import {makeBites} from "./bites.mjs?v=13";
-import {makePredator} from "./predator.mjs?v=10";
+import {makePredator} from "./predator.mjs?v=17";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
-import {makeContacts} from "./contact.mjs?v=16";
+import {makeContacts} from "./contact.mjs?v=17";
 import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=14";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");
 const KEY="quiet-reef.settings.v1";
-const MAKO=8, WHALE=9, SAIL=10, APEX=11, FISHER_HURT=15, SPECIES_COUNT=11;
+const MAKO=8, WHALE=9, SAIL=10, APEX=11, TERRAIN_HURT=14, FISHER_HURT=15, SPECIES_COUNT=11;
 const isShark=species=>species===4||species===MAKO||species===WHALE;
 // cruise, burst (m/s), propulsion and coasting response, yaw response, clearance, draft
 const SWIM=[
@@ -184,7 +184,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=16"),import("./fish.mjs?v=16")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=17"),import("./fish.mjs?v=17")]);
   ui.setFishStats(FISH_SPECIES.map(({length},id)=>[length,...SWIM[id].slice(0,2)]));
   renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:"high-performance",alpha:false});
   if(!renderer.capabilities.isWebGL2)throw Error("WebGL2 unavailable");
@@ -425,8 +425,13 @@ async function setup(){
       peerHealth=clamp(Math.ceil(packet.health),0,100);
       peerAttack=packet.hurtBy??0;
       if(other){
-        if(peerHealth===100)skin.clear(other);
+        if(peerHealth===100){skin.clear(other);skin.ageScuff(other,0,true);}
         else skin.heal(other,peerHealth);
+        // The room already sends the damage source, health and pose. A
+        // terrain scrape is not a bite and does not encode a missing chunk.
+        if(peerHealth<was&&peerAttack===TERRAIN_HURT&&other.root.visible){
+          skin.scuff(other,-Math.sin(packet.yaw),-Math.cos(packet.yaw),1.42);
+        }
       }
       if(peerHealth===0&&was>0){
         peerDeath=true;
@@ -528,13 +533,46 @@ async function setup(){
     return false;
   }
   let gliding=false,manualPassage=false,lastScuff=-10;
+  let lastImpact=-10,lastSolid=-10;
   // A point query should not reuse the heavier camera/spawn clearance.
   // Body sections check the rest of the fish against the physical geometry.
   const playerGap=clear=>clamp(clear*.45,.16,.48);
   const playerPad=clear=>clamp(clear*.10,.045,.105);
   const playerOpen=(x,y,z,clear)=>reef.canSwim(x,y,z,playerPad(clear),playerGap(clear));
+  function strikeSolid(nx,nz,x,z,part){
+    // Only a new encounter counts. Pressing against the same wall cannot
+    // retrigger the brake or drain HP, even after the damage timer expires.
+    const fresh=tick-lastSolid>.58;
+    lastSolid=tick;
+    if(!fresh||tick-lastImpact<1.55||airborne||wetEntry>0||health<=0||liftHeld)return false;
+    const vertical=!nx&&!nz,[cruise,burst]=SWIM[options.fish];
+    const threshold=Math.min(vertical?6:Infinity,Math.max(5.4,cruise+.72,Math.min(9.4,burst*.65)));
+    const pace=velocity.length();
+    if(pace<threshold)return false;
+    let impact=vertical?Math.abs(velocity.y):-(velocity.x*nx+velocity.z*nz);
+    if(!vertical){
+      // A 2-D wall normal overestimates the blow when a shallow seabed
+      // rises into a fast swimmer. Resolve that contact in 3-D instead.
+      const sx=x+(part?.x??0),sz=z+(part?.z??0),gap=part?.h??playerGap(SWIM[options.fish][5]);
+      if(p.y+(part?.y??0)<=reef.height(sx,sz)+gap+.001){
+        const gx=(reef.height(sx+.09,sz)-reef.height(sx-.09,sz))/.18;
+        const gz=(reef.height(sx,sz+.09)-reef.height(sx,sz-.09))/.18;
+        impact=(gx*velocity.x+gz*velocity.z-velocity.y)/Math.hypot(gx,1,gz);
+      }
+    }
+    if(impact<Math.max(threshold,pace*.64))return false;
+    const severity=clamp((impact-threshold)/((vertical?7.7:burst)-threshold),0,1);
+    lastImpact=lastScuff=tick;
+    if(tick>=protectedUntil)mildEventHit(2+Math.round(4*severity),"Удар",TERRAIN_HURT);
+    skin.scuff(fish,vertical?-Math.sin(heading):nx,vertical?-Math.cos(heading):nz,1.42);
+    // Spend the impulse without a sideways turn. The small recoil is
+    // integrated by normal swept movement and never pushes through rock.
+    stroke.set(0,0,0);
+    if(vertical)velocity.multiplyScalar(.22).y=0;
+    else velocity.set(nx*(.9+.55*severity),velocity.y*.22,nz*(.9+.55*severity));
+    return true;
+  }
   function moveHorizontal(dt,clear){
-    // Slide along actual solids; neither add a kick nor pick a turning side.
     // Keep the centre test in the narrow passage, where wide fin feelers
     // would otherwise block a visibly clear line.
     // Only dry ground is a shoreline limit. A metre of draw-ahead clearance
@@ -542,7 +580,7 @@ async function setup(){
     const swimOK=(x,z)=>reef.height(x,z)<level(x,z)-.035&&playerOpen(x,p.y,z,clear)&&
       ((manualPassage&&clearArchLine(x,p.y,z,x-p.x,z-p.z))||contacts.clearStep(x,p.y,z));
     const was=Math.hypot(velocity.x,velocity.z);
-    gliding=contacts.slide(velocity,steer,dt,swimOK);
+    gliding=contacts.slide(velocity,steer,dt,swimOK,strikeSolid);
     const hit=gliding?contacts.wallNormal?.():null;
     if(hit&&!airborne&&was>1.25&&tick-lastScuff>1.15){
       lastScuff=tick;
@@ -553,7 +591,7 @@ async function setup(){
     const t=contacts.fraction(0,ny-p.y,0);
     const next=p.y+(ny-p.y)*t;
     if(playerOpen(p.x,next,p.z,clear)&&contacts.clearStep(p.x,next,p.z))p.y=next;
-    else return false;
+    else {strikeSolid(0,0);return false;}
     return t===1;
   }
   function stirAtPoint(position,yaw,power,manual=false){
@@ -763,11 +801,11 @@ async function setup(){
     if(lobby.role()==="host")requestRoomEvent(evt.kind,evt.target);
     else startRoomEvent(evt);
   };
-  function mildEventHit(amount,label){
+  function mildEventHit(amount,label,cause=APEX){
     if(health<=1||amount<=0)return;
     const d=Math.min(health-1,amount);
     health-=d;lastHurt=tick;healAfter=tick+4.3;damageTaken+=d;
-    hurtSerial=(hurtSerial+1)&15;hurtBy=APEX;wound=null;
+    hurtSerial=(hurtSerial+1)&15;hurtBy=cause;wound=null;
     ui.actionFeedback?.(label+" · −"+Math.ceil(d),850,true);
     splashSound(.31);
   }
@@ -874,6 +912,7 @@ async function setup(){
       }
     }
     p.copy(at);lastPosition.copy(p);velocity.set(0,0,0);heading=0;pitch=0;roll=0;speed=0;turnRate=0;
+    lastImpact=lastSolid=lastScuff=-10;contacts.resetWall();
     resetMotion();
     cameraMouse.yaw=0;cameraMouse.pitch=.015;cameraMouse.length=CHASE[options.fish];snapCamera=true;
     airborne=false;airCrossed=false;canBreach=true;waitBreach=wetEntry=0;breachCount=0;waterEntries=0;
@@ -931,7 +970,9 @@ async function setup(){
     steer.set(0,0,0).addScaledVector(vf,z).addScaledVector(side,x);
     if(vertical)steer.y=vertical*Math.max(.83,Math.abs(steer.y));
     if(steer.lengthSq()>1)steer.normalize();
-    steer.multiplyScalar(gain);
+    // A short recovery, not a steering lock. Keep input direction intact
+    // while thrust ramps back up, independently of frame rate.
+    steer.multiplyScalar(gain*clamp((tick-lastImpact)/.28,.04,1));
     lastPosition.copy(p);
     contacts.pose(options.fish,heading,pitch,roll);
     if(!airborne){
@@ -993,7 +1034,7 @@ async function setup(){
     const hspeed=Math.hypot(velocity.x,velocity.z), yawBefore=heading;
     if(!gliding&&tick-biteAt<.18){
       yawMotion.v=0;heading=turn(heading,attackYaw,easing(13,dt));
-    }else if(manualPassage||gliding){
+    }else if(manualPassage||gliding||tick-lastImpact<.42){
       // A tight arch can clip one component of velocity. Never mistake that
       // collision response for a request to turn into the side of the arch.
       if(x||z)heading=followAngle(yawMotion,heading,Math.atan2(steer.x,steer.z),yawRate*2,Math.min(6.5,1.7+yawRate*.77),dt);
@@ -1057,6 +1098,7 @@ async function setup(){
         const rawTurn=clamp(unitAngle(m.yaw-(other.previousYaw??m.yaw))/Math.max(dt,.005),-2.6,2.6);
         const turnOther=other.bendRate=lerp(other.bendRate??0,rawTurn,easing(9,dt));
         other.previousYaw=m.yaw;other.root.rotation.z=-.11*turnOther;
+        skin.ageScuff(other,dt);
         other.update(dt,m.speed,t,{turn:turnOther,pitch:m.pitch,outOfWater:!wet,bite:Math.max(biteAnim(tick-peerBiteAt),feeding.jaw(other.root,tick))});
         if(wet&&m.speed>1.9&&tick-peerWakeAt>.31&&other.root.position.distanceToSquared(p)<32*32){peerWakeAt=tick;stirAtPoint(other.root.position,m.yaw,.26);}
       }else if(other)other.root.visible=false;

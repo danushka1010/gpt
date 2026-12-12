@@ -259,7 +259,10 @@ const colorStage=`
     scales=mix(scales,vec3(.028,.041,.058)+vec3(.124,.132,.131)*(1.-smoothstep(.035,.96,v)),smoothstep(.803,1.02,s));
     scales*=.941+.118*sfCloud.b+.105*(sfGrain.r-.5)+(.21*thread+.17*tile.x-.07)*resolved*(1.-face);
     sfShine=clamp((1.-.64*face)*(.32+.66*flank+.34*pigment),0.,1.);
-    sfRelief=(thread-.14)*resolved*.48+.26*(sfGrain.r-.5);
+    vec3 crystal=dermalLamina(vec2(s,vSF.w)*vec2(212.,184.)+.11*sfGrain.rg,.77);
+    scales*=1.+(.22*crystal.y+.31*crystal.z)*(1.-face);
+    scales+=vec3(.026,.075,.096)*crystal.y*flank;
+    sfRelief=(thread-.14)*resolved*.48+.26*(sfGrain.r-.5)+.32*crystal.x*(1.-face);
     sfGloss=.72;
     diffuseColor.rgb*=scales;
   }else if(sfKind>1.5&&sfKind<2.5){
@@ -286,9 +289,17 @@ const colorStage=`
     albedo+=vec3(.001,.028,.082)*pow(max(0.,sin(3.4*v+.13*u)),4.);
     albedo+=vec3(.008,.064,.106)*halo*membrane;
     albedo=mix(albedo,vec3(.0009,.003,.014),.96*spot*membrane);
-    albedo+=vec3(.013,.091,.153)*(.44+.55*v)*spine;
+    float veinAxis=2.62*u+v*(2.8+.45*sin(.29*u))+.55*sin(9.2*v);
+    float crossVein=(1.-smoothstep(.035,.138+.30*fwidth(veinAxis),abs(fract(veinAxis+.5)-.5)));
+    crossVein*=1.-smoothstep(.35,.88,fwidth(veinAxis));
+    albedo+=vec3(.010,.044,.072)*crossVein*membrane;
+    albedo+=vec3(.013,.115,.189)*(.44+.55*v)*spine;
     albedo=mix(albedo,vec3(.021,.31,.56),.84*rim);
-    sfRelief=.46*spine+.028*sfGrain.r;
+    float chord=65.*v+.81*sin(.27*u+6.*v);
+    float joins=(1.-smoothstep(.07,.23+fwidth(chord),abs(fract(chord+.5)-.5)))*(1.-smoothstep(.27,.83,fwidth(chord)));
+    albedo*=1.-.16*spine*joins;
+    albedo+=vec3(.007,.037,.050)*joins*membrane*(.31+.69*spine);
+    sfRelief=.46*spine+.028*sfGrain.r+.086*joins*membrane;
     sfShine=.20+.47*rim+.255*spine;
     diffuseColor.rgb*=albedo;
   }else if(sfKind>2.5&&sfKind<3.5){
@@ -348,7 +359,26 @@ export function makeSailfish(T){
       attribute vec4 sailWeight;
       attribute vec2 sailFold;
     `+shader.vertexShader.replace('#include <beginnormal_vertex>',normalStage).replace('#include <begin_vertex>',vertexStage);
-    shader.fragmentShader=shaderIO+'uniform sampler2D uSFNoise;\n'+shader.fragmentShader
+    shader.fragmentShader=shaderIO+`
+vec3 dermalLamina(vec2 st,float style){
+  vec2 footprint=fwidth(st);
+  float res=1.-smoothstep(.23,1.03,max(footprint.x,footprint.y));
+  vec2 cell=st;
+  cell.x+=.5*mod(floor(cell.y),2.);
+  vec2 id=floor(cell);
+  float seed=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5453);
+  vec2 q=fract(cell)-.5;
+  q.x+=style*q.y*q.y-.075*(seed-.5);
+  float band=.025+.44*max(footprint.x,footprint.y);
+  float dist=length(vec2(q.x*(.94+.24*style),q.y*(1.02-.15*style)));
+  float lip=(1.-smoothstep(.018,.05+band,abs(dist-.35-.031*seed)));
+  lip*=smoothstep(-.36,.30,q.x+.30*q.y*q.y);
+  float crown=1.-smoothstep(.11,.36,dist);
+  float ridge=smoothstep(.04,.69,abs(q.y)*3.)*(1.-smoothstep(.045,.11,abs(q.x-.13*q.y)));
+  float h=(.32*crown+.46*lip+.16*style*ridge)*res;
+  return vec3(h,lip*res,(seed-.5)*crown*res);
+}
+`+'uniform sampler2D uSFNoise;\n'+shader.fragmentShader
       .replace('#include <map_fragment>',colorStage)
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
