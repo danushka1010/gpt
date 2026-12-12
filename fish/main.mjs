@@ -644,12 +644,9 @@ async function setup(){
     if(hit)hurtFrom(packet,hit);
     else impactFor(packet.species,origin,forward,packet.yaw,true);
   };
-  const peerFlagCanvas=document.createElement("canvas");
-  peerFlagCanvas.width=352;peerFlagCanvas.height=80;
-  const pc=peerFlagCanvas.getContext("2d");
-  const peerTex=new T.CanvasTexture(peerFlagCanvas);peerTex.colorSpace=T.SRGBColorSpace;
-  const peerFlag=new T.Sprite(new T.SpriteMaterial({map:peerTex,transparent:true,depthWrite:false,opacity:.94,toneMapped:false,fog:false}));
-  peerFlag.visible=false;scene.add(peerFlag);
+  const peerBadge=document.getElementById("peerBadge"),peerBadgeName=document.getElementById("peerBadgeName"),peerBadgeInfo=document.getElementById("peerBadgeInfo");
+  const badgeSpot=v(),badgeView=v();
+  let badgeWidth=0,badgeHeight=0;
   const glowCanvas=document.createElement("canvas");glowCanvas.width=glowCanvas.height=64;
   const glowCtx=glowCanvas.getContext("2d");
   const radial=glowCtx.createRadialGradient(32,32,1,32,32,32);
@@ -660,16 +657,27 @@ async function setup(){
   const peerGlow=new T.Sprite(new T.SpriteMaterial({map:glowTexture,transparent:true,depthWrite:false,fog:false,toneMapped:false,blending:T.AdditiveBlending,opacity:0}));
   peerGlow.visible=false;scene.add(peerGlow);
   let lastPeerBadge=null;
-  function drawBadge(name){
-    const text=name||"Друг";if(text===lastPeerBadge)return;lastPeerBadge=text;
-    pc.clearRect(0,0,352,80);pc.font="650 28px system-ui";pc.textAlign="center";pc.textBaseline="middle";
-    const w=clamp(pc.measureText(text).width+62,118,344);
-    pc.fillStyle="rgba(4,35,46,0.90)";pc.beginPath();pc.roundRect((352-w)*.5,9,w,60,27);pc.fill();
-    pc.lineWidth=2.1;pc.strokeStyle="#78dfdc";pc.stroke();
-    pc.fillStyle="#ecfff8";pc.fillText(text,176,39,294);
-    peerFlag.scale.set(2.24,.51,1);peerTex.needsUpdate=true;
+  function drawBadge(name,info,far){
+    const text=[name,...info].join(" · "),wasHidden=peerBadge.hidden;
+    if(text!==lastPeerBadge){
+      lastPeerBadge=text;
+      peerBadgeName.textContent=name;
+      peerBadgeInfo.hidden=!info.length;
+      peerBadgeInfo.textContent=info.join(" · ");
+      peerBadge.toggleAttribute("data-low",peerHealth<45);
+    }
+    peerBadge.hidden=false;
+    if(wasHidden||text!==peerBadge.dataset.caption||!badgeWidth){
+      peerBadge.dataset.caption=text;
+      badgeWidth=peerBadge.offsetWidth;badgeHeight=peerBadge.offsetHeight;
+    }
+    const width=canvas.clientWidth,height=canvas.clientHeight;
+    const x=clamp((badgeSpot.x+1)*width*.5,6+badgeWidth*.5,width-6-badgeWidth*.5);
+    const y=clamp((1-badgeSpot.y)*height*.5-5,badgeHeight+6,height-6);
+    peerBadge.style.transform=`translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) translate(-50%,-100%)`;
+    peerBadge.style.opacity=(.96-.18*far).toFixed(2);
   }
-  drawBadge("");
+  window.addEventListener("resize",()=>{badgeWidth=0;});
   const schoolRoot=new T.Group(), school=[];scene.add(schoolRoot);
   if(makeSchoolFish){for(let i=0;i<20;i++){
     const type=i%2?1:3;
@@ -1048,17 +1056,22 @@ async function setup(){
     }else if(other)other.root.visible=false;
   }
   function drawPeerSignal(){
-    peerFlag.visible=peerGlow.visible=false;
-    if(!inRoom||!other?.root.visible||peerHealth<=0||mode==="title")return;
+    peerGlow.visible=false;
+    if(!inRoom||!other?.root.visible||peerHealth<=0||mode!=="play"){
+      peerBadge.hidden=true;return;
+    }
     const loc=other.root.position,d=loc.distanceTo(p),far=clamp((d-16)/22,0,1);
-    const lift=otherSpecies===SAIL?1.43:otherSpecies===WHALE?1.91:otherSpecies===MAKO?1.47:otherSpecies===4?1.17:otherSpecies===5?.52:.87;
-    const range=d>19?" · "+(d<45?Math.round(d):Math.round(d/5)*5)+" м":"";
-    drawBadge((peerName||"Друг")+(peerHealth<100?" · "+Math.ceil(peerHealth)+"%":"")+range);
-    const size=clamp(d/20,.93,8.6);
-    peerFlag.position.copy(loc);peerFlag.position.y+=lift+far*.18*size;
-    peerFlag.scale.set(2.24*size,.51*size,1);
-    peerFlag.material.opacity=lerp(.94,.83,far);
-    peerFlag.visible=d<289;
+    const lift=otherSpecies===SAIL?1.24:otherSpecies===WHALE?1.69:otherSpecies===MAKO?1.27:otherSpecies===4?1.01:otherSpecies===5?.50:.76;
+    badgeSpot.copy(loc);badgeSpot.y+=lift+far*.19;
+    camera.updateMatrixWorld();
+    badgeView.copy(badgeSpot).applyMatrix4(camera.matrixWorldInverse);
+    badgeSpot.project(camera);
+    if(d<289&&badgeView.z<-.38&&Math.abs(badgeSpot.x)<1.035&&Math.abs(badgeSpot.y)<1.075&&badgeSpot.z<1){
+      const info=[];
+      if(peerHealth<100)info.push(Math.ceil(peerHealth)+"%");
+      if(d>19)info.push((d<45?Math.round(d):Math.round(d/5)*5)+" м");
+      drawBadge(peerName||"Друг",info,far);
+    }else peerBadge.hidden=true;
     if(far>.001&&d<269){
       const w=clamp(1.7+d*.051,2.2,12);
       peerGlow.position.copy(loc);peerGlow.scale.set(w,w,1);
@@ -1372,10 +1385,7 @@ async function setup(){
     if(mode==="play"&&health>0){
       contacts.pose(options.fish,heading,pitch,roll);
       contacts.finish(dt,other?.root);
-      if(peerFlag.visible&&other){
-        peerFlag.position.copy(other.root.position);
-        peerFlag.position.y+=otherSpecies===MAKO?1.47:otherSpecies===4?1.17:otherSpecies===5?.52:.87;
-      }
+
     }
     splashes.update(dt,oceanTime,camera);sand.update(dt,tick,camera);bites.update(dt,tick);
     drawPeerSignal();
@@ -1399,7 +1409,7 @@ async function setup(){
       splashes:()=>splashes.inspect?.(),
       passage:()=>({manual:nearArch(p),gliding}),
       admin:()=>({allowed:lobby.adminAllowed(),granted:lobby.granted(),worldTime:lobby.worldTime(),event:eventState?{kind:eventState.kind,target:eventState.target,local:eventState.local,struck:eventState.struck,phase:eventState.fx.inspect().phase}:null,held:liftHeld}),
-      peerSignal:()=>({glow:peerGlow.visible,label:peerFlag.visible,opacity:peerGlow.material.opacity,text:lastPeerBadge}),
+      peerSignal:()=>({glow:peerGlow.visible,label:!peerBadge.hidden,opacity:peerGlow.material.opacity,text:lastPeerBadge}),
       feeding:()=>feeding.inspect(fish.root,tick),
       fauna:()=>preySet.map(s=>({species:s.type,visible:s.actor.root.visible,hp:s.health,pos:s.actor.root.position.toArray(),marks:skin.marks(s.actor)})),
       shy:()=>school.map(({index,individual,shy})=>({index,position:individual.root.position.toArray(),offset:[shy?.x??0,shy?.z??0]})),

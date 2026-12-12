@@ -560,3 +560,27 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .admin-grant{margin-top:7px;padding:7px 10px;border:1px solid #8bc6bb5a;border-radius:9px;}
 .admin-grant[hidden]{display:none;}
 .admin-grant[aria-pressed=true]{color:#ffe3a0;}
+
+/* World-anchored player caption, drawn after the sea regardless of depth. */
+#peerBadge {
+  position:absolute; left:0; top:0; display:flex; align-items:center; gap:5px;
+  height:20px; max-width:157px; padding:0 7px 0 6px; border-radius:7px;
+  pointer-events:none; white-space:nowrap; color:#ecfffb;
+  background:linear-gradient(155deg,#0d3645f2,#041f2ee8);
+  border:1px solid #9ee8e247;
+  box-shadow:0 2px 7px #00172366,inset 0 1px #ecfffb12;
+  font:650 11px/1 system-ui,sans-serif; letter-spacing:.015em;
+  font-variant-numeric:tabular-nums;
+}
+#peerBadge::before {
+  content:""; flex:0 0 4px; width:4px; height:4px; border-radius:50%;
+  background:#80ebd4; box-shadow:0 0 5px #77ffca78;
+}
+#peerBadgeName { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+#peerBadgeInfo { flex:none; color:#b9dcd8; font-weight:550; font-size:10px; }
+#peerBadge[data-low]::before { background:#ffc096; box-shadow:0 0 5px #ffab8185; }
+body:not([data-view=play]) #peerBadge { display:none; }
+@media(max-width:570px){
+  #peerBadge { max-width:138px; height:18px; font-size:10px; }
+  #peerBadgeInfo { font-size:9px; }
+}
