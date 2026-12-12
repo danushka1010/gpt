@@ -501,3 +501,25 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 #captureControl{position:absolute;z-index:2;left:50%;top:48%;translate:-50% -50%;max-width:90%;min-height:46px;background:#082b36eb;color:#fff1ce;border-color:#f9d38daa}
 #captureControl[hidden]{display:none}
 @media(pointer:fine){body[data-view=play] #scene{cursor:none}}
+
+#fishTabs{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+#fishTabs .specimen{min-width:0;width:auto;padding-inline:1px}
+#fishTrait{color:#ffe5ad;font:500 clamp(10px,1.05vw,13px)/1.21 system-ui;margin-top:4px;max-width:100%;text-wrap:balance}
+#combatHud{position:absolute;bottom:max(var(--hud-v),env(safe-area-inset-bottom));right:max(var(--hud-h),env(safe-area-inset-right));width:clamp(118px,17vw,174px);color:#e1f5ee}
+#combatHud[hidden]{display:none}
+.health-tag{display:flex;justify-content:space-between;font-size:12px;letter-spacing:.035em;margin-bottom:2px}
+#healthFill{width:100%;height:7px;accent-color:#b0e7c9;appearance:none;border:0;border-radius:20px;overflow:hidden;background:#103140a5}
+#healthFill::-webkit-progress-bar{background:#103140a5}
+#healthFill::-webkit-progress-value{background:linear-gradient(90deg,#5ea6a3,#9be8c2,#d7edab);transition:width .28s}
+#healthFill::-moz-progress-bar{background:#a2dcb3}
+#reefReticle{position:absolute;top:50%;left:50%;width:6px;height:6px;transform:translate(-50%,-50%);border-radius:50%;border:1px solid #ebf6e6b8;box-shadow:0 0 7px #00333f63}
+#reefReticle[data-flash]{width:15px;height:15px;border:2px solid #f2df9d}
+#reefReticle[data-flash=hurt]{border-color:#ffc099}
+#reefActionHint{position:absolute;bottom:var(--hud-v);left:50%;translate:-50% 0;color:#fff4d6;font-size:clamp(11px,1.2vw,14px);padding:4px 10px;white-space:nowrap;background:#06252f71;border-radius:20px;border:1px solid #ccf1ed24}
+#actionFeed{position:absolute;top:54.5%;left:50%;translate:-50% 0;color:#ffebbd;font-weight:650;font-size:14px;text-shadow:0 1px 7px #001b2d}
+.float-actions{position:absolute;right:max(24px,env(safe-area-inset-right));bottom:calc(var(--space) + (var(--key) * 2) + 22px);display:flex;gap:11px;pointer-events:none}
+.float-actions button{pointer-events:auto;touch-action:none;display:grid;place-items:center;width:var(--key);height:var(--key);border-radius:50%;background:#06232d96;border:1px solid #ddfff671;color:#eaf3ec}
+.float-actions button.ready{border-color:#ffe2a8;color:#ffe2a8}
+@media (max-width:570px){#fishTabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px 7px}#fishTabs .specimen{height:clamp(29px,8.3vw,38px);min-height:0}#fishTabs .specimen svg{max-height:30px}}
+@media (max-height:460px) and (orientation:landscape){#fishTrait{display:none}#fishTabs{gap:2px}}
+@media (pointer:coarse){#combatHud{bottom:calc(max(20px,env(safe-area-inset-bottom)) + clamp(96px,min(29vw,29vh),144px) + 90px)}}

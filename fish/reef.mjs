@@ -580,7 +580,7 @@ class Batch{
 
 function buildWorld(T,scene,sun,mat){
   let rand=rng(3810016);const pick=a=>a[Math.floor(rand()*a.length)],angle=()=>rand(0,tau);
-  const {size,W,step,Y,M,mesas,ground:home}=bathymetry(), O=new Batch(), white=[1,1,1];
+  const {size,W,step,Y,M,mesas,ground:home,kind:homeKind}=bathymetry(), O=new Batch(), white=[1,1,1];
   const outside=outerBath();
   const ground=(x,z)=>Math.abs(x)<64&&Math.abs(z)<64?home(x,z):outside.floor(x,z);
   const diffuse=512,shadow=new Uint8Array(diffuse*diffuse*4).fill(255),shadeMap=tex(T,shadow,diffuse,false);
@@ -652,6 +652,12 @@ function buildWorld(T,scene,sun,mat){
       if(r<1)y=Math.max(y,base+h*(1.-.56*r*r));
     }
     return y;
+  }
+  function sandAt(x,z){
+    const y=ground(x,z);
+    if(height(x,z)>y+.09)return 0;
+    const bedRock=Math.abs(x)<64&&Math.abs(z)<64?homeKind(x,z):reefRock(x,z,y);
+    return 1-smooth(.10,.89,bedRock);
   }
   function canSwim(x,y,z){
     if(!(y>height(x,z)+.50)||hitLandmark(x,y,z))return false;
@@ -1351,7 +1357,7 @@ function buildWorld(T,scene,sun,mat){
     [-16.3,-6.8,-18.7,'Янтарная отмель'],
     [0,-9.1,29.5,'Бирюзовый пролив']
   ].map(([x,y,z,label])=>({x,y:Math.max(y,height(x,z)+1.6),z,label}));
-  return {height,canSwim,sites,details,terrainTiles,stream,bubbles};
+  return {height,sandAt,canSwim,sites,details,terrainTiles,stream,bubbles};
 }
 
 // Motes are anchored in world space and wrap beyond their visibility range.
@@ -1556,7 +1562,7 @@ export function createReef(THREE,scene){
   }));
   water.name='Риф · окно Снеллиуса';water.frustumCulled=false;water.renderOrder=99;scene.add(water);
   const mat=new T.ShaderMaterial({vertexShader:reefVertex,fragmentShader:reefFragment,side:T.DoubleSide,uniforms});
-  const {height,canSwim,sites,details,terrainTiles,stream,bubbles}=buildWorld(T,scene,sun,mat);
+  const {height,sandAt,canSwim,sites,details,terrainTiles,stream,bubbles}=buildWorld(T,scene,sun,mat);
   const dust=plankton(T,scene,uniforms,height,bubbles);
   function setLowQuality(low){
     uniforms.uLow.value=!!low;
@@ -1577,5 +1583,5 @@ export function createReef(THREE,scene){
       m.visible=m.geometry.boundingSphere.center.distanceToSquared(camera.position)<(low?4900:8100);
     }
   }
-  return {height,canSwim,update,sites,setLowQuality,region,zoneAt:region};
+  return {height,sandAt,canSwim,update,sites,setLowQuality,region,zoneAt:region};
 }

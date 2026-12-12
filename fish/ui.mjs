@@ -36,9 +36,26 @@ const species = [
     <path fill="#d4e2df" d="M37 32Q45 37 51 47L47 47L30 35Z"/>
     <path fill="#233541" d="M41 14Q46 10 51 9L49 15Z M88 19Q92 15 98 14L94 20Z M86 41L90 41L91 46Q88 46 86 41Z M44 44L49 44L51 47L47 47Z"/>
     <path fill="none" stroke="#3c5560" stroke-width="1.2" d="M20 28Q24 32 21 35M23 27Q27 31 24 35M26 27Q30 31 27 35M29 27Q33 31 30 35M32 27Q36 31 33 35M7 34Q10 36 14 34"/>
-    <circle cx="13" cy="30.5" r="1.95" fill="#132936"/><circle cx="12.7" cy="29.8" r=".67" fill="#f6ffff"/>`]
+    <circle cx="13" cy="30.5" r="1.95" fill="#132936"/><circle cx="12.7" cy="29.8" r=".67" fill="#f6ffff"/>`],
+  ["Синепятнистый скат","Taeniura lymma",`
+    <path fill="url(#prism5)" d="M22 28Q27 16 44 12Q61 8 70 20Q76 30 68 40Q61 48 47 46Q31 43 22 35L8 40Q2 40 4 37L20 31Z"/>
+    <path fill="#61c9ff" d="M31 26a2.4 2.4 0 1 1 4.8 0 2.4 2.4 0 1 1-4.8 0M42 19a2 2 0 1 1 4 0 2 2 0 1 1-4 0M48 33a2.8 2.8 0 1 1 5.6 0 2.8 2.8 0 1 1-5.6 0M37 36a1.6 1.6 0 1 1 3.2 0 1.6 1.6 0 1 1-3.2 0M61 28a1.7 1.7 0 1 1 3.4 0 1.7 1.7 0 1 1-3.4 0"/>
+    <path fill="none" stroke="#fdeda2" stroke-width="2" d="M59 18Q72 22 70 27M63 42Q72 37 72 33"/><circle cx="64.4" cy="23" r="2.1" fill="#161e23"/><circle cx="64.9" cy="23.3" r=".6" fill="#fbffe9"/>`],
+  ["Рыба-попугай","Scarus quoyi",`
+    <path fill="#e97563" d="M14 30L3 16Q5 30 3 44L17 35Z M29 15L45 9L63 18Z M28 42L48 51L63 40Z"/>
+    <path fill="url(#prism6)" d="M12 30Q22 19 41 14Q65 9 87 24Q93 32 86 38Q68 49 45 44Q24 41 12 34Z"/>
+    <path d="M35 21q-5 8-1 17M45 18q-5 10-1 22M57 17q-5 10-1 25M69 20q-6 10-2 17" fill="none" stroke="#f4b17b" stroke-width="2.2" opacity=".75"/>
+    <path fill="#e5f8c9" d="M84 27Q94 29 94 34L87 38L85 34Z"/>
+    <circle cx="79" cy="26" r="3.0" fill="#1b2732" stroke="#ffd989" stroke-width="1.3"/><circle cx="79.9" cy="25.2" r=".75" fill="white"/>`],
+  ["Жёлтый кузовок","Ostracion cubicus",`
+    <path fill="#e9b741" d="M23 27L7 23V41L24 35Z M46 16L54 9L62 20Z"/>
+    <path fill="url(#prism7)" d="M22 21Q28 14 47 15L69 17Q83 20 86 33L79 44L51 48L25 42Q18 34 22 21Z"/>
+    <path fill="#2a322a" d="M28 24a2.6 2.6 0 1 1 5.2 0 2.6 2.6 0 1 1-5.2 0M46 23a2.8 2.8 0 1 1 5.6 0 2.8 2.8 0 1 1-5.6 0M59 26a2.4 2.4 0 1 1 4.8 0 2.4 2.4 0 1 1-4.8 0M30 36a2.7 2.7 0 1 1 5.4 0 2.7 2.7 0 1 1-5.4 0M48 39a2.6 2.6 0 1 1 5.2 0 2.6 2.6 0 1 1-5.2 0M65 37a2.4 2.4 0 1 1 4.8 0 2.4 2.4 0 1 1-4.8 0"/>
+    <path fill="#d79e2e" d="M48 30Q40 39 54 36Z"/><ellipse cx="86" cy="34" rx="5" ry="3" fill="#f4cd52"/>
+    <circle cx="75" cy="26" r="3.3" fill="#202623" stroke="#fbe99b" stroke-width="1.2"/><circle cx="76.1" cy="25" r=".78" fill="white"/>`]
 ];
-const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"]];
+const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"]];
+const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф"];
 const $=id=>document.getElementById(id);
 const setText=(id,value)=>{
   if(value===undefined || value===null) return;
@@ -60,7 +77,15 @@ export function createUI(callbacks={}) {
   const pressed=new Set();
   const help=$("help"), input=$("roomInput"), output=$("roomCode");
   const profileDialog=$("profileDialog"), weatherDialog=$("weatherDialog"), nickInput=$("nickInput");
-  let savedNick="";
+  let savedNick="",actionTimer;
+  function actionFeedback(text,duration=450,hurt=false){
+    setText("actionFeed",text);
+    const marker=$("reefReticle");marker.dataset.flash=hurt?"hurt":"hit";
+    clearTimeout(actionTimer);
+    actionTimer=setTimeout(()=>{delete marker.dataset.flash;setText("actionFeed","");},duration);
+  }
+  $("stirBtn").onclick=()=>callbacks.onStir?.();
+  $("biteBtn").onclick=()=>callbacks.onBite?.();
   function setNickname(n){
     savedNick=n||"";
     setText("menuNick",savedNick||"Ник");
@@ -102,7 +127,7 @@ export function createUI(callbacks={}) {
     if(!species[i] || i===active) return;
     active=i;
     setText("species",species[i][0]);
-    setText("latin",species[i][1]);
+    setText("latin",species[i][1]);setText("fishTrait",traits[i]);
     Array.from($("fishTabs").children).forEach((button,n)=>button.setAttribute("aria-pressed",String(n===i)));
   }
   function choose(index){
@@ -138,7 +163,11 @@ export function createUI(callbacks={}) {
     setText("waitLabel",state==="connecting"?"Подключение…":role==="guest"?"Ждём ведущего":"Ждём друга");
     if(state==="error" && (view==="play" || view==="pause")) notify(text);
   }
-  function setStatus({depth,speed,score,total,peer,goal,quality,sound:audio}={}){
+  function setStatus({depth,speed,score,total,peer,goal,quality,sound:audio,health=null,canStir=false,canChew=false}={}){
+    $("combatHud").hidden=health==null;
+    if(health!=null){$("healthFill").value=health;setText("healthNumber",health);}
+    $("stirBtn").classList.toggle("ready",!!canStir);
+    setText("reefActionHint",canStir?"F · Взворошить песок":canChew?"ЛКМ · Укусить / обгрызть риф":"ЛКМ · Укусить");
     if(depth!=null) setText("depth",metric(depth));
     if(speed!=null) setText("speed",metric(speed));
     setText("score",score);setText("total",total); 
@@ -325,5 +354,5 @@ export function createUI(callbacks={}) {
   window.addEventListener("blur",stopTouch);
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
   setLobby();setSpecies(0);setView("title");
-  return {setNickname,setWeather,setWeatherAccess,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,notify,fatal};
+  return {actionFeedback,setNickname,setWeather,setWeatherAccess,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,notify,fatal};
 }

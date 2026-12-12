@@ -6,7 +6,10 @@ export const FISH_SPECIES = Object.freeze([
   {id:1, name:'Голубой хирург', color:'#3586ff', length:2.16, latin:'Paracanthurus hepatus'},
   {id:2, name:'Крылатка',        color:'#c55c38', length:2.14, latin:'Pterois volitans'},
   {id:3, name:'Мавританский идол', color:'#ffcc32', length:1.94, latin:'Zanclus cornutus'},
-  {id:4, name:'Рифовая акула', color:'#8fa7b2', length:3.51, latin:'Carcharhinus melanopterus'}
+  {id:4, name:'Рифовая акула', color:'#8fa7b2', length:3.51, latin:'Carcharhinus melanopterus'},
+  {id:5, name:'Синепятнистый скат', color:'#39caff', length:2.51, latin:'Taeniura lymma'},
+  {id:6, name:'Рыба-попугай', color:'#39dcaf', length:2.31, latin:'Scarus quoyi'},
+  {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:1.60, latin:'Ostracion cubicus'}
 ].map(Object.freeze));
 
 const {sin,cos,pow,abs,sqrt,PI,max,min,floor,exp}=Math, TAU=2*PI;
@@ -78,6 +81,7 @@ function paint(a,b,t){
   return (((a>>16)*v+(b>>16)*u+.5)|0)<<16|((((a>>8)&255)*v+((b>>8)&255)*u+.5)|0)<<8|(((a&255)*v+(b&255)*u+.5)|0);
 }
 function albedo(id,z,y,dust){
+  if(id===6)return quoyPigment(z,y,dust);
   const wing=abs(y),f=z+.0027*sin(y*74+sin(z*53))+.0015*dust;
   if(id===0){
     let c=paint(0xff8520,0xfb4e08,smooth(-.21,.17,y));
@@ -136,20 +140,179 @@ function albedo(id,z,y,dust){
 const fine=x=>{const q=x*x;return q>10.?0.:1./(1.+q*(1.+q*(.5+q*(.16667+.056*q))))};
 const eyeFalloff=[0x894023,0x162b5f,0x663328,0x21212c];
 const glintTint=[0xffdfa0,0x83d8fe,0xffedbd,0xffeabf];
+// Scarus quoyi: tall forehead, broad grinding plates and stocky peduncle.
+const quoy={eye:[.727,.137,.073],iris:[0x257874,0xf8a153],gill:.456,scale:.052,
+  profile:[[-.766,.001,.003,.018],[-.748,.048,.08,.018],[-.683,.066,.105,.023],
+    [-.562,.082,.135,.018],[-.417,.115,.209,.018],[-.229,.167,.275,.009],
+    [-.032,.214,.315,.003],[.211,.239,.351,.007],[.406,.249,.353,.009],
+    [.575,.243,.331,.007],[.712,.222,.301,-.004],[.828,.194,.26,-.026],
+    [.923,.166,.207,-.044],[1.003,.135,.137,-.072],[1.052,.100,.091,-.094],
+    [1.077,.053,.054,-.101],[1.082,.002,.001,-.105]]};
+// Large chevron-edged scales, turquoise streaks around the mouth and eye,
+// and an unscaled cheek. Pigment and relief share the same curved lattice.
+function quoyPigment(z,y,dust){
+  const k=y+.005*sin(z*12+13*y)+.0015*dust;
+  let c=paint(0x048789,0x42d1ab,smooth(.32,.003,k));
+  c=paint(c,0x78d6a7,smooth(.14,-.23,k)*.65);
+  c=paint(c,0xf7c284,smooth(-.135,-.365,k)*.72);
+  c=paint(c,0x255d64,smooth(.16,.341,k)*.65);
+  c=paint(c,0x1e847c,smooth(-.46,-.77,z));
+  const g=.454+.128*(k*2.7)**2+.004*sin(40*k);
+  const face=smooth(g-.048,g+.042,z);
+  if(face>0){
+    let cheek=paint(0x23c8a2,0x397887,smooth(-.106,.27,k));
+    cheek=paint(cheek,0xf29968,smooth(-.093,-.32,k));
+    const stripe=k+.175-.045*sin(8.5*z-1.77)-.016*sin(24*z-4.82);
+    const jaw=smooth(.032,.008,abs(stripe))*.89;
+    const cheekband=k-.013-.058*sin(9*z-.96)+.19*(z-.55);
+    const brow=k-.146-.037*sin(11*z+1.29)+.64*(z-.69);
+    const arc=k-.21+.5*(z-.688);
+    const ribbon=min(abs(cheekband)-.016,abs(brow)-.018,abs(arc)-.013,abs(stripe+.064)-.013);
+    cheek=paint(cheek,0x564977,smooth(.023,-.01,ribbon)*.72);
+    cheek=paint(cheek,0xdb6374,smooth(.006,-.007,ribbon));
+    cheek=paint(cheek,0xf9b679,smooth(-.009,-.018,ribbon)*.78);
+    cheek=paint(cheek,0x58ebd3,jaw);
+    const orbit=Math.hypot(z-.727,k-.137);
+    cheek=paint(cheek,0x214b65,smooth(.107,.067,orbit));
+    cheek=paint(cheek,0x70e7c6,fine((orbit-.101)*120)*.78);
+    const beak=Math.hypot(z-1.078,(k+.102)*.84);
+    cheek=paint(cheek,0x168279,smooth(.176,.103,beak));
+    cheek=paint(cheek,0x39dfcc,smooth(.114,.101,beak));
+    c=paint(c,cheek,face);
+  }
+  return c;
+}
+const rayPlan={profile:[
+  [-.622,.001,0,0],[-.60,.138,0,0],[-.55,.317,0,0],[-.452,.583,0,0],
+  [-.318,.826,0,0],[-.159,.978,0,0],[0,1.024,0,0],[.137,.992,0,0],
+  [.274,.886,0,0],[.443,.704,0,0],[.621,.515,0,0],[.764,.319,0,0],
+  [.822,.178,0,0],[.849,.049,0,0],[.851,.001,0,0]
+]};
+const boxPlan={profile:[
+  [-.482,.001,.002,.014],[-.475,.046,.041,.015],[-.433,.052,.054,.013],
+  [-.374,.054,.061,.009],[-.293,.079,.093,.002],[-.219,.153,.169,-.019],
+  [-.133,.204,.226,-.039],[-.034,.244,.264,-.048],[.117,.273,.294,-.048],
+  [.25,.275,.299,-.044],[.378,.261,.292,-.042],[.469,.239,.265,-.057],
+  [.561,.198,.206,-.093],[.618,.159,.158,-.136],[.678,.099,.102,-.177],
+  [.718,.069,.061,-.185],[.738,.047,.039,-.185],[.743,.001,.001,-.186]
+]};
+// Spots are centred in a jittered triangular lattice, then rasterized
+// in tiles. This keeps them separated and lets small specks resolve under
+// magnification without evaluating the whole field at each texel.
+function spotLattice(step,isRay){
+  const cells=new Map(),d=step*.897;
+  for(let v=-10;v<=10;v++)for(let u=-10;u<=10;u++){
+    const x=(u+.4*(v&1)+.37*(noise(u,77+v)-.5))*step;
+    const y=(v+.42*(noise(u,200+v)-.5))*d;
+    const sz=noise(u+11,91+v);
+    if(isRay){
+      if(abs(x)<.21&&y>.335&&y<.676 || abs(x)>min(section(rayPlan,y-.036)[0],section(rayPlan,y+.036)[0])-.052)continue;
+    }else{
+      if(Math.hypot(x-.501,y-.139)<.114 || x>.623 || x<-.251)continue;
+    }
+    const r=isRay?.011+.047*sz**1.08:.013+.023*sz;
+    for(let i=u-1;i<=u+1;i++)for(let j=v-1;j<=v+1;j++){
+      const key=i+j*64;
+      if(!cells.has(key))cells.set(key,[]);
+      cells.get(key).push([x,y,1/(r*r)]);
+    }
+  }
+  return (x,y)=>{
+    const local=cells.get(floor(x/step+.5)+64*floor(y/d+.5));
+    if(!local)return 3;
+    let dist=9;
+    for(let n=0;n<local.length;n++){
+      const p=local[n],dx=p[0]-x,dy=p[1]-y;
+      dist=min(dist,(dx*dx+dy*dy)*p[2]);
+    }
+    return sqrt(dist);
+  };
+}
+function spottedSkin(T,id){
+  const ray=id===5,w=ray?832:560,h=ray?608:456;
+  const data=new Uint8Array(w*h*4),spots=spotLattice(ray?.154:.131,ray);
+  const tex=new T.DataTexture(data,w,h,T.RGBAFormat,T.UnsignedByteType);
+  tex.name=FISH_SPECIES[id].latin+' • ocelli & dermal relief';
+  tex.colorSpace=T.SRGBColorSpace;tex.generateMipmaps=true;
+  tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.anisotropy=4;
+  let column=0;
+  function stripe(i){
+    const x=ray?mix(-1.04,1.04,(i+.5)/w):mix(-.482,.743,(i+.5)/w);
+    for(let j=0;j<h;j++){
+      const y=ray?mix(-.633,.865,(j+.5)/h):mix(-.456,.456,(j+.5)/h);
+      const grain=noise(i,j)-.5,fleck=noise(i>>1,j>>1)-.5;
+      const warp=sin(27*x+22*y)*sin(33*y-14*x);
+      const dot=spots(x,y)+.014*grain+.022*sin(63*x+.96*sin(28*y))+.021*warp;
+      let c,k,relief;
+      if(ray){
+        const edge=abs(x),spine=fine(x*5.1);
+        const band=fine((edge-.139-.105*gauss(y*3))*26);
+        const speck=smooth(.84,.999,noise(i>>1,j>>2))*.074;
+        c=paint(0xd3a962,0x8e6a37,.215+.285*spine+.13*warp+.122*sin(x*9-y*7));
+        const channels=sin(28*x+3.17*sin(7.3*y+1.04*sin(3.42*x)))*sin(23*y+1.2*sin(7*x));
+        c=paint(c,0x765933,.113*smooth(.502,1.,channels));
+        c=paint(c,0xdfcf87,smooth(.589,1.05,edge)*.71);
+        c=paint(c,0x917040,.42*band);
+        c=paint(c,0xf7cb89,smooth(1.54,1.16,dot)*.49);
+        c=paint(c,0x143f6b,smooth(1.16,.978,dot));
+        c=paint(c,0x027eee,smooth(.99,.789,dot));
+        c=paint(c,0x3cddff,smooth(.849,.12,dot)*(.77+.12*warp));
+        const streak=abs(x)-(.072+.29*(y+.574));
+        c=paint(c,0x0fb7e5,fine(streak*91)*smooth(-.285,-.586,y)*.825);
+        const lines=sin(edge*75+103*y+1.9*sin(x*7-y*3.5));
+        k=1+.066*grain+.033*fleck+.025*warp+.024*lines*smooth(.32,.88,edge)-speck;
+        relief=.49+.144*grain+.081*fleck+.043*lines+.09*fine((dot-1.04)*8);
+      }else{
+        // Hexagonal scutes in a staggered array, with a raised pale bevel.
+        const b=(y+.007*sin(15*x))/ .0508,jb=floor(b),dy=abs(b-jb-.5);
+        const a=x/.0586+.5*(jb&1),dx=abs(a-floor(a)-.5);
+        const edge=max(dx,.5*dx+.75*dy);
+        const chisel=fine((edge-.483)*58),lip=fine((edge-.434)*34);
+        const row=noise(floor(a),jb)-.5;
+        c=paint(0xfcb119,0xffe12e,smooth(-.38,.22,y));
+        c=paint(c,0xff8621,.45*smooth(.359,.70,x));
+        c=paint(c,0xffef93,smooth(-.306,-.457,y));
+        c=paint(c,0xf3c537,smooth(-.183,-.36,x));
+        c=paint(c,0xfff38c,smooth(1.63,1.13,dot)*.81);
+        c=paint(c,0x92542b,smooth(1.2,.93,dot));
+        c=paint(c,0x161b28,smooth(1.024,.76,dot));
+        c=paint(c,0x101621,smooth(.65,.23,dot));
+        const armor=smooth(-.262,-.128,x)*smooth(.638,.406,x);
+        k=1+.048*grain+.025*fleck+.023*warp+(.065*row-.079*chisel+.038*lip)*armor;
+        relief=.51+.061*grain+(.122*row-.233*chisel+.129*lip)*armor;
+      }
+      const offset=4*(i+j*w);
+      data[offset]=limit((c>>16)*k+.5,0,255);
+      data[offset+1]=limit((c>>8&255)*k+.5,0,255);
+      data[offset+2]=limit((c&255)*k+.5,0,255);
+      data[offset+3]=limit(relief*255,0,255);
+    }
+  }
+  return {tex,get ready(){return column===w},advance(n=w){
+    if(column===w)return;
+    const last=min(w,column+n);
+    while(column<last)stripe(column++);
+    if(column===w)tex.needsUpdate=true;
+  }};
+}
+
 function prepareSkin(T,id) {
   if(id===4)return blacktipSkin(T);
-  const plan=plans[id], w=768,h=480, data=new Uint8Array(w*h*4),z0=plan.profile[0][0],z1=plan.profile.at(-1)[0];
+  if(id===5||id===7)return spottedSkin(T,id);
+  const plan=id===6?quoy:plans[id], w=768,h=480, data=new Uint8Array(w*h*4),z0=plan.profile[0][0],z1=plan.profile.at(-1)[0];
   let column=0;
   function paintColumn(x){
     const z=mix(z0,z1,(x+.5)/w);
-    const gain=smooth(plan.gill+.07,plan.gill-.04,z)*smooth(z0,z0+.12,z);
+    const scaleArea=smooth(plan.gill+.07,plan.gill-.04,z)*smooth(z0,z0+.12,z);
+    const outline=id===6?section(plan,z):null;
     const lateral=.032+.045*sin(4*z+.9);
     const [ez,ey,er]=plan.eye,face=smooth(plan.gill-.06,ez,z),ridge=gauss((z-plan.gill+.021)*31);
     const arange=(z-ez)/er, fold=gauss((z-plan.gill+.091)*17);
-    const cPlate=eyeFalloff[id],glint=glintTint[id];
+    const cPlate=id===6?0x29565e:eyeFalloff[id],glint=id===6?0x78efd0:glintTint[id];
     const cheekY=ey-.104+.029*sin(z*11.7), chevron=gauss((z-plan.gill-.021)*19);
     for(let y0=0;y0<h;y0++){
       const y=1.2*((y0+.5)/h-.5),salt=noise(x,y0)-.5;
+      const gain=outline?scaleArea*smooth(.996,.746,abs((y-outline[2])/(outline[1]||1))):scaleArea;
       const v=(y-lateral*.54+.0038*sin(z*11.8+12.*y))/plan.scale, row=floor(v),oy=v-row-.5;
       const u=(z+.045*gauss(z*6)-.19*y*y+.003*cos(y*31.))*0.82/plan.scale+.5*(row&1),col=floor(u),ox=u-col;
       const seam=ox+(.75+.32*noise(col,row))*oy*oy+.027*salt,dist=seam-floor(seam);
@@ -161,6 +324,18 @@ function prepareSkin(T,id) {
       const freckle=(noise(x>>1,y0>>1)-.5)*.86+.25*salt;
       let relief=(.29*flake-.325*groove+.21*cell-.168*side+.065*crown-.088*edge)*gain-.14*pit;
       let base=albedo(id,z,y,salt);
+      if(id===6){
+        const ring=smooth(.594,.895,dist)*smooth(.999,.931,dist);
+        const center=fine((dist-.474)*4.8)*fine(oy*2.69);
+        const scaleEdge=gain*smooth(.498,.286,abs(oy));
+        const cap=fine(oy*4.9)*fine((dist-.641)*15);
+        base=paint(base,0x7b4667,scaleEdge*ring*.64);
+        base=paint(base,0xe47478,scaleEdge*smooth(.812,.995,dist)*.74);
+        base=paint(base,0x88e8b7,gain*center*.442);
+        base=paint(base,0xf2ce85,gain*cap*.28);
+        base=paint(base,0x507990,gain*side*.5);
+        relief=relief*smooth(.56,.264,abs(oy))+gain*(.096*center-.067*ring);
+      }
       const wave=sin(42*z+16*y)*sin(50*y-42*z);
       const panel=fine((y+0.052)*7.1);
       const temporal=fine((y-ey+.022)*13.2);
@@ -221,7 +396,7 @@ function entryFor(T,id){
   return list[id]??=prepareSkin(T,id);
 }
 export function prewarmFish(THREE,species=0){
-  const id=limit(Number(species)|0,0,4),skin=entryFor(THREE,id);
+  const id=limit(Number(species)|0,0,FISH_SPECIES.length-1),skin=entryFor(THREE,id);
   if(skin.hero)return Promise.resolve();
   return skin.task??=new Promise((resolve,reject)=>{
     function step(){
@@ -419,22 +594,45 @@ function makeBlacktip(T,small){
     foil([[.035,-.092,-.393,.032,-.137],[.087,-.116,-.411,.031,-.155],[.166,-.206,-.403,.025,-.173],
       [.222,-.306,-.423,.017,-.19],[.256,-.375,-.456,.009,-.202],[.264,-.455,-.457,.0002,-.204]],.12,s,low,.24);
     // Recessed lateral mouth, lips and nasal valves on underside of snout.
-    function line(path,size,color,n=17,m=6){
+    function line(path,size,color,n=17,m=6,rig=null){
       const pts=Array.from({length:n+1},(_,i)=>path(i/n));
       skin.grid(n,m,(u,v,i)=>{
         const axis=nrm(vsub(pts[min(i+1,n)],pts[max(i-1,0)]));
         const a=nrm(cross(axis,[0,1,0])),b=cross(axis,a);
         const p=vadd(pts[i],mul(vadd(mul(a,cos(TAU*v)),mul(b,sin(TAU*v))),size(u)));
-        skin.vertex(p,typeof color==='function'?color(u):color);
+        skin.vertex(p,typeof color==='function'?color(u):color,[0,0],rig?rig(u):[0,0,0]);
       },true);
     }
+    const jaw=(u,tweak=0)=>{
+      const z=1.548-.327*u*u,t=-cos(1.045*u)+tweak*sin(PI*u)-.018*gauss((u-.89)*12);
+      return body(z,t,s,.0029);
+    };
+    const hinge=u=>1-u*u;
+    // A shark's jaw opens on the underside of its rostrum. The two hinged
+    // strips meet on the ventral midline; the lip remains attached in turns.
+    skin.grid(small?11:29,small?2:6,(u,v)=>{
+      const color=tint(0x301e29,0xb77165,smooth(.19,.49,abs(v-.48)));
+      skin.vertex(jaw(u),color,[0,0],[0,v*hinge(u),6]);
+    },false,s>0);
+    skin.grid(small?11:29,small?3:10,(u,v)=>{
+      const p=jaw(u),z=p[2]-(.362-.186*u)*v;
+      const edge=body(z,-cos(1.045*u*(1-.26*v)),s,-.016);
+      const pt=vmix(p,edge,v);
+      pt[1]+=.006*v;
+      skin.vertex(pt,tint(0xe8dfd6,0xdfebe6,v),[0,0],[0,hinge(u)*(1-v*v),6]);
+    },false,s<0);
+    if(!small)for(const lower of [true,false]){
+      // Pairs of short tapering enamel cusps become visible only as the
+      // jaw opens. Their bases follow the curved dental arcade.
+      skin.grid(28,1,(u,v,i)=>{
+        const t=u*.91,p=jaw(t),fraction=(i%2)*v*(.089+.033*noise(i,91));
+        p[0]+=s*.0018*t;p[2]+=.0017*(1-t);
+        skin.vertex(p,tint(0xe7d5ae,0xfff7ea,v),[0,0],[0,hinge(t)*(lower?1-fraction:fraction),6]);
+      },false,s>0);
+    }
+    line(u=>jaw(u),u=>.0025+.002*(1-u),0xe4ded0,small?10:30,small?4:6,u=>[0,hinge(u),6]);
+    line(u=>jaw(u),u=>.004-.001*u+.005*sin(PI*u),0x252831,small?10:30,small?4:6);
     if(!small){
-      const jaw=(u,tweak=0)=>{
-        const z=1.548-.327*u*u,t=-cos(1.045*u)+tweak*sin(PI*u)-.018*gauss((u-.89)*12);
-        return body(z,t,s,.0029);
-      };
-      line(u=>jaw(u,-.095),u=>.001+.009*sin(PI*u),0xe4ded0,30);
-      line(u=>jaw(u),u=>.004-.001*u+.005*sin(PI*u),0x252831,30);
       line(u=>body(1.573+.035*u,-.747+.136*u,s,.0015),u=>.001+.006*sin(u*PI),0x253339,9);
       line(u=>body(1.573+.035*u,-.82+.135*u,s,.002),u=>.001+.0037*sin(u*PI),0xd9d5c9,9);
       // Pleats just behind each labial corner follow the jaw and
@@ -490,7 +688,262 @@ function makeBlacktip(T,small){
   return [skin.finish()];
 }
 
+// The new fish share small construction primitives, not a rescaled body.
+// rig.z = 6 is a hinged lower jaw. rig.y on that region is its hinge weight.
+function makeReefDweller(T,id,small){
+  const solid=batch(T),film=small||id===5?solid:batch(T);
+  const ray=id===5,parrot=id===6,box=id===7;
+  const detail=(high,low)=>small?low:high;
+  const tag=w=>[0,w,6];
+  function seam(path,width,color,n=18,m=6,rig=null){
+    const N=detail(n,max(4,Math.round(n*.37))),M=detail(m,4);
+    const pts=Array.from({length:N+1},(_,i)=>path(i/N));
+    let a;
+    solid.grid(N,M,(u,v,i,j)=>{
+      const axis=nrm(vsub(pts[min(N,i+1)],pts[max(0,i-1)]));
+      if(!a)a=nrm(cross(axis,abs(axis[1])>.92?[1,0,0]:[0,1,0]));
+      if(!j)a=nrm(cross(cross(axis,a),axis));
+      const b=cross(axis,a),d=mul(vadd(mul(a,cos(v*TAU)),mul(b,sin(v*TAU))),width(u));
+      solid.vertex(vadd(pts[i],d),typeof color==='function'?color(u):color,[0,0],rig?rig(u):[0,0,0]);
+    },true);
+  }
+  function lens(center,vector,size,rim,iris,stretch=1){
+    const axis=nrm(vector),along=nrm(cross(axis,[0,1,0])),up=cross(along,axis);
+    const at=(a,b,c)=>vadd(center,mul(vadd(mul(axis,c),vadd(mul(along,a*stretch),mul(up,b))),size));
+    const rings=small?[[1.16,-.16,rim],[.95,.39,rim],[.77,.59,iris],[.58,.714,0x0d1926],[0,.81,0x030917]]:
+      [[1.68,-1.06,rim],[1.53,-.32,rim],[1.28,.024,rim],[1.113,.22,rim],[1.012,.329,0x493425],[.94,.432,0x10242d],
+      [.859,.529,iris],[.749,.62,iris],[.673,.668,0xd5ad69],[.629,.696,0x2e3428],[.588,.714,0x07151b],
+      [.442,.757,0x040a1a],[.242,.79,0x06111a],[0,.81,0x031125]];
+    solid.grid(rings.length-1,detail(44,11),(u,v,i,j)=>{
+      const [r,h,c]=rings[i],x=r*cos(v*TAU),y=r*sin(v*TAU);
+      const color=c===iris?mul(rgb(iris),.52+.63*noise(j,47)+.19*y):
+        c===rim?tint(c,ray?0xe5bd73:box?0xffdc47:0x47d7ad,.71*smooth(.97,1.5,r)):c;
+      solid.vertex(at(x,y,h),color,[x,y],[0,0,2]);
+    },true);
+    if(!small){
+      for(const [dx,dy,w] of [[.22,.283,.105],[-.28,.117,.039]]){
+        solid.grid(1,11,(u,v)=>{
+          const x=dx+w*u*cos(v*TAU),y=dy+.8*w*u*sin(v*TAU);
+          solid.vertex(at(x,y,.834-.305*(x*x+y*y)),0xe8ffff,[0,0],[0,0,3]);
+        },true,true);
+      }
+      seam(t=>{const a=PI*(.033+.938*t);return at(1.087*cos(a),1.056*sin(a),.283+.091*sin(a))},
+        t=>.0005+.079*size*sin(PI*t),t=>tint(rim,iris,.18+.27*sin(PI*t)),19,6);
+    }
+  }
+  function web(edge,color,rays,wing=0,flex=.5,opacity=.93){
+    const cols=detail(3*rays,max(6,Math.round(rays*.59))),rows=detail(12,3);
+    film.grid(cols,rows,(u,v)=>{
+      const t=v*(.993+.007*cos(u*rays*TAU));
+      const p=edge(u,t);
+      film.vertex(p,color(u,t,p),[u*rays,t],[wing*t*t,flex*t,4],small?1:opacity*(1-.15*t));
+    });
+  }
+  function rayFish(){
+    const profile=rayPlan;
+    // One continuous surface: no silhouette gap where the wings meet the
+    // gill basket, even at full undulation.
+    function wing(z,x,up=true){
+      const w=section(profile,z)[0],a=abs(x),c=sqrt(max(0,1-(x/w)**2));
+      const keel=gauss(a*4.7),crown=gauss((z-.285)*1.9);
+      const taper=sqrt(max(0,1-((z-.1145)/.7365)**2));
+      const hull=.016+.029*crown+.117*keel*(.59+.41*crown)+.028*gauss(a*12.4);
+      const orbit=.049*gauss((a-.139)*13.1)*gauss((z-.522)*11.1);
+      const fold=.006*sin(62*z+22*a)*smooth(.46,.98,a);
+      const base=-.01+.041*a*a-.023*gauss((z+.364)*5)+.021*gauss((z-.719)*9);
+      const y=up?base+(hull+orbit+fold)*c*taper:base-(.017+hull*.498)*c*taper;
+      return [x,y,z];
+    }
+    solid.grid(detail(83,28),detail(76,24),(u,v)=>{
+      const z=mix(-.622,.851,.5-.5*cos(PI*u)),w=section(profile,z)[0];
+      const a=v*TAU,x=w*cos(a),dorsal=sin(a)>=-.0000001;
+      const p=wing(z,x,dorsal),edge=smooth(.899,1,abs(cos(a)));
+      const top=tint(0xffffff,0xffebbd,edge);
+      const under=tint(0xf6ebd0,0xe0be7d,.68*edge+.16*gauss((abs(x)-.19)*11));
+      solid.vertex(p,dorsal?top:under,[(x+1.04)/2.08,(z+.633)/1.498],[0,0,dorsal?1:0]);
+    },true);
+    // Long tapering tail with blue keels running along both edges.
+    const cord=t=>[0,-.011+.054*sin(t*3.42)-.054*t,-.302-1.353*t];
+    const radius=t=>.004+.061*(1-t)**1.32+.022*gauss((t-.125)*9);
+    solid.grid(detail(44,16),detail(24,10),(u,v)=>{
+      const a=TAU*v,s=sin(a),c=cos(a),p=cord(u),r=radius(u);
+      const top=tint(0xb9934e,0x735740,u);
+      let ink=tint(0xf7edce,top,smooth(-.53,-.21,s));
+      const streak=smooth(.643,.903,abs(c))*smooth(.031,.237,u);
+      ink=tint(ink,0x0b4164,.91*streak);
+      ink=tint(ink,0x16cfff,streak*smooth(.753,.912,abs(c)));
+      solid.vertex([c*r,p[1]+s*r*.785,p[2]],ink);
+    },true,true);
+    if(!small){
+      for(const sign of [-1,1]){
+        solid.grid(27,4,(u,v)=>{
+          const f=.32+.66*u,p=cord(f),r=radius(f),low=sign<0;
+          const h=(low?.041:.014)*sin(PI*u)**.7;
+          solid.vertex([.0009*sin(u*19),p[1]+sign*(r*.52+h*v),p[2]],
+            tint(low?0xe6d4a0:0x9e7d46,0x7fbaac,v*.59));
+        });
+      }
+      // A low, folded ridge immediately behind the pelvic lobes.
+      seam(t=>{const q=.254+.195*t,p=cord(q);p[1]+=.78*radius(q)+.017*sin(t*2.43);return p},
+        t=>.0121*(1-t)+.00045,t=>tint(0xa38453,0x5a533d,t),17);
+    }
+    for(const s of [-1,1]){
+      const eye=wing(.531,.144*s);
+      eye[1]-=.0158;
+      lens(eye,[s*.689,.84,.533],.054,0x997544,0xddad54,1.096);
+      if(!small){
+        // Eyelid and recessed oval spiracle trailing each eye.
+        const spir=(u,r,h)=>{
+          const a=u*TAU,z=.408+.067*r*cos(a),x=s*(.148+.040*r*sin(a)-.012*cos(a));
+          const p=wing(z,x);p[1]+=h;return p;
+        };
+        const lip=[[0,.003,0x352c20],[.60,.004,0x403325],[.75,.009,0x735731],[.867,.015,0xc7a067],[1,.009,0xe2ba79],[1.29,-.003,0x9c773e]];
+        solid.grid(lip.length-1,28,(u,v,i)=>{
+          const [r,h,c]=lip[i];solid.vertex(spir(v,r,h),c);
+        },true,s>0);
+        for(let i=0;i<5;i++){
+          const channel=t=>{
+            const z=.416-.061*i+.028*sin(PI*t),x=s*(.073+.121*t-.006*i);
+            const p=wing(z,x,false);p[1]-=.0015;return p;
+          };
+          seam(channel,t=>.0005+.0055*sin(PI*t),0x957854,13,4);
+        }
+      }
+      const lobe=[[.025,-.404],[.244,-.441],[.27,-.56],[.194,-.659],[.063,-.706]];
+      web((u,t)=>{const [x,z]=spline(lobe,u);return [s*mix(.061,x,t),-.044-.039*sin(t*PI),mix(-.34,z,t)]},
+        (u,t)=>tint(0xab874c,0xe9c983,t),8,s*.16,.28,.97);
+    }
+    const lips=u=>{const p=wing(.638-.035*(2*u-1)**2,.113*(2*u-1),false);p[1]-=.005;return p};
+    solid.grid(detail(22,9),3,(u,v)=>solid.vertex(lips(u),0x4a312d,[0,0],tag(v*sin(PI*u))));
+    seam(lips,t=>.002+.006*sin(t*PI),0x8a6756);
+    seam(lips,t=>.001+.007*sin(t*PI),0xedcc9f,18,5,t=>tag(sin(PI*t)));
+  }
+  function armoredOrParrot(){
+    const plan=parrot?quoy:boxPlan,z0=plan.profile[0][0],z1=plan.profile.at(-1)[0];
+    const eyeZ=parrot?.727:.493,eyeY=parrot?.137:.110,eyeR=parrot?.064:.068;
+    const press=(z,y)=>parrot?.014*gauss((z-.47+.14*y*y)*25)*gauss((y-.019)*6):0;
+    const exponent=z=>2+2.65*smooth(-.35,-.045,z)*smooth(.676,.423,z);
+    const flare=(y,z)=>parrot?1-.082*y:1-.113*y*smooth(-.37,.023,z)*smooth(.701,.347,z);
+    function side(z,y,s,h=0){
+      const [w,r,c]=section(plan,z),b=(y-c)/(r||1),q=parrot?2:exponent(z);
+      const x=(w+press(z,y))*max(0,1-abs(b)**q)**(1/q)*flare(b,z);
+      return [s*(x+h),y,z];
+    }
+    solid.grid(detail(82,23),detail(48,14),(u,v)=>{
+      const z=mix(z0,z1,.5-.5*cos(PI*u)),[w,r,c]=section(plan,z);
+      const ca=cos(TAU*v),sa=sin(TAU*v),q=parrot?2:exponent(z);
+      const radius=parrot?1:(abs(ca)**q+abs(sa)**q)**(-1/q);
+      const y=c+r*sa*radius,theta=Math.atan2(sa,abs(ca));
+      const x=(w+press(z,y))*ca*radius*flare(sa*radius,z);
+      const vMap=parrot?.5+y/1.2:.5+theta/PI;
+      solid.vertex([x,y,z],WHITE,[(z-z0)/(z1-z0),vMap],[0,0,1]);
+    },true);
+    for(const s of [-1,1]){
+      const center=side(eyeZ,eyeY,s,-eyeR*(box?.302:.21));
+      lens(center,[s,box?.39:.278,box?.476:.346],eyeR,box?0xf6b232:0x168780,box?0x9b6a26:0xffad54);
+      if(!small){
+        if(box){
+          const gill=t=>side(.289+.030*sin(PI*t),.037-.169*t,s,.001);
+          seam(gill,t=>.0007+.008*sin(PI*t),0x7a451f);
+          seam(t=>vadd(gill(t),[0,0,.008]),t=>.001+.004*sin(PI*t),0xffe867);
+          for(const sign of [-1,1]){
+            const keel=t=>{
+              const z=.556-.826*t,[,h,c]=section(plan,z);
+              return side(z,c+sign*(.74+.044*sin(5*t))*h,s,.0009);
+            };
+            seam(keel,t=>.0004+.0036*sin(PI*t),t=>tint(0xffb92c,0xffef90,t),27,5);
+          }
+        }else{
+          for(let i=0;i<3;i++){
+            const path=t=>{
+              const y=.242-.489*t;
+              return side(.424+.098*(2*t-1)**2+.017*sin(t*5.9)+i*.011,y,s,.0017);
+            };
+            seam(path,t=>.0006+(.003+i*.001)*sin(PI*t),[0x10363e,0x59debb,0x906263][i],23,5);
+          }
+          seam(t=>side(.91-.293*t,-.157-.047*sin(PI*t),s,.0018),t=>.0002+.0043*sin(PI*t),0x4ce7c9,23,5);
+        }
+        const nostril=t=>side(eyeZ+(box?.091:.149)-.014*t,eyeY-(box?.094:.046)-.011*t,s,.002);
+        seam(nostril,t=>.001+.0056*sin(PI*t),box?0x714523:0x1c5547,7,5);
+      }
+      // Broad rowing paddles for Scarus; much quicker, nearly transparent
+      // fans for a boxfish, whose rigid carapace cannot drive a tail beat.
+      const ends=parrot?[[.111,.079],[-.015,.057],[-.103,-.027],[-.078,-.119],[.028,-.183],[.149,-.214]]:
+        [[.128,.037],[.039,.005],[.024,-.074],[.054,-.125],[.105,-.158],[.194,-.178]];
+      web((u,t)=>{
+        const by=box?.012-.107*u:.033-.127*u,bz=box?.260+.017*sin(u*PI):.382+.021*sin(PI*u);
+        const base=side(bz,by,s,-.012),[z,y]=spline(ends,u);
+        return [base[0]+s*((box?.203:.242)*(.73+.31*sin(PI*u))*t+.046*sin(t*PI)),
+          mix(by,y,t)-.021*sin(t*PI),mix(bz,z,t)-.016*sin(PI*t)];
+      },(u,t)=>parrot?ramp([[0,0x387864],[.11,0x142e43],[.25,0x293d5d],[.39,0x23988b],
+          [.66,0x38c9b4],[.83,0x42d3ab],[.914,0xde7777],[1,0x7bdfd9]],t+.043*sin(u*5)):
+          tint(0xffb522,0xfff09c,.29+.70*t),box?10:14,s,box?.44:.25,box?.65:.961);
+      if(parrot){
+        web((u,t)=>{
+          const z=.351-.146*u,[w,r,c]=section(plan,z);
+          return [s*(w*.39+.087*t),mix(c-.84*r,-.426+.051*u-.021*sin(u*PI),t),mix(z,.061-.163*u,t)];
+        },(u,t)=>tint(0x0e968c,0xefa59a,.41*t+.31*u),8,s*.22,.36);
+      }
+    }
+    function median(edge,front,back,sign,rays){
+      web((u,t)=>{
+        const [z,y]=spline(edge,u),baseZ=mix(front,back,u),[,h,c]=section(plan,baseZ);
+        return [.005*sin(u*9.31)*t,mix(c+sign*(h-.019),y,t),mix(baseZ,z,t)-.037*sin(t*PI)];
+      },(u,t)=>parrot?ramp([[0,0x38626b],[.18,0x167b82],[.46,0x2aa9a9],[.598,0xda7874],[.71,0xe38082],
+        [.776,0xaf686d],[.857,0x118685],[1,0x4ee2c4]],t+.047*sin(u*19.1)):
+        tint(0xf5a41e,0xfff1a0,.13+.87*t),rays,0,box?1.18:.47,box?.69:.935);
+    }
+    if(parrot){
+      median([[.566,.315],[.468,.429],[.386,.468],[.236,.46],[.022,.429],[-.191,.391],[-.378,.351],[-.548,.314],[-.621,.244],[-.572,.123]],.567,-.562,1,23);
+      median([[.097,-.301],[-.05,-.353],[-.18,-.381],[-.371,-.351],[-.56,-.283],[-.637,-.182],[-.575,-.104]],.097,-.531,-1,13);
+    }else{
+      median([[-.132,.174],[-.141,.276],[-.186,.32],[-.266,.30],[-.331,.236],[-.323,.141],[-.274,.078]],-.132,-.27,1,9);
+      median([[-.152,-.246],[-.174,-.286],[-.25,-.298],[-.339,-.24],[-.371,-.179],[-.327,-.117],[-.269,-.094]],-.128,-.281,-1,9);
+    }
+    const trail=parrot?[[-1.158,-.313],[-1.111,-.239],[-1.059,-.131],[-1.041,.012],[-1.069,.149],[-1.117,.281],[-1.152,.349]]:
+      [[-.581,-.115],[-.675,-.151],[-.755,-.138],[-.814,-.058],[-.815,.057],[-.762,.146],[-.681,.181],[-.567,.148]];
+    web((u,t)=>{
+      const [z,y]=spline(trail,u),b=(2*u-1)*(box?.043:.089);
+      return [.014*cos(u*PI)*sin(t*PI),mix(.015+b,y,t),mix(z0+(box?.067:.107),z,t)];
+    },(u,t)=>parrot?ramp([[0,0x146d76],[.25,0x219786],[.52,0x28b99c],[.618,0xe38782],[.731,0xd57377],
+      [.852,0x665474],[.942,0x17868c],[1,0x67e3c9]],t+.11*pow(abs(2*u-1),3)):
+      ramp([[0,0xdda123],[.49,0xffc530],[.747,0xffdc70],[.914,0xe0a459],[1,0xffec94]],t),box?12:17,0,.49,box?.83:.969);
+    // Paired upper and lower dental plates. The dark inner palate joins
+    // them at all bite fractions; no detached jaw or exterior black sprite.
+    const k=box?.543:1,cy=box?-.185:-.101,cz=box?.722:1.041;
+    function beak(u,t,lower){
+      const a=2*u-1,arch=sqrt(max(0,1-a*a)),jaw=lower?-1:1;
+      const radius=(lower?.096:.108)*k,hang=parrot?.023:.006;
+      const z=cz+k*((lower?.087:.11)*arch-.045*a*a-.073*t**1.46);
+      const y=cy-hang*arch+.008*k*a*a+jaw*k*((lower?.006:.003)+t*(.041+.043*arch));
+      return [radius*a*(1+.19*t),y,z];
+    }
+    const weight=(u,t=0)=>limit((1-(2*u-1)**2)*(.985-.27*t));
+    for(const lower of [false,true]){
+      solid.grid(detail(30,12),detail(9,4),(u,t)=>{
+        const p=beak(u,t,lower),tooth=sin(u*126)*.024;
+        const colors=box?[[0,0x71311e],[.12,0xb15721],[.32,0xff9921],[.63,0xfab621],[1,0xe78921]]:
+          [[0,0xfbf6db],[.32,0xcfebc6],[.44,0x889a78],[.52,0x743955],[.66,0xb95563],[.77,0xec9682],[1,0x35af9e]];
+        solid.vertex(p,ramp(colors,t+tooth),[0,0],lower?tag(weight(u,t)):[0,0,0]);
+      },false,!lower);
+    }
+    solid.grid(detail(30,12),detail(6,3),(u,t)=>{
+      const p=vmix(beak(u,0,false),beak(u,0,true),t);p[2]-=.006*k*sin(PI*t);
+      solid.vertex(p,tint(0x331826,0x843847,t*t),[0,0],tag(t*weight(u)));
+    });
+    if(!small&&parrot){
+      for(let i=1;i<14;i++){
+        const u=i/14;
+        seam(t=>vadd(beak(u,.385*t,false),[0,0,.0008]),t=>.00025+.00087*(1-t),0xa9ac85,4,4);
+      }
+    }
+  }
+  if(ray)rayFish();else armoredOrParrot();
+  return ray||small?[solid.finish()]:[solid.finish(),film.finish()];
+}
+
 function makeGeometry(T,id,small){
+  if(id>=5)return makeReefDweller(T,id,small);
   if(id===4)return makeBlacktip(T,small);
   const plan=plans[id],p=plan.profile, z0=p[0][0], z1=p.at(-1)[0];
   const solid=batch(T),filmy=small?solid:batch(T);
@@ -570,7 +1023,10 @@ function makeGeometry(T,id,small){
       const pt=side(z,q+offset*sin(PI*u),s,.002);
       pt[0]*=smooth(0,.063,u);return pt;
     }
-    tube(u=>mouthLine(u,-.010),t=>.001+.007*(1-t),[0xff923d,0x3582da,0xf4cc9b,0x8d7654][id],13,6);
+    solid.grid(14,3,(u,v)=>{
+      solid.vertex(mouthLine(u,-.010*v),plan.lip,[0,0],[0,v*(1-u*u),6]);
+    },false,s>0);
+    tube(u=>mouthLine(u,-.010),t=>.001+.007*(1-t),[0xff923d,0x3582da,0xf4cc9b,0x8d7654][id],13,6,u=>[0,1-u*u,6]);
     tube(u=>mouthLine(u,0),t=>.002+.007*(1-t),plan.lip,17,6);
     const nz=ez+(id===3?.164:.137),ny=ey-(id===3?.17:.045);
     tube(u=>side(nz-.012*u,ny-.013*u,s,.0011),u=>.002+.005*sin(PI*u),plan.lip,7);
@@ -742,11 +1198,14 @@ const swimStyles=[
  [ .981,-1.17,.401,.485,.49,2.29,.119,.84,4.89,.120,1.46,1.01,3.4],
  [1.023,-1.12,.297,.381,.27,1.72,.083,.728,5.21,.168,.53,.75,4.3],
  [ .954,-1.01,.217,.301,.42,2.04,.105,.791,4.82,.11,1.36,1.04,3.14],
- [1.754,-1.758,.708,.944,.32,1.54,.237,.716,5.92,.019,.33,.61,5.47]
+ [1.754,-1.758,.708,.944,.32,1.54,.237,.716,5.92,.019,.33,.61,5.47],
+ [ .851,-1.655,.021,.339,.32,1.13,.21,.64,4.41,.022,.75,.63,5.13],
+ [1.151,-1.158,.383,.456,.49,2.03,.13,.79,5.22,.139,1.29,.94,3.66],
+ [ .747,-.82,.251,.282,.64,2.2,.13,.67,5.35,.111,2.52,1.35,2.8]
 ];
 function swimRig(T,id,seed){
   const [head,tail,hinge,gill,slow,fast,idleBend,fullBend,lag,throwWidth,scullRate,gillRate,period]=swimStyles[id];
-  const shark=id===4,lion=id===2,disk=id===1||id===3;
+  const shark=id===4,lion=id===2,disk=id===1||id===3,ray=id===5,box=id===7;
   const spine=Array.from({length:17},()=>new T.Vector4());
   const ds=(head-tail)/16,mid=Math.round(head/ds),timescale=1+.071*cos(seed*2.3);
   // Spine entries are x/y/z displacements relative to the undeformed
@@ -754,7 +1213,7 @@ function swimRig(T,id,seed){
   const shape=new T.Vector4(head,1/ds,hinge,gill);
   const swim=new T.Vector4(),fin=new T.Vector4(),detail=new T.Vector4();
   const uniforms={uSpine:{value:spine},uShape:{value:shape},uSwim:{value:swim},
-    uFin:{value:fin},uFishDetail:{value:detail},uWaterClock:{value:0}};
+    uFin:{value:fin},uFishDetail:{value:detail},uWaterClock:{value:0},uBite:{value:0}};
   let travel=seed,fan=seed*.813,breathPhase=seed*1.7,cycle=seed,elapsed=0;
   let cruise=0,steer=0,tilt=0,active=0,flight=0,lastCruise=0,bank=0;
   function update(dt,speed,t,options={}){
@@ -766,6 +1225,7 @@ function swimRig(T,id,seed){
     lastCruise=request;
     cruise+=(request-cruise)*follow(request>cruise?7.8:3.96);
     active+=(acceleration-active)*follow(acceleration>active?9.31:4.05);
+    uniforms.uBite.value=limit(Number(options.bite)||0);
     const turn=limit((Number(options.turn)||0)*.63,-1,1);
     steer+=(turn-steer)*follow(shark?5.2:7.87);
     const pitch=limit(Number(options.pitch)||0,-1.5,1.5);
@@ -794,10 +1254,13 @@ function swimRig(T,id,seed){
       const u=n*.0625,a=u**tailForce;
       // The peduncle leads the tip of the caudal fin. The upper skull
       // counter-yaws at a much smaller amplitude than the tail.
-      const theta=headSwing+amp*a*sin(travel-lag*u)+turnFlex*(.44-u);
+      // A boxfish's plates are rigid, and a ray steers with its entire
+      // disc. In both, delay axial yaw until the free tail begins.
+      const tailMask=ray?smooth(.48,.97,u):box?smooth(.63,.975,u):1;
+      const theta=tailMask*(headSwing+amp*a*sin(travel-lag*u)+turnFlex*(.44-u));
       const point=spine[n];point.w=theta;
       if(!n){point.x=point.y=point.z=0;continue}
-      const before=spine[n-1],yaw=.5*(before.w+theta),angle=lagPitch*(.45-(n-.5)*.0625);
+      const before=spine[n-1],yaw=.5*(before.w+theta),angle=lagPitch*(.45-(n-.5)*.0625)*tailMask;
       const projected=ds*cos(angle);
       point.x=before.x-projected*sin(yaw);
       point.y=before.y-ds*sin(angle);
@@ -805,11 +1268,11 @@ function swimRig(T,id,seed){
     }
     const {x:cx,y:cy,z:cz}=spine[mid];
     for(const v of spine){v.x-=cx;v.y-=cy;v.z-=cz}
-    swim.set(travel,lagPitch,bank,steer);
+    swim.set(travel,ray||box?0:lagPitch,bank,steer);
     const paddle=throwWidth*(1-(shark?.63:.50)*cruise)*(1-.86*flight);
     const tuck=(shark?.012:lion?.207:.075)*limit(cruise*.79+.92*flight);
     fin.set(fan,paddle,tuck,tilt);
-    const breath=(shark?.011:.034)*(1-flight)*(.54*sin(breathPhase)+.21*sin(2*breathPhase-.57)+.42);
+    const breath=(box?.003:ray?.009:shark?.011:.034)*(1-flight)*(.54*sin(breathPhase)+.21*sin(2*breathPhase-.57)+.42);
     detail.set(breath,flight,cruise,shark?2:lion?1:0);
     uniforms.uWaterClock.value=Number.isFinite(t)?t:elapsed;
   }
@@ -824,6 +1287,8 @@ uniform vec4 uSwim;    // phase, pitch lag, bank, cornering
 uniform vec4 uFin;     // sculling phase, stroke width, tuck, angle of attack
 uniform vec4 uFishDetail; // breathing, air fraction, cruise, morphology
 uniform float uWaterClock;
+uniform float uBite;
+uniform float uSpecies;
 varying vec3 vFishRig;
 varying vec3 vFishWorld;
 `;
@@ -840,13 +1305,32 @@ vec3 cR=cos(vec3(theta,pitchLag,bankAngle)),sR=sin(vec3(theta,pitchLag,bankAngle
 mat3 fishRot=mat3(cR.x,0.,-sR.x,0.,1.,0.,sR.x,0.,cR.x)
             *mat3(1.,0.,0.,0.,cR.y,-sR.y,0.,sR.y,cR.y)
             *mat3(cR.z,sR.z,0.,-sR.z,cR.z,0.,0.,0.,1.);
+vec3 finDelta=vec3(0.);
+if(abs(uSpecies-5.)<.4){
+  // A travelling wave from the leading edge to the trailing edge. Its
+  // derivative rotates the normals, so glints move with each crest.
+  float lateral=abs(position.x);
+  float outer=max(0.,lateral-.17);
+  float phase=uSwim.x+4.52*position.z-2.24*outer;
+  float drive=(.211+.191*uFishDetail.z)*(1.-.72*uFishDetail.y);
+  drive*=1.-.24*uSwim.w*sign(position.x);
+  float strength=drive*outer*outer;
+  float wave=sin(phase)+.106*sin(2.*phase+.15);
+  float deriv=cos(phase)+.212*cos(2.*phase+.15);
+  float slopeX=sign(position.x)*(2.*outer*drive*wave-2.24*strength*deriv);
+  float slopeZ=4.52*strength*deriv;
+  finDelta.y=strength*wave;
+  finDelta.x=-sign(position.x)*strength*.32*wave*wave;
+  objectNormal=normalize(objectNormal-vec3(slopeX,0.,slopeZ)*objectNormal.y);
+}
 objectNormal=fishRot*objectNormal;
 `;
 const moveVertex=`
 vFishRig=aFishRig;
-float membrane=aFishRig.y;
+float mandible=step(5.5,aFishRig.z);
+float membrane=aFishRig.y*(1.-mandible);
 float handed=sign(aFishRig.x);
-float shark=step(1.5,uFishDetail.w);
+float shark=1.-step(.5,abs(uFishDetail.w-2.));
 float lion=1.-step(.49,abs(uFishDetail.w-1.));
 float cadence=uFin.x+2.2*position.z+position.y*(1.6+1.9*lion)+.22*handed;
 float stroke=sin(cadence),recovery=cos(cadence);
@@ -863,6 +1347,16 @@ transformed.x+=aFishRig.x*(swing*(.75*stroke+.12*flutter)-uFin.z)
 transformed.y+=wing*(swing*(.57*recovery+.105*flutter)-(.036+.045*shark)*uFin.w
               +handed*uSwim.w*(.036+.051*shark)-uFishDetail.y*(.058+.045*lion));
 transformed.z+=wing*(swing*(.44*recovery-.07*stroke)-uFin.z*.65);
+transformed+=finDelta;
+if(uBite>0.){
+  float jawScale=shark>.5?.147:abs(uSpecies-6.)<.5?.106:abs(uSpecies-7.)<.5?.045:.061;
+  float open=uBite*aFishRig.y*mandible;
+  transformed.y-=jawScale*open;
+  transformed.z+=jawScale*open*(shark>.5?.18:-.19);
+  float reach=smoothstep(-.24,uShape.x,position.z);
+  transformed.z+=uBite*reach*(.039+shark*.041);
+  transformed.y+=uBite*reach*(.016+shark*.016);
+}
 // Rotation about the sampled centreline (rather than independently
 // waving each membrane) keeps fin bases, cornea and mouth attached.
 transformed=fishRot*(transformed-vec3(0.,0.,shoulder))
@@ -963,7 +1457,7 @@ float waterB=sin(sZ*6.1-sX*.7+sin(sX*4.7-uWaterClock*.51)*1.5-uWaterClock*.49);
 float sunWeb=smoothstep(.711,.991,waterA*.52+waterB*.48);
 float shallow=(1.-smoothstep(-.22,.06,vFishWorld.y))*smoothstep(-26.,-2.3,vFishWorld.y);
 outgoingLight*=1.+sunWeb*.38*shallow;
-outgoingLight+=diffuseColor.rgb*(.082+.071*fishWing)+fishFlash*vec3(1.36,1.56,1.69);
+outgoingLight+=diffuseColor.rgb*(.082+.071*fishWing+.24*step(5.5,vFishRig.z))+fishFlash*vec3(1.36,1.56,1.69);
 outgoingLight+=vec3(.148,.31,.36)*glimmer*(.15+.27*fishBody+.24*fishEye);
 outgoingLight+=vec3(.129,.257,.33)*patchLum*(.48+.52*shallow);
 float irid=smoothstep(.58,.898,fishTex.a)*fishBody
@@ -977,7 +1471,7 @@ function material(T,tex,uniforms,fin,small){
   const m=new T.MeshStandardMaterial({map:tex,vertexColors:true,side:T.DoubleSide,roughness:fin?.57:.49,metalness:.035,
     transparent:fin,depthWrite:!fin});
   m.forceSinglePass=true;
-  m.customProgramCacheKey=()=>small?'reef-school-skin-v4':'reef-hero-skin-v4';
+  m.customProgramCacheKey=()=>small?'reef-school-skin-v5':'reef-hero-skin-v5';
   m.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
     shader.vertexShader=vertexRig+shader.vertexShader
@@ -994,7 +1488,7 @@ function material(T,tex,uniforms,fin,small){
 const libraries=new WeakMap();
 let serial=0;
 function spawn(T,value,small){
-  const id=limit(Number(value)|0,0,4);
+  const id=limit(Number(value)|0,0,FISH_SPECIES.length-1);
   const entry=entryFor(T,id);
   entry.advance();
   const geoKey=small?'school':'hero',geometries=entry[geoKey]??=makeGeometry(T,id,small);

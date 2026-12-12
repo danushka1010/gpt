@@ -1,6 +1,6 @@
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/room";
-const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xd00000;
+const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, ACTION_MASK=15;
 const bound=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(a,b,t)=>a+(b-a)*t;
 const valid=(x,a,b)=>typeof x==="number"&&Number.isFinite(x)&&x>=a&&x<=b;
 const unitAngle=(x)=>Math.atan2(Math.sin(x),Math.cos(x));
@@ -59,7 +59,7 @@ function decodeMeta(color,modern=false){
 }
 function encodeMeta(x,m){
   if(!m)return x.species===4?sharkSign:"#ffffff";
-  return fmtHex(((x.species===4?1:0)<<23)|((m.weather&3)<<21)|((m.i&31)<<16)|(m.value&65535));
+  return fmtHex((((x.species|0)>=4?1:0)<<23)|((m.weather&3)<<21)|((m.i&31)<<16)|(m.value&65535));
 }
 
 // Whole sectors ride in a color field kept by the same relay; coordinates
@@ -70,7 +70,8 @@ function decode(v){
     !Number.isInteger(v.l[3])||v.l[3]<0||v.l[3]>3||
     !Array.isArray(v.p)||v.p.length!==3||!v.p.every(a=>valid(a,-64,64))||
     !valid(v.y,-10,10)||!valid(v.g,1,2)||!valid(v.s,0,16)||typeof v.a!=="boolean")return null;
-  const stamp=parseInt(v.l[1].slice(1),16),sectorized=(stamp>>>20)===(TIME_TAG>>>20);
+  const stamp=parseInt(v.l[1].slice(1),16),withActions=(stamp>>>20)===(TIME_TAG>>>20),sectorized=withActions||(stamp>>>20)===13;
+  const action=withActions?stamp&ACTION_MASK:0;
   if(!sectorized&&v.l[0]!==sign)return null;
   const meta=decodeMeta(v.l[2],sectorized);
   const packed=parseInt(v.l[0].slice(1),16),pp=v.p.map(n=>n*WORLD_SCALE);
@@ -78,7 +79,8 @@ function decode(v){
     pp[0]+=((packed>>>12)-SECTOR_BIAS)*SECTOR_SIZE;
     pp[2]+=((packed&4095)-SECTOR_BIAS)*SECTOR_SIZE;
   }
-  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:v.s,species:meta?.shark||v.l[2]===sharkSign?4:v.l[3],tick:stamp&(WRAP-1),active:v.a,meta};
+  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:v.s,species:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
+    stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3};
 }
 function encode(x,clock,m=null){
   const local=x.p.slice(), sid=axis=>{
@@ -87,8 +89,9 @@ function encode(x,clock,m=null){
   };
   const sx=sid(0),sz=sid(2);
   if(sx<0||sx>4095||sz<0||sz>4095)return null;
+  const actions=(x.stir?1:0)|(x.bite?2:0)|((x.biteSeq&3)<<2);
   const v={k:"pose",p:local.map(n=>Math.round((n/WORLD_SCALE)*100)/100),y:unitAngle(x.yaw),g:1.5+bound(x.pitch,-Math.PI/2,Math.PI/2)/Math.PI,
-    s:bound(x.speed,0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex(TIME_TAG|(Math.floor(clock)&(WRAP-1))),encodeMeta(x,m??{i:31,value:0,weather:0}),x.species===4?0:bound(x.species|0,0,3),0,0,0]};
+    s:bound(x.speed,0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex(TIME_TAG|(Math.floor(clock)&(WRAP-1)&~ACTION_MASK)|actions),encodeMeta(x,m??{i:31,value:0,weather:0}),bound(x.species|0,0,7)&3,0,0,0]};
   return decode(v)?v:null;
 }
 export class SwimmerTimeline {

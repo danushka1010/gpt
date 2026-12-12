@@ -7,7 +7,7 @@
 <meta name="description" content="Выбери рыбу и исследуй коралловую лагуну. Сыграй один или пригласи друга в свой риф по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=3">
+<link rel="stylesheet" href="./style.css?v=4">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -86,6 +86,7 @@
       <div class="fish-info" aria-live="polite" aria-atomic="true">
         <h2 id="species">Рыба-клоун</h2>
         <p id="latin" lang="la">Amphiprion ocellaris</p>
+        <p id="fishTrait">Манёвренный пловец</p>
       </div>
       <button type="button" id="nextFish" class="tool round" aria-label="Следующая рыба"><svg class="icon"><use href="#next"/></svg></button>
     </div>
@@ -139,12 +140,23 @@
       <button class="tool round" id="weatherBtn" type="button" aria-label="Погода лобби" title="Погода лобби (Y)" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16a4 4 0 1 1 .8-7.8A5.6 5.6 0 0 1 17.5 11 2.5 2.5 0 1 1 0 5H6m4 2-1 2m5-2-1 2"/></svg></button>
       <button class="tool round" id="pauseBtn" type="button" aria-label="Пауза" title="Пауза (Esc)"><svg class="icon"><use href="#pauseIcon"/></svg></button>
     </div>
+    <div id="combatHud" hidden>
+      <div class="health-tag"><span>Здоровье</span><b id="healthNumber">100</b></div>
+      <progress id="healthFill" value="100" max="100" aria-label="Здоровье рыбы"></progress>
+    </div>
+    <div id="reefReticle" aria-hidden="true"></div>
+    <div id="reefActionHint" class="pointer" aria-live="off"></div>
+    <div id="actionFeed" aria-live="off"></div>
     <div class="gauges">
       <span title="Глубина"><svg class="icon"><use href="#depthIcon"/></svg><b id="depth">0,0</b> м</span>
       <span title="Скорость"><svg class="icon"><use href="#speedIcon"/></svg><b id="speed">0,0</b> м/с</span>
     </div>
     <div id="touch" class="touch">
       <div id="stick" role="group" aria-label="Двигай джойстик, чтобы плыть"><span></span></div>
+      <div class="float-actions">
+        <button type="button" id="stirBtn" aria-label="Взворошить песок" title="Взворошить песок"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M5 16c1.5-3.5 4.6-5.5 6.4-4.3 2.4-3.2 6.4-2.7 7.7 3.9M10 7v.1M17 7v.1M7 10v.1"/></svg></button>
+        <button type="button" id="biteBtn" aria-label="Укусить" title="Укусить"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c2-4 6-5 10-4l6 4-5 2 5 4-6 4c-4 1-8 0-10-4m2-5 3 2-3 2m5-2 3 2"/></svg></button>
+      </div>
       <div class="touch-buttons">
         <button id="sprintBtn" type="button" data-key="ShiftLeft" aria-label="Ускорение"><svg class="icon"><use href="#sprint"/></svg></button>
         <button type="button" data-key="Space" aria-label="Всплыть и выпрыгнуть"><svg class="icon"><use href="#rise"/></svg></button>
@@ -169,6 +181,8 @@
     <div><dt>Всплыть и выпрыгнуть</dt><dd><kbd>Пробел</kbd></dd></div>
     <div><dt>Нырнуть</dt><dd><kbd>C</kbd> или <kbd>Ctrl</kbd></dd></div>
     <div><dt>Ускориться</dt><dd><kbd>Shift</kbd></dd></div>
+    <div><dt>Взворошить песок возле дна</dt><dd><kbd>F</kbd></dd></div>
+    <div><dt>Укусить</dt><dd><kbd>ЛКМ</kbd> или <kbd>X</kbd></dd></div>
     <div><dt>Осмотреться</dt><dd>Мышь · Esc возвращает курсор</dd></div>
     <div><dt>Приблизить / отдалить</dt><dd>Колесо мыши</dd></div>
     <div><dt>Пауза</dt><dd><kbd>Esc</kbd></dd></div>
@@ -178,8 +192,9 @@
     <div><dt>Всплыть / нырнуть</dt><dd>Стрелки справа</dd></div>
     <div><dt>Ускориться</dt><dd><svg class="icon"><use href="#sprint"/></svg></dd></div>
     <div><dt>Осмотреться</dt><dd>Проведи по воде</dd></div>
+    <div><dt>Песок и укус</dt><dd>Две кнопки над стрелками</dd></div>
   </dl>
-  <p>Смотри мышью, а W ведёт рыбу в направлении взгляда. Для прыжка удерживай пробел при подъёме к поверхности. В игре вдвоём хозяин открывает меню погоды клавишей Y.</p>
+  <p>Смотри мышью, а W ведёт рыбу в направлении взгляда. Для прыжка удерживай пробел при подъёме к поверхности. Рыба-попугай и кузовок также обгрызают риф. В игре вдвоём хозяин меняет погоду клавишей Y.</p>
 </dialog>
 <dialog class="reef-dialog" id="profileDialog" aria-labelledby="profileTitle">
   <button class="tool round reef-close" id="closeProfile" type="button" aria-label="Закрыть настройку ника"><svg class="icon"><use href="#close"/></svg></button>
@@ -206,6 +221,6 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./main.mjs?v=3"></script>
+<script type="module" src="./main.mjs?v=4"></script>
 </body>
 </html>
