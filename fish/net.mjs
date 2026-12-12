@@ -75,6 +75,10 @@ function lifeFrom(m){
   if(m?.i===27)return {wound:m.value&65535};
   return {};
 }
+// Values below ecology's reserved flag bits carry a growing fish's scale
+// through the existing relay, with no added transport fields.
+const GROWTH_NOTE=2048,MAX_GROWTH_NOTE=GROWTH_NOTE+750;
+const noteGrowth=m=>m?.i===31&&m.value>=GROWTH_NOTE&&m.value<=MAX_GROWTH_NOTE?1+(m.value-GROWTH_NOTE)/1000:undefined;
 // Whole sectors ride in a color field kept by the same relay; coordinates
 // within each sector retain the original four-centimetre precision.
 function decode(v){
@@ -95,7 +99,7 @@ function decode(v){
     pp[2]+=((packed&4095)-SECTOR_BIAS)*SECTOR_SIZE;
   }
   return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:sail?v.s/.60:whale?v.s*1.25:v.s,species:sail?10:whale?9:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
-    stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3,...lifeFrom(meta)};
+    stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3,growth:noteGrowth(meta),...lifeFrom(meta)};
 }
 function encode(x,clock,m=null){
   if(!m&&Number.isFinite(x.health))m=lifeMeta(x);
@@ -247,16 +251,17 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   }
   function adminCommand(value){
     const seq=value&1023,kind=(value>>>10)&3,target=(value&4096)?"guest":"host";
-    if(!seq||(kind!==1&&kind!==2)||(value&57344))return null;
+    if(!seq||(kind!==1&&kind!==2)||(value&32768)||kind!==2&&(value&24576)||((value&8192)&&!(value&16384)))return null;
     let seed=2166136261^Math.imul(seq+kind,0x9e3779b9);
     for(const glyph of room.code)seed=Math.imul(seed^glyph.charCodeAt(0),16777619);
-    return {seq,kind,target,seed:seed>>>0};
+    return {seq,kind,target,seed:seed>>>0,breakHull:kind===2&&(value&16384)?!!(value&8192):undefined};
   }
-  function sendAdmin(kind,target){
+  function sendAdmin(kind,target,breakHull){
     if(!room||!linked||(role!=="host"&&!(role==="guest"&&leased))||(kind!==1&&kind!==2)||(target!=="host"&&target!=="guest"))return null;
     if(adminOut&&performance.now()<adminOut.until)return null;
     adminSerial=adminSerial%1023+1;
-    const value=adminSerial|(kind<<10)|(target==="guest"?4096:0);
+    const decision=kind===2&&role==="host"&&typeof breakHull==="boolean"?16384|(breakHull?8192:0):0;
+    const value=adminSerial|(kind<<10)|(target==="guest"?4096:0)|decision;
     adminOut={value,until:performance.now()+4350,frames:0};
     return adminCommand(value);
   }
@@ -311,6 +316,9 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     }
     if(role==="host"&&grantEpoch>0&&(grantSent<3||metaFrame%10===0)){
       m={i:29,value:(grantEpoch<<1)|Number(grant)};grantSent++;
+    }
+    if(!m&&metaFrame%5===0&&Number.isFinite(x.growth)){
+      m={i:31,value:GROWTH_NOTE+Math.round(1000*bound(x.growth-1,0,.75))};
     }
     if(!m){const i=chunkNo++%chunks.length;m={i,value:chunks[i]};}
     return {p:encode(x,Math.max(0,performance.now()-roomZero),{...m,weather:role==="host"?weather:0}),e:[]};
@@ -388,7 +396,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
             const id=a.meta.value>>>2;
             if(id!==lastGuestWeather){lastGuestWeather=id;weather=a.meta.value&3;onWeather(weather);}
           }
-          if(a.meta?.i===31&&a.meta.value>0){
+          if(a.meta?.i===31&&a.meta.value>=16384){
             const mark=a.meta.value,prior=seenEcology.get(mark)??-Infinity;
             if(now-prior>5000){seenEcology.set(mark,now);onEcology(mark,a);}
             if(seenEcology.size>160)seenEcology.delete(seenEcology.keys().next().value);

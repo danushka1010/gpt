@@ -1,4 +1,4 @@
-// V13 · Landing a catch on a work deck. All dimensions are in metres. Boat-local +X is the bow,
+// V19 · Working skiff and an overloaded deck. All dimensions are in metres. Boat-local +X is the bow,
 // +Z faces the fish. Only instantiated for this lobby event, then reused.
 const {PI, sin, cos, min, max, sqrt, abs, exp, atan2}=Math;
 const tau=2*PI, clamp=(x,a=0,b=1)=>max(a,min(x,b)), lerp=(a,b,t)=>a+(b-a)*t;
@@ -372,6 +372,123 @@ function strand(T,parent,name,rod){
   };
 }
 
+
+// Work in the same metre-space as the deck pose. The two halves are cut
+// from the actual rendered fittings and lapstrakes, not a replacement boat.
+const SEAM=1.10, STEP_BACK=.81, RING_Z=1.47;
+function fracture(y,z){return SEAM+.116*sin(25*y+8*z)+.072*sin(34*z-5*y)+.063*z;}
+function splitPart(T,source,pose,side,dest,pivot){
+  const g=source.geometry,{position:p,normal:n,color:c,grain:f}=g.attributes;
+  const s=pose.scale,o=pose.position,dist=new Float32Array(p.count);
+  const old=new Int32Array(p.count).fill(-1);
+  const pos=[],nor=[],col=[],fib=[],idx=[],tri=g.index.array;
+  for(let i=0;i<p.count;i++)
+    dist[i]=side*(o.x+s.x*p.getX(i)-fracture(o.y+s.y*p.getY(i),o.z+s.z*p.getZ(i)));
+  function append(i,j=i,t=0){
+    if(i===j&&old[i]!==-1)return old[i];
+    const k=fib.length;
+    if(i===j)old[i]=k;
+    for(let a=0;a<3;a++){
+      pos.push(lerp(p.array[i*3+a],p.array[j*3+a],t));
+      nor.push(lerp(n.array[i*3+a],n.array[j*3+a],t));
+      col.push(lerp(c.array[i*3+a],c.array[j*3+a],t));
+    }
+    fib.push(lerp(f.getX(i),f.getX(j),t));
+    return k;
+  }
+  const polygon=[];
+  for(let t=0;t<tri.length;t+=3){
+    polygon.length=0;
+    for(let a=0;a<3;a++){
+      const i=tri[t+a],j=tri[t+(a+1)%3],u=dist[i],v=dist[j];
+      if(u>=0)polygon.push(append(i));
+      if((u>=0)!==(v>=0))polygon.push(append(i,j,u/(u-v)));
+    }
+    for(let j=2;j<polygon.length;j++)idx.push(polygon[0],polygon[j-1],polygon[j]);
+  }
+  if(!idx.length)return;
+  const cut=new T.BufferGeometry();
+  for(const [key,array,size] of [["position",pos,3],["normal",nor,3],["color",col,3],["grain",fib,1]])
+    cut.setAttribute(key,new T.Float32BufferAttribute(array,size));
+  cut.setIndex(idx);
+  const obj=new T.Mesh(cut,source.material);
+  obj.name=source.name+" · излом";
+  obj.position.copy(o);obj.position.x-=pivot;
+  obj.scale.copy(s);dest.add(obj);
+}
+
+// Prepared once during the cast; no mesh generation or physics allocations
+// on impact. Evaluating the trajectories by age also works for skipped frames.
+function makeWreck(T,boat,part,hull,board,baggage){
+  const halves=[],root=new T.Group();root.name="Ласточка · разлом";boat.add(root);
+  root.visible=false;
+  for(const side of [-1,1]){
+    const half=new T.Group(),pivot=SEAM+side*1.45;
+    half.name=side<0?"Корма":"Нос";root.add(half);
+    halves.push({side,half,pivot});
+    for(const m of hull.children)splitPart(T,m,hull,side,half,pivot);
+    splitPart(T,board,board,side,half,pivot);
+    splitPart(T,baggage,baggage,side,half,pivot);
+    part(half,"Щепа на сгибе шпангоута",({tube,box,cord})=>{
+      // Exposed pale end-grain and splintered ribs in the torn opening.
+      for(let i=-6;i<=6;i++){
+        const z=.10+i*.166,x=fracture(.11,z)-pivot;
+        box(0x9d623a,x+side*.084,.112,z,.185,.078,.154);
+        tube(0xe7b278,[x+side*.112,.134,z],[x-side*(.13+.092*sin(23*i)),.14+.086*sin(i),z+.04],.045,.002,5);
+      }
+      for(let i=0;i<12;i++){
+        const z=.27+(i-5.5)*.084,x=fracture(DECK,z)-pivot;
+        tube(i%3?0xbf8852:0x81502d,[x+side*.125,.493,z],[x-side*(.11+.105*cos(i*13.7)),.49-.13*abs(sin(i*17)),z-.044],.036,.002,5);
+      }
+      for(const q of [-1,1]){
+        const edge=[[-.334,.13],[-.21,.89],[.025,1.108],[.28,1.235],[.475,1.29]]
+          .map(([y,r])=>[fracture(y,.10+q*r)-pivot+side*.07,y,.10+q*r]);
+        cord(0x81502d,edge,.055,6);
+        for(let i=1;i<=4;i++){
+          const [x,y,z]=edge[i];
+          tube(0xe0ab68,[x,y,z],[x-side*(.15+.14*sin(i*7+q)),y+.06*cos(i*4),z+q*.027],.043,.004,5);
+        }
+      }
+    });
+  }
+  const palette=[0xae734a,0xe1b177,0x8b512f,0x347775,0xe2e0c4],block=new T.BoxGeometry(1,1,1);
+  const chips=new T.InstancedMesh(block,new T.MeshStandardMaterial({roughness:.84}),32);
+  chips.name="Доски и щепки";chips.frustumCulled=false;
+  chips.instanceMatrix.setUsage(T.DynamicDrawUsage);root.add(chips);
+  for(let i=0;i<chips.count;i++)chips.setColorAt(i,new T.Color(palette[i%5]));
+  const pose=new T.Object3D();
+  function breakApart(u,keel,mass){
+    root.visible=u>=0;
+    if(!root.visible)return;
+    const shove=(.76+min(1.37,keel))*(1-exp(-5*u)),sink=smooth(.92,3.75,u);
+    for(const {side,half,pivot} of halves){
+      const drop=smooth(0,.25,u),jolt=sin(u*9)*exp(-2.6*u);
+      const tip=.52*drop+.292*jolt+.243*smooth(.38,1.9,u);
+      half.position.set(pivot+side*(shove+.18*u),
+        -.22*drop-.175*jolt+.083*sin(4*u+side)*drop-sink*(side>0?3.01:3.83),
+        side*.17*drop+.25*sin(u*1.12));
+      half.rotation.set(side*(.15*drop+.11*jolt+.64*sink),side*(.13*drop+.105*u),
+        side*(tip+(side>0?.09:-.07)*drop),"YXZ");
+    }
+    const drift=1-exp(-1.95*u);
+    for(let i=0;i<chips.count;i++){
+      const angle=i*2.399963,dx=cos(angle),dz=sin(angle);
+      const thrust=2.35+1.66*mass+.82*sin(i*38.22);
+      const air=DECK+u*(thrust-4.905*u);
+      const contact=clamp(-air*8),floatY=.035+.054*sin(u*4+angle)-sink*(.82+.44*dx);
+      const span=.29+drift*(1.16+.338*thrust+dx*.49);
+      pose.position.set(SEAM+span*dx,air>0?max(air,floatY):floatY,.14+dz*(span+.51));
+      pose.rotation.set((1-contact)*u*dx*9+.12*sin(u*3+angle),angle+u*.47,
+        (1-contact)*u*dz*6+.14*cos(2*u+angle));
+      const plank=i<9;
+      pose.scale.set(plank?.56+.22*dx:.19+.112*dz,plank?.046:.018,plank?.101:.031);
+      pose.updateMatrix();chips.setMatrixAt(i,pose.matrix);
+    }
+    chips.instanceMatrix.needsUpdate=true;
+  }
+  return breakApart;
+}
+
 function rig(T,scene){
   const boat=new T.Group(),part=workshop(T);boat.name="Ласточка · рыбак";scene.add(boat);
   const hull=new T.Group();hull.name="Киль и борт";boat.add(hull);
@@ -405,22 +522,50 @@ function rig(T,scene){
     uniforms:{density:{value:0}},transparent:true,depthWrite:false
   });
   const shade=new T.Mesh(shadowMesh,shadeMaterial);shade.name='Контактная тень';shade.rotation.x=-PI/2;shade.renderOrder=1;boat.add(shade);
+  // A single 5.7 m workboat, even for the largest whale shark. Only the
+  // removable mat changes its span for an ordinary, lengthwise catch.
+  hull.scale.set(1.16,1,1.60);
+  hull.position.set(.76,0,.10);
+  const crew=new T.Group();crew.name="Рыбак и снасти";boat.add(crew);
+  const ringCentre=new T.Vector3(-1.21,.366,.877),offset=new T.Vector3();
+  let wreck=null;
   function fit(profile){
-    const {nose,tail,beam,deckZ,reach,overhang=0}=profile;
-    const right=nose+tail-.12,left=-.56-overhang;
-    // Only the hull and deck adapt to catch class; the crew, pose, eyes,
-    // droplets and the fishing line all keep a constant metric scale.
-    const cx=(right+left)/2;
-    hull.scale.set(max(1,(right-left+1.21)/3.34),1,beam);
-    hull.position.set(max(.03,cx-.25),0,(deckZ-.18)*.43);
-    gear.position.set(hull.position.x-1.21*(hull.scale.x-1),0,hull.position.z+.825*(beam-1));
-    baggage.position.set(hull.position.x-1.09*hull.scale.x,0,-.36);
-    board.position.set(cx,DECK-.007,deckZ);
-    board.scale.set(right-left+.07,1,reach);
-    shade.position.set(nose-.32,DECK+.004,deckZ);
-    shade.scale.set(min(nose+tail-.52,1.8),min(.47,reach*.46),1);
+    const {nose,tail,deckZ,reach,overhang=0,heavy}=profile;
+    const right=heavy?2.54:nose+tail-.12,left=heavy?-.34:-.56-overhang;
+    gear.rotation.set(0,0,0);gear.position.set(.76-1.21*.16,0,RING_Z-.877);
+    baggage.position.set(heavy?2.65:-.54,0,-.36);
+    board.position.set((right+left)/2,DECK-.007,heavy?.27:deckZ);
+    board.scale.set(min(3.72,right-left+.07),1,heavy?1.008:min(1.55,reach));
+    shade.position.set(heavy?SEAM:nose-.32,DECK+.004,heavy?.27:deckZ);
+    shade.scale.set(heavy?min(1.42,.4+profile.keel):min(nose+tail-.52,1.8),heavy?.49:min(.47,reach*.46),1);
+    hull.visible=board.visible=shade.visible=baggage.visible=true;
+    if(heavy)wreck??=makeWreck(T,boat,part,hull,board,baggage);
+    wreck?.(-1,0,0);
   }
-  const {body,head,arms,legs,eyelids}=sailor(part,boat);
+  function loadShift(t,p){
+    if(!p.heavy){
+      crew.position.set(0,0,0);crew.rotation.set(0,0,0);
+      return;
+    }
+    const u=max(0,t-LANDED),pull=smooth(1.27,3.94,t);
+    const hop=clamp(u/.90),away=smooth(0,.86,u),swim=smooth(.81,1.19,u);
+    const drop=smooth(.47,.96,u),rock=sin(u*4.3)*swim;
+    const x=-STEP_BACK*pull*min(1.56,.70+.55*p.keel)-1.03*away;
+    const z=2.36*away+.15*swim;
+    crew.position.set(x,2.38*hop*(1-hop)-1.15*drop+.067*rock,z);
+    crew.rotation.set(-.41*sin(hop*PI)+.082*rock,.56*pull-.65*away,.26*sin(PI*hop)-.039*rock,"YXZ");
+    const intact=t<LANDED;
+    hull.visible=board.visible=shade.visible=baggage.visible=intact;
+    wreck(t-LANDED,p.keel,p.mass);
+    if(intact)return;
+    // The ring drifts clear of the gunwale and supports the fisherman.
+    const free=smooth(0,.86,u);
+    gear.rotation.set(1.48*free+.075*rock,.27*free,.069*sin(3*u)*free);
+    offset.copy(ringCentre).applyQuaternion(gear.quaternion);
+    gear.position.set(lerp(.76-1.21*1.16,x,free),lerp(.366,.05,free)+.064*rock,
+      lerp(RING_Z,z-.17,free)).sub(offset);
+  }
+  const {body,head,arms,legs,eyelids}=sailor(part,crew);
   const [angler,off]=arms;
   part(angler.hand,"Пробковая рукоять и катушка",({lathe,tube,egg})=>{
     lathe(0xab713a,0,0,0,[[-.31,.003],[-.302,.031],[-.263,.031,.031,0,rubber],[-.256,.028],[-.07,.024],[-.059,.027,.027,0,alloy],[.078,.023],[.085,.026,.026,0,alloy],[.104,.024],[.212,.021],[.235,.015]]);
@@ -438,7 +583,7 @@ function rig(T,scene){
   });
   crank.position.set(.008,-.087,.078);
   // Simple stage prop carried at the belt, dark oak and brushed tin.
-  const prop=part(boat,"Кухонная утварь",({lathe,box,egg})=>{
+  const prop=part(crew,"Кухонная утварь",({lathe,box,egg})=>{
     lathe(0x704128,0,0,0,[[-.12,.001],[-.115,.033],[-.103,.035,.035,0,alloy],[-.092,.028],[.08,.026],[.111,.031],[.122,.033,.033,0,alloy],[.14,.02]],12);
     box(0x809397,0,.23,.01,.033,.20,.033);
     box(0x9faeae,0,.335,.066,.024,.255,.144,.01);
@@ -446,7 +591,7 @@ function rig(T,scene){
     box(0x5b737a,0,.336,-.005,.025,.25,.023);
     for(const s of [-1,1])egg(0x49656d,s*.012,.43,.033,.0017,.009,.009,8,5);
   });
-  const cork=part(boat,"Поплавок",({lathe})=>{
+  const cork=part(crew,"Поплавок",({lathe})=>{
     lathe(cream,0,0,0,[[-.112,.004],[-.073,.004],[-.052,.022],[-.018,.036],[.006,.037],[.009,.038,.038,0,coral],[.04,.029,.029,0,coral],[.062,.008,.008,0,gold],[.102,.005,.005,0,gold],[.104,.001]],12);
   });
   // A single wet spray batch, no billboard stars, one upload per visible frame.
@@ -467,7 +612,7 @@ function rig(T,scene){
         const z=source.z+span*.21*cos(2*r)+age*speed*cos(r),
           x=source.x+span*sin(r)+age*speed*sin(r),
           h=y+age*(speed+.48)-4.91*age*age;
-        if(h<.04||z<=p.deckZ+p.reach*.5&&h<DECK)continue;
+        if(h<.04||(!p.heavy&&z<=p.deckZ+p.reach*.5&&h<DECK))continue;
         const sz=(.0057+.0037*cos(i*3.78))*(1-age/.66);
         splashPose.position.set(x,h,z);
         splashPose.rotation.set(.49*sin(r),0,-.62*cos(r));
@@ -475,18 +620,25 @@ function rig(T,scene){
         splashPose.updateMatrix();spray.setMatrixAt(count++,splashPose.matrix);
       }
     }
-    sprayOrigin.set(p.nose*.60,.08,p.deckZ+p.reach*.5+.66);
+    sprayOrigin.set(p.heavy?SEAM:p.nose*.60,.08,p.heavy?1.81:p.deckZ+p.reach*.5+.66);
     burst(3.08,49,sprayOrigin,.16,.74,2.06,.23);
     sprayOrigin.z-=.47;
     burst(3.73,21,sprayOrigin,.94,.63,.42,.36);
-    sprayOrigin.z=p.deckZ;sprayOrigin.x=p.nose*.81;
-    burst(4.86,27,sprayOrigin,DECK+.048,.56,1.13,.13);
-    burst(FIRST,12,where,where.y,.13,.87,.047);
-    burst(FATAL,9,where,where.y,.105,.63,.052);
+    if(p.heavy){
+      sprayOrigin.z=.25;
+      burst(LANDED,68,sprayOrigin,DECK+.058,1.14,3.37,.15);
+      sprayOrigin.set(crew.position.x,.1,2.32);
+      burst(LANDED+.76,35,sprayOrigin,.14,.56,2.33,.11);
+    }else{
+      sprayOrigin.z=p.deckZ;sprayOrigin.x=p.nose*.81;
+      burst(4.86,27,sprayOrigin,DECK+.048,.56,1.13,.13);
+      burst(FIRST,12,where,where.y,.13,.87,.047);
+      burst(FATAL,9,where,where.y,.105,.63,.052);
+    }
     spray.visible=!!count;spray.count=count;
     if(count)spray.instanceMatrix.needsUpdate=true;
   }
-  const rod=strand(T,boat,"Удилище",true),line=strand(T,boat,"Леска",false);
+  const rod=strand(T,crew,"Удилище",true),line=strand(T,crew,"Леска",false);
   const v=()=>new T.Vector3(),up=new T.Vector3(0,1,0);
   const a=v(),b=v(),d=v(),e=v(),joint=v(),pole=v(),shoulder=v(),hand=v(),tip=v(),curve=v(),end=v(),aim=v(),normal=v(),start=v();
   // Analytic two-bone chains keep the boots planted and hands on the moving
@@ -502,22 +654,25 @@ function rig(T,scene){
     joint.copy(from).addScaledVector(a,h).addScaledVector(pole,sqrt(max(.00025,l1*l1-h*h)));
     segment(upper,from,joint);segment(lower,joint,to);
   }
-  const wristQ=new T.Quaternion(),restQ=new T.Quaternion(),swingQ=new T.Quaternion();
+  const crewInverse=new T.Quaternion(),wristQ=new T.Quaternion(),restQ=new T.Quaternion(),swingQ=new T.Quaternion();
   const orientation=new T.Quaternion().setFromAxisAngle(up,-.89);
   const hold=v(),catchSpot=v(),handle=v();
   const rest=new T.Euler(-2.83,.17,.26,"YXZ");
   restQ.setFromEuler(rest);
   function animate(t,attach,spot,bob,profile){
+    loadShift(t,profile);
+    const heavy=profile.heavy,flinch=heavy?sin(PI*clamp((t-LANDED)/.91)):0;
+    const afloat=heavy?smooth(LANDED+.6,LANDED+.97,t):0;
     const mass=profile.mass,wind=smooth(.08,.49,t)-smooth(.49,.82,t),cast=smooth(.42,.88,t);
     const pull=smooth(1.24,1.68,t)-smooth(4.25,4.92,t);
     const over=smooth(3.22,4.38,t),land=smooth(4.25,5.04,t);
     const strain=sin((t-1.48)*6.05),reel=smooth(1.42,1.74,t)-smooth(3.38,3.82,t);
-    const sheave=smooth(3.53,4.23,t)-smooth(4.43,4.94,t),pick=smooth(4.69,5.24,t);
-    const raise=smooth(5.18,5.93,t),settle=smooth(7.52,8.39,t);
+    const sheave=smooth(3.53,4.23,t)-smooth(4.43,4.94,t),pick=heavy?0:smooth(4.69,5.24,t);
+    const raise=heavy?0:smooth(5.18,5.93,t),settle=heavy?0:smooth(7.52,8.39,t);
     const dip=(c,begin,end)=>smooth(c-begin,c,t)-smooth(c+.058,c+end,t);
-    const handBeat=dip(FIRST,.304,.55)+dip(FATAL,.32,.78);
-    const drive=dip(FIRST,.39,.67)+dip(FATAL,.415,.80);
-    const second=smooth(6.45,6.95,t)-smooth(6.95,7.35,t);
+    const handBeat=heavy?0:dip(FIRST,.304,.55)+dip(FATAL,.32,.78);
+    const drive=heavy?0:dip(FIRST,.39,.67)+dip(FATAL,.415,.80);
+    const second=heavy?0:smooth(6.45,6.95,t)-smooth(6.95,7.35,t);
     const lunge=(.102+.033*mass)*pull*strain*reel;
     const load=(.105+.048*mass)*pull;
     const close=land-settle,upstroke=raise-settle;
@@ -532,6 +687,10 @@ function rig(T,scene){
       .047*reel*strain+.11*upstroke-.226*drive-.085*sheave+braced*.41,"YXZ");
     head.rotation.set(.166+.179*cast-.098*over+.141*close+.027*sin(t*4.9)-lean*.66+.065*drive,
       .095-.134*wind+.042*sin(t*2.1)+.17*over-.193*land+.12*drive,-.041*strain+.061*drive,"YXZ");
+    if(heavy){
+      body.rotation.x-=.34*flinch+.21*afloat;head.rotation.x-=.36*flinch+.15*afloat;
+      head.rotation.y+=.22*smooth(1.7,4,t);
+    }
     const blink=(c)=>1-smooth(.011,.072,abs(t-c));
     const closeEye=max(blink(.44),blink(2.06),blink(3.99),blink(FIRST-.01),blink(FATAL+.02));
     eyelids.visible=closeEye>.001;eyelids.scale.y=max(.001,closeEye);
@@ -564,6 +723,11 @@ function rig(T,scene){
     e.copy(catchSpot).addScaledVector(handle,-.413);
     hand.lerp(e,handBeat);
     hand.lerp(b,settle);
+    if(heavy){
+      hand.lerp(e.set(.57,1.89,.047),flinch);
+      hand.lerp(e.set(.34,1.08+.046*sin(4*t),.21),afloat);
+      grip.position.y+=.23*flinch;grip.rotation.x+=.38*flinch;
+    }
     off.hand.position.copy(hand);
     prop.position.copy(b).lerp(hand,pick);
     wristQ.setFromEuler(rest.set(.068-.29*second,-.76,-.38-.14*second,"YXZ"));
@@ -590,7 +754,12 @@ function rig(T,scene){
     rod(start,curve,tip);
     const throwLine=smooth(.41,CATCH,t)-smooth(4.76,5.38,t);
     end.copy(tip);end.y-=.64+.099*sin(5*t);end.x+=.095*cos(4.9*t);end.z+=.15*wind;
-    end.lerp(attach,throwLine);
+    if(heavy){
+      // Transform the line attachment into the moving crew frame, then let
+      // the line go slack as the fish carries its own momentum over the rail.
+      offset.copy(attach).sub(crew.position).applyQuaternion(crewInverse.copy(crew.quaternion).invert());
+      end.lerp(offset,smooth(.41,CATCH,t)-smooth(3.95,4.50,t));
+    }else end.lerp(attach,throwLine);
     curve.lerpVectors(tip,end,.5);
     curve.y-=.154+.63*wind-.138*pull;
     curve.z+=.42*sin(PI*throwLine)+.048*wind;
@@ -603,10 +772,10 @@ function rig(T,scene){
   return {boat,animate,fit};
 }
 
-const CATCH=1.32,BOARD=3.80,LANDED=4.91,FIRST=6.34,FATAL=7.33,END=9.60,DECK=.534;
+const CATCH=1.32,BOARD=3.80,LANDED=4.91,FIRST=6.34,FATAL=7.33,END=9.60,DECK=.534,FREE=5.56,SUNK=8.70;
 // These are the actual visual bounds, not the intentionally shorter arcade
 // bite range. The ray can lie flat, the sailfish tows by its jaw rather
-// than the bill, and the wider game fish use a longer workboat.
+// than the bill. The widest catches land across the fixed-size hull.
 const profiles=[
   // mouth, tail, bank, keel, crown, z across plank, plank width, hull breadth, mass, overhang
   [.84,1.01,-1.24,.238,.218,.294,.91,1.42,.15],
@@ -623,6 +792,21 @@ const profiles=[
 ].map(([nose,tail,bank,keel,crown,deckZ,reach,beam,mass,overhang])=>
   ({nose,tail,bank,keel,crown,deckZ,reach,beam,mass,overhang}));
 
+// The host sends one decision for the entire catch: peers can receive the
+// growth samples at slightly different times, especially on a slow link.
+function growth(scale){return Number.isFinite(scale)?clamp(scale,1,1.75):1;}
+export function breaksSkiff(id, scale=1){
+  const p=profiles[id]??profiles[0], s=growth(scale);
+  // The bill of a sailfish and the thin tail of a ray are not payload.
+  return (p.nose+p.tail)*s>=3.35 || p.mass*s**3>=.465;
+}
+
+function loadProfile(id,s,heavy){
+  const base=profiles[id]??profiles[0];
+  return {...base,heavy,scale:s,nose:base.nose*s,tail:base.tail*s,
+    keel:base.keel*s,crown:base.crown*s,overhang:(base.overhang??0)*s,
+    mass:min(1,base.mass*s**3),reach:base.reach*s,deckZ:min(.70,base.deckZ*s)};
+}
 function positionOf(t){return t?.position??t?.pos??t?.p??t;}
 function readPosition(p,v){
   const q=positionOf(p);if(!q)return false;
@@ -635,7 +819,7 @@ export function makeFisher(T,scene,reef){
   const axisX=v(),axisZ=v(),socket=v(),view=v(),shot=v(),inv=new T.Quaternion();
   const poseQ=new T.Quaternion(),localQ=new T.Quaternion(),localE=new T.Euler(0,0,0,"YXZ");
   let model=null,active=false,elapsed=0,begin=0,bearing=0,profile=profiles[0],phase="idle",species=-1;
-  let held=false,strikes=0,released=false,caught=false,oldYaw=0,oldPitch=0,oldRoll=0,fishYaw=0,fishPitch=0,fishRoll=0;
+  let broken=false,held=false,strikes=0,released=false,caught=false,oldYaw=0,oldPitch=0,oldRoll=0,fishYaw=0,fishPitch=0,fishRoll=0;
   const sea=(x,z,t)=>reef.surface?.(x,z,t??elapsed)??0;
   const ground=(x,z)=>reef.height?.(x,z)??-100;
   function transform(out,x,y,z){
@@ -646,14 +830,14 @@ export function makeFisher(T,scene,reef){
     model??=rig(T,scene);
     const {boat}=model;
     begin=Number.isFinite(time)?time:0;elapsed=0;
-    held=released=caught=false;strikes=0;species=-1;profile=profiles[0];
+    broken=held=released=caught=false;strikes=0;species=-1;profile=profiles[0];
     // Prefer the same seeded heading on both peers. Avoid island shores.
     const yaw=((Math.imul((Number(seed)||0)|0,2654435761)>>>0)/4294967296)*tau;
     let best=-Infinity,angle=yaw;
     for(let i=0;i<12;i++){
       const r=yaw+i*2.39996323,c=cos(r),s=sin(r);
       let wet=100;
-      for(const [x,z] of [[-2,-2.7],[0,-2.7],[2,-2.7],[0,-1.3],[.85,-.67],[1.82,-.46],[3.8,.32]]){
+      for(const [x,z] of [[-2,-2.7],[0,-2.7],[SEAM,-2.94],[SEAM,-2.43],[2,-2.7],[0,-1.3],[.85,-.67],[1.82,-.46],[3.8,.32]]){
         wet=min(wet,-ground(origin.x+x*c+z*s,origin.z-x*s+z*c));
       }
       if(wet>best){best=wet;angle=r;}
@@ -673,25 +857,27 @@ export function makeFisher(T,scene,reef){
   }
   function update(dt,time,opts={}){
     if(!active)return false;
-    const {target,alive=true,onLift,onStrike,onRelease}=opts;
+    const {target,alive=true,onLift,onStrike,onBreak,onRelease}=opts;
     if(!released&&(alive===false||!readPosition(target,at))){
       const release=held&&!released;clear();
-      if(release){released=true;onRelease?.({landed:false});}
+      if(release){released=true;onRelease?.({landed:false,broken});}
       return false;
     }
     const t=elapsed=Number.isFinite(time)?max(elapsed,time-begin):elapsed+max(dt,0);
     const {boat}=model;
     if(!caught){
       const id=target?.species??opts.species??0;
-      if(id!==species){
-        profile=profiles[id]??profiles[0];species=id;model.fit(profile);
+      const scale=growth(target?.scale);
+      const heavy=typeof opts.breakHull==="boolean"?opts.breakHull:breaksSkiff(id,scale);
+      if(id!==species||scale!==profile.scale||heavy!==profile.heavy){
+        profile=loadProfile(id,scale,heavy);species=id;model.fit(profile);
       }
       capture.copy(at);oldYaw=target?.yaw??opts.yaw??0;oldPitch=target?.pitch??opts.pitch??0;oldRoll=target?.roll??opts.roll??0;
       if(t>=CATCH)caught=true;
     }
-    const {nose,tail,bank,keel,crown,deckZ,beam,mass}=profile;
-    phase=t<CATCH?"cast":t<BOARD?"lift":t<LANDED?"board":t<FIRST?"deck":t<FATAL?"strike":"leave";
-    const departure=max(0,t-8.09),drive=3.05*departure*departure;
+    const {nose,tail,bank,keel,crown,deckZ,beam,mass,heavy}=profile;
+    phase=t<CATCH?"cast":t<BOARD?"lift":t<LANDED?"board":heavy?(t<FREE?"break":"sink"):t<FIRST?"deck":t<FATAL?"strike":"leave";
+    const departure=heavy?0:max(0,t-8.09),drive=3.05*departure*departure;
     transform(boat.position,drive,0,-.32*drive);
     const {x,z}=boat.position,h=sea(x,z,time);
     const h0=sea(x-axisX.x*1.47,z-axisX.z*1.47,time),h1=sea(x+axisX.x*1.47,z+axisX.z*1.47,time);
@@ -700,8 +886,8 @@ export function makeFisher(T,scene,reef){
     const resettle=t<LANDED?0:sin((t-LANDED)*10)*exp(-3*(t-LANDED));
     const bob=clamp((h2-h3)*.41,-.155,.155)+.016*sin(3*t)
       -(.016+.041*mass)*(smooth(1.5,3.7,t)-smooth(4.02,5.1,t))-.044*mass*resettle;
-    boat.rotation.set(bob,bearing+.23*smooth(8.06,9.08,t),
-      clamp((h1-h0)*.293,-.132,.132)+.013*cos(2.31*t)+.05*smooth(8.14,9.16,t),"YXZ");
+    boat.rotation.set(bob,bearing+(heavy?0:.23*smooth(8.06,9.08,t)),
+      clamp((h1-h0)*.293,-.132,.132)+.013*cos(2.31*t)+(heavy?0:.05*smooth(8.14,9.16,t)),"YXZ");
     inv.copy(boat.quaternion).invert();
     const up=smooth(CATCH,BOARD,t),board=smooth(3.59,4.69,t),seat=smooth(4.29,LANDED,t);
     const placement=smooth(CATCH,3.42,t);
@@ -709,25 +895,42 @@ export function makeFisher(T,scene,reef){
     const flop=t<LANDED?0:sin((t-LANDED)*12.1)*exp(-1.35*(t-LANDED))*(1-smooth(6.62,7.06,t));
     const kick=t<FIRST?0:sin((t-FIRST)*21)*exp(-7.5*(t-FIRST))*(1-smooth(6.89,7.24,t));
     const settlePitch=species===9?-.061:species===8?-.034:species===4?-.021:0;
-    // The skew is in the boat frame; rolling seas rotate the body and the
-    // plank together without letting the catch drift off the deck.
-    const yaw=-PI*.5+.111*sin(4.29*t)*struggle+.043*flop+.016*kick;
-    const pitch=settlePitch+.126*struggle*(.82+.32*sin(7*t))+.045*flop+.043*kick;
-    const roll=bank*board+.139*struggle*sin(8.6*t)+.17*flop+.12*kick;
+    // Heavy catches swing *across* the gunwales. Their centre hits the
+    // unsupported middle; the bow and stern fold down around that point.
+    // Smaller catches retain the original lengthwise landing and beat.
+    const fall=clamp((t-LANDED)/(FREE-LANDED));
+    const plunge=fall*(1.85-.85*fall);
+    const swing=smooth(3.29,LANDED,t);
+    const yaw=heavy?-PI+.067+.136*sin(4.29*t)*struggle:
+      -PI*.5+.111*sin(4.29*t)*struggle+.043*flop+.016*kick;
+    const pitch=heavy?.21*struggle-.055*seat-.31*plunge:
+      settlePitch+.126*struggle*(.82+.32*sin(7*t))+.045*flop+.043*kick;
+    const roll=heavy?.161*struggle*sin(8.6*t)+.032*sin(PI*fall):
+      bank*board+.139*struggle*sin(8.6*t)+.17*flop+.12*kick;
     poseQ.copy(boat.quaternion).multiply(localQ.setFromEuler(localE.set(-pitch,yaw,roll,"YXZ")));
     localE.setFromQuaternion(poseQ,"YXZ");
     fishYaw=turn(oldYaw,localE.y,placement);
     fishPitch=lerp(oldPitch,-localE.x,placement);
     fishRoll=turn(oldRoll,localE.z,placement);
     fore.set(sin(fishYaw)*cos(fishPitch),sin(fishPitch),cos(fishYaw)*cos(fishPitch));
-    // Reel to the surface outside the gunwale, lift clear, bring the catch
-    // inboard, then land its keel on the grippy strip. No launch back to sea.
-    const outer=max(1.64,beam*.84+.59+deckZ*.33);
-    const py=DECK+keel+(.57+.22*mass)*(1-seat)+.104*abs(flop)+.047*abs(kick);
-    socket.set(nose-.20+.085*struggle*sin(4.43*t),py,
-      lerp(outer,deckZ,board)+.072*struggle*cos(4.85*t)+.021*flop);
+    if(heavy){
+      const peak=4.15,drop=clamp((t-peak)/(LANDED-peak));
+      const hoist=(1.21+1.06*mass)*(.71+.29*smooth(3.08,peak,t)-drop*drop);
+      socket.set(SEAM+.09*struggle*sin(t*4.43),DECK+keel+hoist,
+        lerp(1.97+nose*.69,.24,swing)-.48*plunge);
+    }else{
+      const outer=max(1.64,beam*.84+.59+deckZ*.33);
+      const py=DECK+keel+(.57+.22*mass)*(1-seat)+.104*abs(flop)+.047*abs(kick);
+      socket.set(nose-.20+.085*struggle*sin(4.43*t),py,
+        lerp(outer,deckZ,board)+.072*struggle*cos(4.85*t)+.021*flop);
+    }
     socket.applyQuaternion(boat.quaternion).add(boat.position);
     const water=sea(socket.x,socket.z,time);
+    if(heavy&&fall>0){
+      const depth=1.03+1.1*keel;
+      const below=max(water-depth,min(water-.41,ground(socket.x,socket.z)+.48+keel));
+      socket.y=lerp(socket.y,below,plunge);
+    }
     const y0=lerp(capture.y,min(capture.y,water-.94),smooth(CATCH,1.72,t));
     const near=lerp(y0,water-.84,smooth(CATCH,3.06,t));
     const lift=lerp(near,socket.y,smooth(2.73,BOARD,t));
@@ -742,23 +945,54 @@ export function makeFisher(T,scene,reef){
     model.animate(t,local,spot,bob,profile);
     if(t>=CATCH&&!released){
       held=true;onLift?.(placed,fishYaw,fishPitch,fishRoll);
-      if(t>=FIRST&&strikes===0){strikes=1;onStrike?.({index:1,fatal:false});}
-      if(t>=FATAL&&strikes===1){
-        strikes=2;held=false;released=true;
-        onStrike?.({index:2,fatal:true});
-        onRelease?.({landed:true});
+      if(heavy){
+        if(t>=LANDED&&!broken){
+          broken=true;
+          const impact=transform(v(),SEAM,0,.24);
+          impact.y=sea(impact.x,impact.z,time);
+          onBreak?.(impact);
+        }
+        if(t>=FREE){
+          held=false;released=true;
+          onRelease?.({landed:false,broken:true});
+        }
+      }else{
+        if(t>=FIRST&&strikes===0){strikes=1;onStrike?.({index:1,fatal:false});}
+        if(t>=FATAL&&strikes===1){
+          strikes=2;held=false;released=true;
+          onStrike?.({index:2,fatal:true});
+          onRelease?.({landed:true});
+        }
       }
     }
     // Track the same point on the skiff in rough water without imparting
     // the skiff's roll to the horizon.
-    const wide=1-smooth(3.97,5.69,t);
-    transform(focus,.245+min(.92,(nose+tail)*.15)*wide,.996+.64*boat.position.y+.16*mass+.088*wide,
-      .122+.515*deckZ+wide*.55);
-    if(t>=END)clear();
+    if(heavy){
+      const arc=smooth(2.3,3.95,t)-smooth(4.13,5.53,t);
+      const pass=smooth(1.52,3.46,t)-smooth(3.46,5.21,t);
+      transform(focus,.73+.28*arc,.77+.71*boat.position.y+arc*(.48+.68*keel),
+        .26+pass*(1.19+nose*.48));
+    }else{
+      const wide=1-smooth(3.97,5.69,t);
+      transform(focus,.245+min(.92,(nose+tail)*.15)*wide,.996+.64*boat.position.y+.16*mass+.088*wide,
+        .122+.515*deckZ+wide*.55);
+    }
+    if(t>=(heavy?SUNK:END))clear();
     return active;
   }
   function camera(eye,look,aspect=1.6){
     if(!active)return 0;
+    if(profile.heavy){
+      const t=elapsed,dive=smooth(4.29,5.92,t),rise=smooth(1.28,3.41,t);
+      const extent=profile.nose+profile.tail;
+      const depth=(5.72+.57*max(0,extent-4)*rise+.30*rise+.29*dive)*max(1,min(2.8,1.27/max(.2,aspect)));
+      const angle=.57+.45*rise-.39*dive;
+      shot.copy(focus);
+      view.copy(shot).addScaledVector(axisX,-depth*sin(angle)).addScaledVector(axisZ,depth*cos(angle));
+      view.y+=depth*(.32+.11*rise+.09*dive);
+      eye.copy(view);look.copy(shot);
+      return smooth(.05,.74,t)*(1-smooth(5.68,6.81,t));
+    }
     const t=elapsed,weight=smooth(.05,.74,t)*(1-smooth(8.03,8.75,t));
     const wide=1-smooth(3.81,5.57,t)+.25*smooth(7.39,8.28,t);
     const establish=1-smooth(1.15,3.39,t);
@@ -774,7 +1008,7 @@ export function makeFisher(T,scene,reef){
     return active&&strikes===2?{position:placed,yaw:fishYaw,pitch:fishPitch,roll:fishRoll}:null;
   }
   function inspect(){
-    return {active,elapsed,phase,held,struck:strikes>0,strikes,released,
+    return {active,elapsed,phase,held,broken,heavy:!!profile.heavy,struck:strikes>0,strikes,released,
       focus:focus.clone(),boat:model?.boat.position.clone()??null};
   }
   return {start,update,clear,inspect,camera,deckPose};

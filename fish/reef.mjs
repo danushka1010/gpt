@@ -435,7 +435,7 @@ const shoals = [
 // Outer shelf. The same bed function feeds the reef mesh, the deterministic
 // camera collision query, and each island of plants. Coordinates are metres.
 const oceanSpan = 16, oceanSteps = 28, oceanStep = oceanSpan/oceanSteps;
-const rockWhite=[1,1,1], seaShadow=[.82,.95,1.03];
+const rockWhite=[1,1,1];
 // The lagoon landmark is a small spur in the reef, not a wall in the shallows.
 const archBase=-12.0,archRise=4.45,archSpan=5.66,archTube=1.32,archRatio=archSpan/archRise;
 // A cay belongs to a 16 m map tile. The coordinate hash, not the order in
@@ -517,13 +517,13 @@ function coastMap(T){
   }
   return {map,origin,update};
 }
-// Two flooded sinkholes sit just outside the nursery. Further offshore,
-// folded strata form a shelf break, a bench and a winding abyssal trench.
-// Smooth thresholds on the two shoulders avoid a sharp, conical pit.
+// Two flooded sinkholes sit just outside the nursery. Their shoulders
+// descend in two steps, still shallow enough to see the floor from above.
 function sinkhole(x,z){
-  if(x*x+z*z<31*31)return 0;
-  const east=Math.abs(x)<36&&z>27&&z<72;
-  const west=x< -28&&x> -78&&z> -61&&z<5;
+  const r2=x*x+z*z;
+  if(r2<31*31)return 0;
+  const east=Math.abs(x)<36&&z>25&&z<73;
+  const west=x< -28&&x> -76&&z> -64&&z<8;
   if(!east&&!west)return 0;
   const a=east?x:z+28,b=east?z-49:x+52;
   const u=a+1.21*sin(b*.36)+.82*sin(b*.64+a*.17);
@@ -532,27 +532,26 @@ function sinkhole(x,z){
   const bank=1-smooth(.14,1.29,q);
   if(bank<=0)return 0;
   const slot=1-smooth(.032,.49,q);
-  // The upper shelf rolls toward the edge before the deeper face steepens.
-  return bank*(16+1.8*sin(.37*a+.21*b)+1.05*cos(.49*b-.87*a))
-    +(east?65:87)*slot+2.9*slot*sin(a*.41+b*.83);
+  const rim=bank*(5.3+.52*sin(.37*a+.21*b)+.31*cos(.49*b-.87*a));
+  const bowl=slot*((east?8.6:10.8)+.63*sin(a*.41+b*.83));
+  return (rim+bowl)*smooth(31*31,35*35,r2);
 }
-function plunge(a,b,x,z,deep,wall){
-  const r2=x*x+z*z;
-  const home=sinkhole(x,z);
-  if(r2<114*114)return home;
-  const crag=2.34*sin(a*.57+b*.20)+2.6*cos(b*.33-a*.21);
-  const gorge=(99+24*cos(a*.031)+crag)*deep*(.38+.62*deep);
-  const fault=(75+16*sin(b*.027)+crag)*wall*(.30+.70*wall);
-  const line=Math.max(gorge,fault)*smooth(114*114,137*137,r2);
-  if(r2<169*169)return Math.max(home,line);
+// Blend between the authored canyons and a rolling continental shelf.
+// Each contribution is in metres. No stacking a trench on a second drop,
+// and no distance-dependent deepening once the outer shelf is reached.
+function shelfDrop(a,b,x,z,r2,offshore,deep,wall){
+  if(r2<96*96)return sinkhole(x,z);
+  const gorge=(12.4+1.7*cos(a*.031))*deep*(.66+.34*deep);
+  const fault=(11.2+1.6*sin(b*.027))*wall*(.64+.36*wall);
+  const channel=Math.max(gorge,fault)*smooth(96*96,121*121,r2);
+  if(offshore===0)return channel;
   const wx=a+6.2*sin(b*.037)-2.44*cos(b*.117+a*.052);
   const wz=b+5.17*cos(a*.027)+4.92*sin(b*.081-a*.051);
   const field=.54*sin(wx*.027+wz*.012)+.35*cos(wz*.037-wx*.009)+.26*sin(wz*.023-wx*.035);
-  const step=smooth(.17,.51,field),slope=smooth(.50,.84,field);
-  const basin=step*(47+8*cos(wx*.035)+crag)+slope*(66+12*sin(wz*.043-wx*.021));
+  const basin=smooth(-.22,.81,field)*(4.1+.8*cos(wx*.035));
   const suture=Math.abs(sin(wx*.019+wz*.013+.63*cos(wz*.026)));
-  const rift=(1-smooth(.022,.337,suture))*(55+15*sin(wz*.047)+crag);
-  return Math.max(line,(basin+rift*(1.-.54*step))*smooth(169*169,232*232,r2));
+  const trough=(1-smooth(.025,.47,suture))*(2.5+.55*sin(wz*.047));
+  return mix(channel,5.6+basin+Math.max(trough,.22*channel),offshore);
 }
 
 function outerBed(x,z,nearby,raw=false){
@@ -562,10 +561,11 @@ function outerBed(x,z,nearby,raw=false){
   const rolling=1.80*sin(a*.052+b*.034)+1.15*cos(b*.090-a*.032)+.55*cos(a*.172-b*.094);
   const shelf=smooth(-.12,.73,curl+.18*sin(x*.416-z*.326));
   const shoal=smooth(60,124,x)*smooth(-36,-96,z);
+  const r2=x*x+z*z,offshore=smooth(169*169,255*255,r2);
   const deep=1-smooth(5,26,Math.abs(b-149-8*sin(a*.042)-.17*a));
   const wall=1-smooth(5,23,Math.abs(a+151-13*sin(b*.071)));
   const vent=smooth(-113,-162,b)*smooth(103,23,Math.abs(a-13));
-  const floor=-16.6+rolling+1.22*curl+6.6*shoal-15.4*deep-11.6*wall-4.4*vent;
+  const floor=-16.6+rolling+1.22*curl+(6.6-4.2*offshore)*shoal-(4.4-2.9*offshore)*vent;
   const ridges=2.1*shelf+.62*smooth(.45,.91,curl)+.54*sin(a*.118)*cos(b*.186);
   let y=floor+ridges*(1-.84*deep)*(1-.87*wall);
   // Southern flats: shallow ripple fields and low outcrops across the shelf.
@@ -591,7 +591,7 @@ function outerBed(x,z,nearby,raw=false){
   y+=worn*(.14+.86*shelf);
   y=-2.42-Math.log1p(Math.exp(-1.26*(y+2.42)))/1.26;
   if(raw)return y;
-  y-=plunge(a,b,x,z,deep,wall);
+  y-=shelfDrop(a,b,x,z,r2,offshore,deep,wall);
   return withCoast(y,x,z,nearby);
 
 }
@@ -652,7 +652,7 @@ function outerBath(){
     if(grids.size>270)for(const [id,b] of grids)if(Math.hypot((b.cx+.5)*oceanSpan-x,(b.cz+.5)*oceanSpan-z)>174)grids.delete(id);
   }
   function seabed(batch,cx,cz){
-    const A=grid(cx,cz).Y;
+    const A=grid(cx,cz).Y,col=[1,1,1];
     for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
       const x=(cx*n+i)*oceanStep,z=(cz*n+j)*oceanStep,q=i+1+(j+1)*w,y=A[q],dx=A[q-1]-A[q+1],dz=A[q-w]-A[q+w];
       const dy=2*oceanStep,f=1/Math.sqrt(dx*dx+dy*dy+dz*dz);
@@ -672,7 +672,9 @@ function outerBath(){
         shadow*=1-.42*gate;
       }
       const grain=.88+.065*sin(x*.41+z*.58)+.088*cos(z*.16-x*.271)+.046*cos(z*1.49+x*.97);
-      const col=y< -23?seaShadow:rockWhite;
+      // Gentle depth tint, not a contour line across the rolling shelf.
+      const shade=smooth(-19,-30,y);
+      col[0]=1-.18*shade;col[1]=1-.05*shade;col[2]=1+.03*shade;
       const a=batch.add(x,y,z,dx*f,dy*f,dz*f,col,grain,clamp(k+.68*(1-dy*f)),shadow);
       if(i&&j)batch.i.push(a-n-2,a-1,a-n-1,a-1,a,a-n-1);
     }
@@ -1716,10 +1718,12 @@ function roamingShoals(T,scene,floor,canSwim){
     for(let k=0;k<16;k++)members.push([local(-.68,.68),local(-1.1,1.1),local(-.81,.81),local(.74,1.29)]);
     return {x,y,z,seed:local(0,tau),members,rx,rz};
   };
-  for(const [x,y,z,key,rx,rz] of [
-    [.47,-43,49.3,1702],[1.3,-73,50.5,1703,2.78,1.39],[-52,-89,-28,1704,2.08,3.91],
-    [1,-83,149,1705,4.51,2.62],[-2.8,-139,149,1706,2.73,1.81],[-151,-68,.45,1707,2.29,4.29]
-  ])groups.push(openWater(x,y,z,key,rx,rz));
+  // Fractions of the local water column keep both layers of a school
+  // swimming above the actual bed rather than at fixed abyssal depths.
+  for(const [x,band,z,key,rx,rz] of [
+    [.47,.46,49.3,1702],[1.3,.75,50.5,1703,2.78,1.39],[-52,.73,-28,1704,2.08,3.91],
+    [1,.49,149,1705,4.51,2.62],[-2.8,.77,149,1706,2.73,1.81],[-151,.66,.45,1707,2.29,4.29]
+  ])groups.push(openWater(x,floor(x,z)*band,z,key,rx,rz));
   // Young fish occupy smaller nurseries between the main shoals. Their
   // separate random stream cannot renumber or move a pre-existing member.
   function nursery(x,y,z,id){
@@ -1813,7 +1817,7 @@ function roamingShoals(T,scene,floor,canSwim){
         if(g){
           local.push(g);
           const bed=outerBed(g.x,g.z,islandsNear(g.x,g.z,25));
-          if(bed< -49)local.push(openWater(g.x+.28,bed*.71,g.z-.23,
+          if(bed< -24)local.push(openWater(g.x+.28,bed*.73,g.z-.23,
             Math.imul(i,0x1b873593)^Math.imul(j,0x85ebca6b)));
         }
         const id=Math.imul(i^0x42d83,0x7feb352d)^Math.imul(j^0xfac13,0x846ca68b);
@@ -2024,7 +2028,7 @@ function roamingShoals(T,scene,floor,canSwim){
         const d2=(cam.x-x)**2+(cam.z-z)**2;
         if(d2>(reach+4)**2)continue;
         const bottom=floor(x,z);
-        if(bottom> -1.22||g.y< -25&&bottom>g.y+2)continue;
+        if(bottom> -1.22)continue;
         const y=Math.min(-.68,Math.max(bottom+.8,g.y+dy+.46*wobble));
         // A single instanced mesh has no per-fish hardware frustum cull.
         // Keep a complete interaction sphere, even behind a zoomed camera.

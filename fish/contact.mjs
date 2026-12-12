@@ -28,29 +28,29 @@ const reach=profiles.map(parts=>Math.max(...parts.map(([z,r,,x=0])=>Math.hypot(z
 const directions=Array.from({length:16},(_,i)=>[Math.sin(i*Math.PI/8),Math.cos(i*Math.PI/8)]);
 const deflections=[5,12,22,36,52,69,81,90,94].map(a=>[Math.sin(a*Math.PI/180),Math.cos(a*Math.PI/180)]);
 function hull(){return {parts:[],n:0};}
-function orient(h,type,f,r){
+function orient(h,type,f,r,growth=1){
   const list=profiles[type];
   h.n=list.length;
   const ux=f.y*r.z-f.z*r.y,uy=f.z*r.x-f.x*r.z,uz=f.x*r.y-f.y*r.x;
   for(let i=0;i<list.length;i++){
     const [z,w,y,x=0,u=0]=list[i],s=h.parts[i]??(h.parts[i]={});
-    s.x=f.x*z+r.x*x+ux*u;s.y=f.y*z+r.y*x+uy*u;s.z=f.z*z+r.z*x+uz*u;
-    s.w=w;s.h=y;
+    s.x=growth*(f.x*z+r.x*x+ux*u);s.y=growth*(f.y*z+r.y*x+uy*u);s.z=growth*(f.z*z+r.z*x+uz*u);
+    s.w=w*growth;s.h=y*growth;
   }
 }
 export function makeContacts(T,reef){
   const f=new T.Vector3(),r=new T.Vector3();
   const skin=hull(),trial=hull(),wall={nx:0,nz:0,contact:false,hold:0,tx:0,tz:0,ax:0,az:0,speed:0,x:0,z:0};
-  let origin,posedType=-1,posedYaw=0,posedPitch=0,posedRoll=0;
+  let origin,posedType=-1,posedYaw=0,posedPitch=0,posedRoll=0,posedGrowth=1;
   function axes(yaw,pitch,roll){
     const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     const sr=Math.sin(roll),cr=Math.cos(roll);
     f.set(sy*cp,sp,cy*cp);r.set(cy*cr-sy*sp*sr,cp*sr,-sy*cr-cy*sp*sr);
   }
-  function pose(type,yaw,pitch,roll=0){
-    posedType=type;posedYaw=yaw;posedPitch=pitch;posedRoll=roll;
+  function pose(type,yaw,pitch,roll=0,growth=1){
+    posedType=type;posedYaw=yaw;posedPitch=pitch;posedRoll=roll;posedGrowth=growth;
     axes(yaw,pitch,roll);
-    orient(skin,type,f,r);
+    orient(skin,type,f,r,posedGrowth);
   }
   // Schools already flee using the swim controller. They and the remote
   // player never own the local movement budget, even at spawn or mid-leap.
@@ -88,11 +88,11 @@ export function makeContacts(T,reef){
     if(!(dy||dp||dr))return true;
     // A bite can turn faster than a normal swimming substep. Sweep the
     // turn in short arcs too, so a snout can't pass across a thin branch.
-    const count=Math.max(1,Math.ceil(reach[type]*Math.hypot(dy,dp,dr*.55)/.17));
+    const count=Math.max(1,Math.ceil(reach[type]*posedGrowth*Math.hypot(dy,dp,dr*.55)/.17));
     for(let i=1;i<=count;i++){
       const a=i/count;
       axes(posedYaw+dy*a,posedPitch+dp*a,posedRoll+dr*a);
-      orient(trial,type,f,r);
+      orient(trial,type,f,r,posedGrowth);
       if(obstruction(origin.x,origin.y,origin.z,trial))return false;
     }
     return true;
