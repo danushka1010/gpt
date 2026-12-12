@@ -1,23 +1,17 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley;
-uniform sampler2D water_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform vec3 water_color : source_color = vec3(.115,.288,.239);
-varying vec3 world_p;
+render_mode unshaded, cull_disabled;
+varying vec3 world_point;
 void vertex(){
-	vec3 q=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
-	VERTEX.y += .052*sin(dot(q.xz,vec2(.673,1.144))+TIME*1.35)
-			+.028*sin(dot(q.xz,vec2(1.31,.88))+TIME*1.94);
-	world_p = q;
+	world_point=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 }
 void fragment(){
-	vec2 q=world_p.xz;
-	vec3 nm = mix(texture(water_normal, q*.113+TIME*vec2(.017,.025)).xyz, 
-	  texture(water_normal, q*.164+TIME*vec2(-.027,.019)).xyz, .47);
-	NORMAL_MAP=nm;
-	NORMAL_MAP_DEPTH=.76;
-	float rough_mod=clamp(nm.r*.27+nm.g*.24-.09,.0,.42);
-	ROUGHNESS=.25+rough_mod*.51;
-	SPECULAR=.34;
-	float fresnel=pow(max(0.,1.-dot(NORMAL,VIEW)),4.5);
-	ALBEDO=mix(water_color *(.91+rough_mod*.8),vec3(.54,.63,.60), fresnel*.46);
+	vec3 eye=normalize(CAMERA_POSITION_WORLD-world_point);
+	vec2 q=world_point.xz;
+	q.y+=.33*sin(q.x*1.4+TIME*.34)+.195*cos(dot(q,vec2(1.82,2.85))+TIME*.4);
+	q.x+=.23*sin(q.y*2.9+TIME*.25)+.3*cos(dot(q,vec2(2.28,4.98))-TIME*.62);
+	float r=.35*sin(q.x*2.4+sin(q.y*.4+TIME*.75)+TIME*.7)+.32*sin(q.y*6.6-q.x*.5+TIME*1.4)+.23*sin(dot(q,vec2(.88,13.9))+TIME*2.5)+.10*sin(q.y*16.+q.x*6.2-TIME*1.1);
+	float edge=pow(1.-clamp(eye.y+.10*r,0.,1.),3.);
+	vec3 c=mix(vec3(.24,.54,.53),vec3(.56,.74,.74),edge)+.06*r;
+	c+=vec3(.25,.22,.13)*smoothstep(.72,.99,r);
+	ALBEDO=c;
 }

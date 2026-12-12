@@ -55,6 +55,8 @@ jobs:
           cp web/index.html "$out/index.html"
           mkdir -p "$out/giants"
           cp giants_godot/web/index.html "$out/giants/index.html"
+          cp giants_godot/web/lobby.js giants_godot/web/lobby.css "$out/giants/"
+          test -s "$out/giants/lobby.js" && test -s "$out/giants/lobby.css"
           mkdir -p "$out/giants/play" "$out/giants/classic"
           cp giants/index.html giants/THREE-LICENSE.txt "$out/giants/classic/"
           python3 giants_godot/rebuild_character.py

@@ -49,6 +49,7 @@ var _pinch_finger := -1
 var _touch_a := Vector2.ZERO
 var _touch_b := Vector2.ZERO
 var _active := false
+var _movement_multiplier := 1.0
 var _stick := Vector2.ZERO
 var _stick_run := false
 
@@ -121,8 +122,25 @@ func set_move_input(stick: Vector2, sprint: bool = false) -> void:
 	_stick_run = sprint and not _stick.is_zero_approx()
 
 
+func spawn_companion_side() -> void:
+	if mode != "play":
+		return
+	var alternate := _position + Vector3(3.75,0,1.1)
+	if not _world.can_move(alternate.x,alternate.z):
+		return
+	alternate.y = _world.height_at(alternate.x,alternate.z)
+	_position = alternate
+	_last_position = _position
+	_hero.global_position = _position
+	_update_camera(0.0, true)
+
+
 func get_hero_position() -> Vector3:
 	return _position
+
+
+func set_movement_multiplier(value: float) -> void:
+	_movement_multiplier = clampf(value, 0.35, 1.0)
 
 
 func get_speed() -> float:
@@ -256,7 +274,7 @@ func _physics_process(delta: float) -> void:
 	var across := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 	var sprint := _stick_run or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_key_pressed(KEY_SHIFT)
 	var wish := (forward * (along + _stick.y) + right * (across + _stick.x)).limit_length(1.0)
-	var target_velocity := wish * (RUN if sprint else WALK)
+	var target_velocity := wish * (RUN if sprint else WALK) * _movement_multiplier
 	var braking := wish.is_zero_approx() or _velocity.dot(wish) < 0.0
 	_velocity = _velocity.move_toward(target_velocity, (35.0 if braking else 24.0) * delta)
 	if not wish.is_zero_approx():
@@ -301,7 +319,7 @@ func _process(delta: float) -> void:
 	var pose_speed := _speed if mode == "play" else (WALK if _walk_preview else 0.0)
 	_stride_speed = lerpf(_stride_speed, pose_speed, 1.0 - exp(-23.0 * dt))
 	_gait_time += dt
-	_hero.update_pose(dt, _stride_speed, _gait_time)
+	_hero.update_pose(dt, _stride_speed / maxf(1.0, _hero.scale.y), _gait_time)
 	_update_camera(dt, false)
 
 
@@ -311,11 +329,15 @@ func _update_camera(dt: float, snap: bool) -> void:
 	var zoom_weight := 1.0 if snap else 1.0 - exp(-10.0 * dt)
 	_yaw = lerp_angle(_yaw, _wanted_yaw, orbit_weight)
 	_pitch = lerpf(_pitch, _wanted_pitch, orbit_weight)
-	_radius = lerpf(_radius, get_zoom(), zoom_weight)
-	var close_up := 1.0 - smoothstep(5.5, 13.7, _radius)
+	var height_scale := clampf(_hero.scale.y, 1.0, 2.0)
+	var desired_radius := get_zoom() * height_scale
+	_radius = lerpf(_radius, desired_radius, zoom_weight)
+	var local_radius := _radius / height_scale
+	var close_up := 1.0 - smoothstep(5.5, 13.7, local_radius)
 	var aim := lerpf(5.0, 6.65, close_up)
 	if editor:
-		aim = lerpf(EDITOR_CENTER, FACE_CENTER, 1.0 - smoothstep(FACE_DISTANCE, FULL_DISTANCE, _radius))
+		aim = lerpf(EDITOR_CENTER, FACE_CENTER, 1.0 - smoothstep(FACE_DISTANCE, FULL_DISTANCE, local_radius))
+	aim *= height_scale
 	var focus := _hero.global_position
 	if snap:
 		_aim_height = focus.y + aim
@@ -338,7 +360,7 @@ func _update_camera(dt: float, snap: bool) -> void:
 	else:
 		var advance := (_radius - _distance) * (1.0 - exp(-13.5 * dt))
 		_distance = minf(free, _distance + advance)
-	var fov := 43.0 if editor else 50.0
+	var fov := lerpf(39.8, 43.0, close_up) if editor else 50.0
 	# A cave wall may limit physical travel. Widen the lens a little rather
 	# than letting the camera pass through rock or cut off the giant's head.
 	var compensation := minf(1.42, pow(_radius / free, 0.7))

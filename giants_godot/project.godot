@@ -3,8 +3,8 @@ config_version=5
 
 [application]
 config/name="Великаны — Каменная колыбель"
-config/description="Пещерный великан: мастерская, лес и падающие деревья."
-config/version="2.0.0"
+config/description="Пещерный великан: мастерская, лес, города и рост."
+config/version="3.0.0"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 run/main_scene="res://main.tscn"
 boot_splash/show_image=false

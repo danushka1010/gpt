@@ -1,11 +1,27 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#151b16"><meta name="description" content="Великаны. Одиночная игра про пещерного великана на Godot: мастерская, древний лес и падающие деревья.">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#151b16"><meta name="description" content="Великаны. Одиночная игра про пещерного великана на Godot: мастерская, древний лес, города и лобби на двоих.">
 <title>Великаны • Каменная колыбель</title>
 <style>
 :root{font:16px system-ui;color-scheme:dark;--light:#f2eada;--muted:#bcb8a3;--gold:#e7b679;background:#151b16;color:var(--light)}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;min-height:100dvh;display:grid;place-items:center;overflow:hidden;background:radial-gradient(ellipse at 79% 25%,#7047275b,transparent 55%),radial-gradient(ellipse at 17% 88%,#294e3d,transparent 57%),#151b16}.arch{display:grid;width:min(600px,calc(100vw - 40px));padding:clamp(26px,6.3vw,64px);border:1px solid #e7b67945;border-radius:100% 100% 16px 16px / 24% 24% 16px 16px;background:linear-gradient(145deg,#141a14aa,#232819d9);box-shadow:0 22px 95px #0007;text-align:center;justify-items:center}.sigil{font:31px Georgia;color:var(--gold);border:1px solid #e7b67968;display:grid;place-items:center;width:55px;height:55px;border-radius:18px;margin-bottom:21px}.flag{font-size:10px;font-weight:700;letter-spacing:.23em;color:var(--gold);text-transform:uppercase}h1{font:400 clamp(43px,9vw,72px)/.97 Georgia,serif;letter-spacing:-.054em;margin:9px 0 14px}.arch p{font-size:14px;color:var(--muted);max-width:37ch;line-height:1.55;margin:0 0 21px}button{font:700 14px system-ui;background:linear-gradient(115deg,#f1c787,#bd8b51);color:#241911;border:1px solid #fad3a0;border-radius:9px;padding:12px 20px;cursor:pointer}button:focus-visible,a:focus-visible{outline:2px solid #fff1d4;outline-offset:3px}.hint{font-size:11px;margin-top:12px;color:var(--muted)}a{color:var(--gold)}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#151b16}@media(max-height:540px){.arch{padding-block:22px}.sigil{margin-bottom:7px}.arch p{margin-bottom:8px}.hint{margin-top:5px}}
 </style>
-</head><body>
-<main id="home" class="arch"><div class="sigil" aria-hidden="true">ᛉ</div><div class="flag">Godot 4 · Каменная колыбель</div><h1>Великаны</h1><p>Создай пещерного великана, выйди из укрытия и проложи себе путь сквозь древний лес.</p><button id="play" type="button">Играть в браузере →</button><div class="hint">Лучше на компьютере с клавиатурой и мышью</div><noscript>Для игры требуется JavaScript.</noscript></main>
+<link rel="stylesheet" href="./lobby.css"></head><body>
+<main id="home" class="arch"><div class="sigil" aria-hidden="true">ᛉ</div><div class="flag">Godot 4 · Каменная колыбель</div><h1>Великаны</h1><p>Создай пещерного великана, выйди из укрытия и проложи путь через лес до городов. Играй один или с другом по коду.</p><button id="play" type="button">Играть в браузере →</button><div class="hint">Лучше на компьютере с клавиатурой и мышью</div><noscript>Для игры требуется JavaScript.</noscript></main>
+
+<button id="lobby-bar" type="button" hidden>Лобби</button>
+<dialog id="lobby" aria-labelledby="lobby-title">
+<button id="close-room" type="button" class="subtle close" aria-label="Свернуть">×</button>
+<div class="flag">ВЕЛИКАНЫ / СОВМЕСТНАЯ ИГРА</div>
+<h2 id="lobby-title">Лобби на двоих</h2>
+<p id="lobby-state" role="status"></p>
+<button id="choose-host" type="button">Создать лобби</button>
+<div class="row" hidden><output id="room-code" aria-label="Код лобби"></output><button id="copy-code" class="subtle" type="button">Копировать код</button></div>
+<form id="join-form"><label for="join-code" class="label">Код друга</label>
+<div class="row"><input id="join-code" type="text" maxlength="10" placeholder="Введите код" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="submit" class="subtle">Подключиться</button></div>
+</form>
+<div class="row"><button id="start-room" type="button" hidden>Войти в игру →</button><button id="leave-room" type="button" class="subtle" hidden>Покинуть лобби</button></div>
+<p class="fine">Друг открывает этот же сайт и вводит код. Лобби живёт, пока у хозяина открыта вкладка.</p>
+</dialog>
+<script src="./lobby.js"></script>
 <script>
 (() => {const button=document.getElementById('play'), home=document.getElementById('home');function launch(){if(home.hidden)return;let iframe=document.createElement('iframe');iframe.src='./play/';iframe.title='Великаны: Каменная колыбель';iframe.allow='fullscreen; autoplay; gamepad';iframe.allowFullscreen=true;iframe.addEventListener('load',()=>iframe.focus(),{once:true});home.hidden=true;document.body.append(iframe);}button.addEventListener('click',launch,{once:true});if(!new URLSearchParams(location.search).has('menu'))requestAnimationFrame(launch);})();
 </script></body></html>

@@ -3,14 +3,9 @@ extends Node3D
 ## A deterministic valley. Animated impacts are local scenery, not bodies that
 ## can push back on the player. Pine hit queries visit only nearby grid cells.
 
-const GRANITE = preload("res://world_assets/granite.webp")
-const ROCK_NORMAL = preload("res://world_assets/granite_n.webp")
-const MOSS = preload("res://world_assets/moss.webp")
-const MOSS_N = preload("res://world_assets/moss_n.webp")
-const ROAD = preload("res://world_assets/path.webp")
-const BARK = preload("res://world_assets/bark.jpg")
-const LEAVES = preload("res://world_assets/needles.webp")
-const SKY_PHOTO = preload("res://world_assets/sky.jpg")
+const GRAIN = preload("res://world_assets/paint_grain.png")
+const FAN = preload("res://world_assets/spruce_fan.png")
+const SKY_SH = preload("res://world_assets/sky.gdshader")
 const TERRAIN_SH = preload("res://world_assets/ground.gdshader")
 const FOLIAGE_SH = preload("res://world_assets/foliage.gdshader")
 const WATER_SH = preload("res://world_assets/water.gdshader")
@@ -24,12 +19,15 @@ const OZ := -41.4
 const LAKE_LEVEL := -0.63
 const PINE_HEIGHT := 5.02
 const TREE_CELL := 4.0
-const CLEARINGS: Array[Vector3] = [Vector3(0,20,19),Vector3(0,20,29),Vector3(3,15,44),
-	Vector3(-5,25,59),Vector3(9,15,79),Vector3(3,20,103),Vector3(0,25,126),Vector3(-8,30,149),
-	Vector3(-37,20,56),Vector3(-61,30,114),Vector3(-31,20,106),Vector3(46,25,60),Vector3(67,30,94),Vector3(48,25,132)]
+# A shared footprint keeps the ground, street network and scatter in sync.
+const TOWN := Rect2(-26,78,52,61)
+const VILLAGE := Rect2(42,74,36,32)
+const HIGHWAY := Rect2(21,85,26,10)
+const MUNICIPALITY_HEIGHT := 1.23
+const CLEARINGS := [Vector2(0,19),Vector2(0,29),Vector2(3,44),Vector2(-5,59),Vector2(9,79),
+	Vector2(-8,149),Vector2(-37,56),Vector2(-61,114),Vector2(-31,106),Vector2(46,60),Vector2(48,132)]
 var spawn := START
 var editor_origin := START
-var amber: Array[Dictionary] = []
 var last_hit_position := Vector3.INF
 var pine_count := 0
 var felled_count := 0
@@ -139,9 +137,8 @@ func _ready() -> void:
 	_build_forest()
 	_build_ground()
 	_build_landmarks()
-	_build_amber()
 	set_process(true)
-	print("CRADLE_WORLD_OK pines=",pine_count," amber=",amber.size()," build_ms=",Time.get_ticks_msec()-start)
+	print("CRADLE_WORLD_OK pines=",pine_count," build_ms=",Time.get_ticks_msec()-start)
 
 func _rnd(a:float,b:float) -> float:
 	return random.randf_range(a,b)
@@ -167,16 +164,14 @@ func _standard(base:Color, rough:float=1.0, metal:float=0.0) -> StandardMaterial
 	return m
 
 func _materials()->void:
-	stone=_standard(Color.WHITE,.83)
-	stone.albedo_texture=GRANITE
-	stone.normal_enabled=true
-	stone.normal_texture=ROCK_NORMAL
-	stone.normal_scale=.79
+	stone=_standard(Color.WHITE,.93)
+	stone.albedo_texture=GRAIN
 	stone.vertex_color_use_as_albedo=true
+	stone.vertex_color_is_srgb=true
 	stone.uv1_triplanar=true
 	stone.uv1_world_triplanar=true
 	stone.uv1_triplanar_sharpness=2.25
-	stone.uv1_scale=Vector3(.184,.204,.184)
+	stone.uv1_scale=Vector3(.16,.19,.16)
 	bronze=_standard(Color.WHITE,.45,.66)
 	bronze.vertex_color_use_as_albedo=true
 	crystal=_standard(Color.WHITE,.28,.34)
@@ -187,18 +182,15 @@ func _materials()->void:
 	lichen=_standard(Color.WHITE,.94)
 	lichen.vertex_color_use_as_albedo=true
 	wood=_standard(Color.WHITE,.92)
-	wood.albedo_texture=BARK
+	wood.albedo_texture=GRAIN
 	wood.vertex_color_use_as_albedo=true
 	wood.uv1_scale=Vector3(2.1,.78,1.)
 	snapped=_standard(_vc("#bd8960"),.93)
 	snapped.vertex_color_use_as_albedo=true
 	pine_skin=_shader(FOLIAGE_SH)
-	pine_skin.set_shader_parameter("leaves",LEAVES)
+	pine_skin.set_shader_parameter("fan",FAN)
 	soil=_shader(TERRAIN_SH)
-	soil.set_shader_parameter("needles_floor",MOSS)
-	soil.set_shader_parameter("stone_floor",GRANITE)
-	soil.set_shader_parameter("trail_floor",ROAD)
-	soil.set_shader_parameter("floor_detail",MOSS_N)
+	soil.set_shader_parameter("pigment",GRAIN)
 
 func _lighting()->void:
 	var env := WorldEnvironment.new()
@@ -206,12 +198,11 @@ func _lighting()->void:
 	sky_pal=Environment.new()
 	sky_pal.background_mode=Environment.BG_SKY
 	var sky:=Sky.new()
-	var p:=PanoramaSkyMaterial.new()
-	p.panorama=SKY_PHOTO
+	var p:=_shader(SKY_SH)
 	sky.sky_material=p
 	sky.radiance_size=Sky.RADIANCE_SIZE_64
 	sky_pal.sky=sky
-	sky_pal.sky_rotation=Vector3(0.0,-.63,0.)
+	sky_pal.sky_rotation=Vector3.ZERO
 	sky_pal.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	sky_pal.ambient_light_color=_vc("#c0cacc")
 	sky_pal.ambient_light_energy=.77
@@ -220,10 +211,10 @@ func _lighting()->void:
 	sky_pal.fog_light_color=_vc("#b0c3c3")
 	sky_pal.fog_sky_affect=.10
 	sky_pal.fog_sun_scatter=.06
-	sky_pal.fog_density=.60
-	sky_pal.fog_depth_begin=53.0
-	sky_pal.fog_depth_end=262.0
-	sky_pal.fog_depth_curve=1.48
+	sky_pal.fog_density=.69
+	sky_pal.fog_depth_begin=43.0
+	sky_pal.fog_depth_end=221.0
+	sky_pal.fog_depth_curve=1.13
 	sky_pal.tonemap_mode=Environment.TONE_MAPPER_FILMIC
 	env.environment=sky_pal
 	add_child(env)
@@ -271,6 +262,14 @@ func _trail(x:float,z:float)->float:
 		d=minf(d,absf(Vector2((x-6.)*.73,z-100.).length()-47.7)*1.4)
 	return d
 
+func street_margin(x:float,z:float)->float:
+	var p:=Vector2(x,z)
+	var best:=999.
+	for area:Rect2 in [TOWN,VILLAGE,HIGHWAY]:
+		var d:=(p-area.get_center()).abs()-area.size*.5
+		best=minf(best,maxf(d.x,d.y))
+	return best
+
 func _ground_formula(x:float,z:float)->float:
 	var o := _oval(x,z)
 	var h:=1.6*sin(x*.061+z*.041)+1.34*cos(z*.067+1.4)+.96*sin(x*.049-z*.088)
@@ -282,7 +281,7 @@ func _ground_formula(x:float,z:float)->float:
 	var land:=smoothstep(18.,40.,z)
 	h*=land+(1.-land)*smoothstep(21.,36.,absf(x))
 	h+=smoothstep(21.,50.,absf(x))*(1.-smoothstep(-15.,37.,z))*16.1
-	return h
+	return lerpf(MUNICIPALITY_HEIGHT,h,smoothstep(1.6,9.6,street_margin(x,z)))
 
 func _sample_heights()->void:
 	heights.resize(NX*NZ)
@@ -359,15 +358,22 @@ func _build_ground()->void:
 			var wy:=heights[k]
 			var slope:=Vector3(heights[j*NX+maxi(0,i-1)]-heights[j*NX+mini(NX-1,i+1)],
 				2.*GRID,heights[maxi(0,j-1)*NX+i]-heights[mini(NZ-1,j+1)*NX+i]).normalized()
-			var path_mask:=1.-smoothstep(1.9,4.5,_trail(x,z)+_grain(x*.24,z*.24)*1.07)
-			path_mask=maxf(path_mask,1.-smoothstep(.78,2.16,_lake(x,z))-.39)
-			var outside:=smoothstep(14.,29.,z)
-			var tint:=lerpf(.82,1.24,outside)*lerpf(.73,1.26,_grain(x*.103,z*.103))*ground_shade[k]
-			outside*=1.-smoothstep(7.,25.,wy)*.82
-			batch.vertex(Vector3(x,wy,z),slope,Color(path_mask,tint,outside,1.),Vector2(x,z))
+			var blade:=_grain(x*.081,z*.081)
+			var dust:=_grain(x*.27,z*.27)
+			var d:=_trail(x,z)+dust*1.3-.67
+			var outside:=smoothstep(13.,25.,z)
+			var meadow:=_vc("#556b39").lerp(_vc("#a7b65d"),smoothstep(.14,.82,blade))
+			meadow=meadow.lerp(_vc("#898571"),smoothstep(5.,18.,wy))
+			meadow=meadow.lerp(_vc("#c8aa76"),.86*(1.-smoothstep(.95,3.8,d)))
+			meadow=meadow.lerp(_vc("#b4996a"),(1.-smoothstep(-.7,.5,wy))*.8)
+			var raw:=_vc("#554e58").lerp(_vc("#403b3e"),(1.-smoothstep(.0,6.,Vector2(x,z).length()))*.55)
+			raw=raw.lerp(_vc("#eca562"),.72/(1.+.19*Vector2(absf(x)-6.88,z+6.83).length_squared()))
+			var tint:=raw.lerp(meadow,outside)*(.86+.34*dust)*ground_shade[k]
+			tint.a=1.
+			batch.vertex(Vector3(x,wy,z),slope,tint,Vector2(x,z)*.17)
 			if i>0 and j>0:
 				batch.quad(k-1,k,k-NX,k-NX-1)
-	_display(batch,soil,self,"Phototextured terrain")
+	_display(batch,soil,self,"Meadow and beaten paths")
 
 ## Smooth irregular tubes, shared normals, and a circumferential UV seam.
 func _rod(b:Batch,a:Vector3,z:Vector3,ra:float,rz:float,col:Color,sides:int=7,phase:float=0.)->void:
@@ -460,8 +466,8 @@ func _build_cave()->void:
 	var burnished:=Batch.new()
 	var gems:=Batch.new()
 	var mossed:=Batch.new()
-	var S:=[_vc("#4f5362"),_vc("#68676a"),_vc("#6d6c68"),_vc("#565c66"),_vc("#646363"),_vc("#606464")]
-	var wallcol:=_vc("#676974")
+	var S:=[_vc("#354253"),_vc("#454d56"),_vc("#303b4e"),_vc("#54616a"),_vc("#37495a"),_vc("#484a54")]
+	var wallcol:=_vc("#3b4857")
 	var sectors:=65
 	var profiles:=30
 	for row in range(profiles+1):
@@ -598,7 +604,7 @@ func _hearth(at:Vector3,sign_:float)->void:
 		var open:=Vector3.UP*_rnd(3.12,3.49)
 		fins.face(open-dir, open+dir, Vector3.UP*1.7+dir,Vector3.UP*1.7-dir,Color.WHITE)
 	_display(fins,flame,base,"Fire tongues")
-	_pool_light(at+Vector3(0,2.80,0),_vc("#ff9e5b"),2.68,12.08,true)
+	_pool_light(at+Vector3(0,2.80,0),_vc("#ff9853"),3.58,13.08,true)
 	var glow_sheet:=PlaneMesh.new()
 	glow_sheet.size=Vector2(9.1,8.7)
 	var gold_light:=_shader(preload("res://world_assets/pool.gdshader"))
@@ -609,18 +615,15 @@ func _hearth(at:Vector3,sign_:float)->void:
 	halo_floor.position.y=.020
 	base.add_child(halo_floor)
 
-func _atlas(id:int,full:bool=false)->Rect2:
-	return Rect2((float(id)+.015)*.125,.513 if full else .013,.12125,.471)
-
 func _fern(b:Batch,p:Vector3,size:float,tint:Color,style:int)->void:
-	var atlas:=[5,6,7]
 	var angle:=_rnd(0.,TAU)
-	for k in range(3):
-		var a:=angle+float(k)*PI/3.
-		var side:=Vector3(cos(a),0,sin(a))*size*_rnd(.71,1.13)
-		var offset:=Vector3(-side.z,.71*size,side.x)*_rnd(.37,.74)
-		b.face(p-side+offset,p+side+offset,p+side*.36-Vector3.UP*.03,p-side*.36-Vector3.UP*.03,
-			tint,_atlas(atlas[style]),Vector3.UP)
+	for k in range(6):
+		var a:=angle+float(k)*2.4
+		var side:=Vector3(cos(a),0,sin(a))*size*_rnd(.31,.82)
+		var offset:=Vector3(-side.z,0,side.x)*.35
+		var peak:=p+Vector3.UP*size*(.57+.05*k)+side
+		var base:=p+side*.04
+		b.face(base+offset*.39,base-offset*.39,peak-offset,peak+offset,tint,Rect2(0,0,1,1),Vector3.UP)
 
 func _template(kind:int, low:bool=false, trimmed:bool=false)->ArrayMesh:
 	var trunk:=Batch.new()
@@ -628,66 +631,43 @@ func _template(kind:int, low:bool=false, trimmed:bool=false)->ArrayMesh:
 	var h:=PINE_HEIGHT
 	var stem_width:float=[.172,.194,.154][kind]
 	var bend:=Vector3(.155*kind-.16,0,.09-.095*kind)
-	var bark_color:=[_vc("#e1cbbb"),_vc("#c5aa94"),_vc("#dbcab5")]
-	var tint:Color=bark_color[kind]
-	var palette:=[_vc("#c1c6a2"),_vc("#9ba296"),_vc("#c9bea4")]
+	var tint:=_vc("#795438")
+	var palette:=[_vc("#32846a"),_vc("#3c7356"),_vc("#e0a046")]
 	var pine_col:Color=palette[kind]
-	var leaf:=_atlas(2 if kind!=1 else 0)
-	if low:
-		for i in range(2):
-			var a:=float(i)*PI*.50
-			var side:=Vector3(cos(a),0,sin(a))*(1.37+.11*kind)
-			needles.face(-side+Vector3.UP*(h+.21),side+Vector3.UP*(h+.21),side,-side,pine_col,_atlas(2,true),Vector3.UP)
-	else:
-		for j in range(6):
-			var t:=float(j)/6.
-			var s:=float(j+1)/6.
-			var a:=bend*t*t+Vector3.UP*(h*t)
-			var p:=bend*s*s+Vector3.UP*(h*s)
-			if j==0:
-				a.y=.342 if trimmed else -.14
-			var r:=stem_width*(1.-.95*t)
-			_rod(trunk,a,p,r*(1.19 if j==0 else 1.),stem_width*(1.-.962*s),tint,8 if j<2 else 6,.14)
-		for i in range(0 if trimmed else 5):
-			var a:=float(i)*TAU/5.+kind*.67
+	_rod(trunk,Vector3.UP*(.34 if trimmed else -.16),bend+Vector3.UP*h*.92,stem_width,.038,tint,7)
+	for i in range(0 if trimmed or low else 4):
+		var a:=float(i)*TAU/4.+kind*.67
+		var d:=Vector3(cos(a),0,sin(a))
+		_rod(trunk,d*.54-Vector3.UP*.071,d*.108+Vector3.UP*.20,stem_width*.14,stem_width*.58,tint,4,a)
+	var whorls:=4 if low else 6
+	var w:=1.36 if kind!=2 else 1.27
+	for j in range(whorls):
+		var t:=float(j)/whorls
+		var arms:=(4 if low else 6)-(1 if t>.6 else 0)
+		for i in range(arms):
+			var a:=float(i)*TAU/arms+j*2.399963+kind*.61+_rnd(-.22,.21)
 			var d:=Vector3(cos(a),0,sin(a))
-			_rod(trunk,d*.71-Vector3.UP*.071,d*.108+Vector3.UP*.22,stem_width*.14, r_roots(stem_width),tint,5,a)
-		for j in range(7):
-			var t:=float(j)/6.
-			var center:=.32+.627*t
-			var len:=(1.36+.21*kind)*(1.-.86*pow(t,1.25))
-			var branches:=5 if j<=3 else (4 if j<=5 else 3)
-			for i in range(branches):
-				var a:=float(i)*TAU/branches+j*2.399963+kind*.61+_rnd(-.22,.31)
-				var d:=Vector3(cos(a),0,sin(a))
-				var branch_len:=len*_rnd(.77,1.15)
-				var edge:=d.cross(Vector3.UP)*len*.47
-				var y:=h*(center+_rnd(-.023,.021))
-				var p:=bend*center*center+Vector3.UP*y
-				var rise:=Vector3.UP*(-.25+.32*t)*branch_len
-				var q:=p+d*branch_len+rise
-				var middle:=p.lerp(q,.64)+Vector3.UP*(.08*branch_len)
-				if j<5 and (j+i)%2==0:
-					_rod(trunk,p,middle,.068*(1.-t*.7),.024*(1.-t*.58),tint,5)
-					_rod(trunk,middle,q,.023*(1.-t*.4),.007,tint,4)
-				var up:=Vector3.UP*(.23+len*.239)
-				var f:=pine_col*_rnd(.80,1.20)*(1.+.16*t)
-				f.a=1.
-				# The texture is a branch fan, not a complete tree silhouette.
-				# Tilt the edge of each actual branch fan in different planes.
-				needles.face(q-edge+up,q+edge+up, p+edge*.19-up*.46,p-edge*.19-up*.46,
-					f,leaf,(Vector3.UP+d*.36).normalized())
-				var span:=edge*.82
-				var axis:=d*.549*branch_len+Vector3.UP*.35*len
-				needles.face(middle+axis-span,middle+axis+span,middle-axis*.72+span*.63,middle-axis*.72-span*.63,
-					f*.94,leaf,(Vector3.UP+d*.38).normalized())
-			if j==6:
-				for i in range(2):
-					var a:=float(i)*PI*.5
-					var side:=Vector3(cos(a),0,sin(a))*.32
-					var top:=bend+Vector3.UP*(h+.16)
-					var neck:=bend+Vector3.UP*(h-.68)
-					needles.face(top-side*.43,top+side*.43,neck+side,neck-side,pine_col.lightened(.14),leaf,Vector3.UP)
+			var span:=w*(1.-.76*t)*_rnd(.84,1.22)
+			var side:=d.cross(Vector3.UP)*span*(1.11 if low else .86)
+			var p:=bend*t+Vector3.UP*(h*(.39+.59*t+_rnd(-.03,.03)))
+			var q:=p+d*span-Vector3.UP*(h*(.215-.11*t)*_rnd(.86,1.31))
+			var inner:=pine_col*(.44+.56*t)
+			var outer:=pine_col.lerp(_vc("#b5c769"),t*t*.325+maxf(0.,-d.x+d.z)*.048)*_rnd(.88,1.34)
+			var k:=needles.vertex(p-side*.6,Vector3.UP,inner,Vector2(0,0))
+			needles.vertex(p+side*.6,Vector3.UP,inner,Vector2(1,0))
+			needles.vertex(q+side,Vector3.UP,outer,Vector2(1,1))
+			needles.vertex(q-side,Vector3.UP,outer,Vector2(0,1))
+			needles.quad(k,k+1,k+2,k+3)
+	for i in range(2):
+		var a:=float(i)*PI*.5
+		var side:=Vector3(cos(a),0,sin(a))*w*.36
+		var top:=bend+Vector3.UP*(h*1.03)
+		var neck:=bend+Vector3.UP*(h*.77)
+		var k:=needles.vertex(neck-side,Vector3.UP,pine_col,Vector2(0,0))
+		needles.vertex(neck+side,Vector3.UP,pine_col,Vector2(1,0))
+		needles.vertex(top+side,Vector3.UP,pine_col.lightened(.27),Vector2(1,1))
+		needles.vertex(top-side,Vector3.UP,pine_col.lightened(.27),Vector2(0,1))
+		needles.quad(k,k+1,k+2,k+3)
 	var mesh:=ArrayMesh.new()
 	trunk.add_surface(mesh,wood)
 	needles.add_surface(mesh,pine_skin)
@@ -701,9 +681,6 @@ func _template(kind:int, low:bool=false, trimmed:bool=false)->ArrayMesh:
 				cap.triangle(0,i-1,i)
 		cap.add_surface(mesh,snapped)
 	return mesh
-
-func r_roots(radius:float)->float:
-	return radius*.64
 
 func _template_stump()->ArrayMesh:
 	var mesh:=ArrayMesh.new()
@@ -755,13 +732,13 @@ func _add_tree_site(group:Dictionary,p:Vector3,tier:int,kind:int,s:float,spin:fl
 		if not tree_map.has(cell):tree_map[cell]=[]
 		tree_map[cell].append(tree)
 		trees.append(tree)
-	_shade(p0.x,p0.z,1.69*s,1.58*s,.55)
-	_shade(p0.x+.68*s,p0.z-.82*s,2.13*s,1.96*s,.32)
+	_shade(p0.x,p0.z,2.58*s,2.68*s,.61)
+	_shade(p0.x+1.2*s,p0.z-1.65*s,2.63*s,2.38*s,.36)
 
-func _close_to_amber(x:float,z:float,reach:float)->bool:
+func _in_glade(x:float,z:float,reach:float)->bool:
 	for p in CLEARINGS:
-		var dx:=p.x-x
-		var dz:=p.z-z
+		var dx:float=p.x-x
+		var dz:float=p.y-z
 		if dx*dx+dz*dz<reach*reach:
 			return true
 	return false
@@ -785,21 +762,21 @@ func _build_forest()->void:
 			var o:=_oval(x,z)
 			var y:=height_at(x,z)
 			var d:=_trail(x,z)
-			if o>1.097 or d<2.45 or _close_to_amber(x,z,3.0) or y<-.39 or absf(x)<2.33 or (z<23.9 and absf(x)<15.1):
+			if street_margin(x,z)<1.25 or o>1.097 or d<2.45 or _in_glade(x,z,3.0) or y<-.39 or absf(x)<2.33 or (z<23.9 and absf(x)<15.1):
 				continue
 			if (_grain(x*.033,z*.032)+random.randf()*.33)<.51:
 				continue
-			var kind:=random.randi_range(0,2)
+			var kind:=2 if random.randf()<.148 else random.randi_range(0,1)
 			var scale:=_rnd(.79,1.14)
 			if random.randf()<.083:
 				scale*=.73
 			var tier:=1 if o>1.006 else 0
 			_add_tree_site(bunches,Vector3(x,y,z),tier,kind,scale,_rnd(0,TAU),tier==0)
 	# Saplings scattered across the old track on purpose; those heading straight
-	# out with W get a clean contact with actual visible bark after the first gem.
+	# out with W get a clean contact with actual visible bark before the town.
 	for q in [Vector2(.35,33.27),Vector2(-.62,40.33),Vector2(.78,52.62),Vector2(-.69,67.5),Vector2(.47,89.6),Vector2(-1.,117.8),Vector2(.77,142.5)]:
 		var y:=height_at(q.x,q.y)
-		if can_move(q.x,q.y):
+		if can_move(q.x,q.y) and street_margin(q.x,q.y)>1.25:
 			_add_tree_site(bunches,Vector3(q.x,y,q.y),0,random.randi_range(0,2),_rnd(.86,1.06),_rnd(0,TAU),true)
 	for key in bunches:
 		var b: Array=bunches[key]
@@ -828,7 +805,7 @@ func _build_forest()->void:
 		var x:=_rnd(-102.,102.)
 		var z:=_rnd(20.1,173.)
 		var y:=height_at(x,z)
-		if _oval(x,z)>.982 or y<-.40 or (_trail(x,z)<1.3 and random.randf()<.987):
+		if street_margin(x,z)<.5 or _oval(x,z)>.982 or y<-.40 or (_trail(x,z)<1.3 and random.randf()<.987):
 			continue
 		var ix:=clampi(floori((x+104.)/51.),0,3)
 		var iz:=clampi(floori((z-20.)/50.),0,2)
@@ -938,7 +915,7 @@ func _build_landmarks()->void:
 		var x:=_rnd(-100.,101.)
 		var z:=_rnd(24.3,173.)
 		var y:=height_at(x,z)
-		if _trail(x,z)<2.48 or _oval(x,z)>.99 or y<-.44 or absf(x)<2.19 or _close_to_amber(x,z,3.25):
+		if street_margin(x,z)<2.5 or _trail(x,z)<2.48 or _oval(x,z)>.99 or y<-.44 or absf(x)<2.19 or _in_glade(x,z,3.25):
 			continue
 		var sz:=pow(random.randf(),2.3)*2.62+.26
 		_rock(cliffs,Vector3(x,y+.06,z),Vector3(sz,sz*_rnd(.67,1.27),sz*_rnd(.71,1.14)),windswept[i%6],false,7)
@@ -971,7 +948,6 @@ func _build_landmarks()->void:
 	distant.vertex_color_use_as_albedo=true
 	_display(landscapes,distant,woodland,"Far mountains")
 	var water:=_shader(WATER_SH)
-	water.set_shader_parameter("water_normal",ROCK_NORMAL)
 	var surface:=PlaneMesh.new()
 	surface.size=Vector2(68.,58.)
 	surface.subdivide_width=34
@@ -984,48 +960,6 @@ func _build_landmarks()->void:
 	lake.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	woodland.add_child(lake)
 
-func _build_amber()->void:
-	var gold:=_standard(Color.WHITE,.34,.48)
-	gold.vertex_color_use_as_albedo=true
-	gold.emission_enabled=true
-	gold.emission=_vc("#ffc46f")
-	gold.emission_energy_multiplier=.39
-	var b:=Batch.new()
-	_geode(b,Vector3(0,-.87,0),.47,1.46,Vector3(.11,0,.09),_vc("#dba94b"))
-	_geode(b,Vector3(.29,-.79,.06),.218,.91,Vector3(.37,0,-.14),_vc("#c58037"))
-	_geode(b,Vector3(-.21,-.82,.07),.19,.82,Vector3(-.30,0,.07),_vc("#d6a148"))
-	_ring(b,Vector3(0,-.874,0),.79,.056,_vc("#e2b35f"),30)
-	var gem:=ArrayMesh.new()
-	b.add_surface(gem,gold)
-	for i in range(CLEARINGS.size()):
-		var c:=CLEARINGS[i]
-		var pos:=Vector3(c.x,height_at(c.x,c.z)+1.54,c.z)
-		var object:=MeshInstance3D.new()
-		object.mesh=gem
-		object.position=pos
-		object.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		object.name="Amber "+str(i+1)
-		add_child(object)
-		var g:=Gradient.new()
-		g.set_color(0,Color(1,.76,.30,.37))
-		g.set_color(1,Color(1,.49,.12,0))
-		g.add_point(.38,Color(1,.59,.24,.113))
-		var glow:=GradientTexture2D.new()
-		glow.gradient=g
-		glow.fill=GradientTexture2D.FILL_RADIAL
-		glow.fill_from=Vector2(.5,.5)
-		glow.fill_to=Vector2(.5,1.)
-		glow.width=48
-		glow.height=48
-		var halo:=Sprite3D.new()
-		halo.name="Amber glow"
-		halo.texture=glow
-		halo.pixel_size=.079
-		halo.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-		halo.position=Vector3(0,.11,0)
-		object.add_child(halo)
-		amber.append({"id":"amber-"+str(i),"position":pos,"mesh":object,"value":int(c.y)})
-
 func _process(dt:float)->void:
 	calm_time+=dt
 	for i in range(falling.size()-1,-1,-1):
@@ -1036,12 +970,4 @@ func _process(dt:float)->void:
 			_finish_drop_at(i)
 	for i in range(hearth_lights.size()):
 		var lamp:=hearth_lights[i]
-		lamp.light_energy=2.68+.26*sin(calm_time*6.02+i)+.082*sin(calm_time*13.72+2.*i)
-	for i in range(amber.size()):
-		var p:Dictionary=amber[i]
-		var mesh:Node3D=p["mesh"]
-		if not mesh.visible:
-			continue
-		var base:Vector3=p["position"]
-		mesh.rotation.y=calm_time*.81+i
-		mesh.position.y=base.y+.18*sin(calm_time*2.29+i*.85)
+		lamp.light_energy=3.58+.26*sin(calm_time*6.02+i)+.082*sin(calm_time*13.72+2.*i)
