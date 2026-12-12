@@ -7,6 +7,7 @@ signal preview_changed(close: bool, walking: bool)
 signal customize_requested
 signal menu_requested
 signal multiplayer_requested
+signal new_world_requested
 signal consume_requested
 signal start_requested
 signal resume_requested
@@ -163,6 +164,8 @@ var _hides: Array[Button] = []
 var _guide: Control
 var _hud: Control
 var _zone: Label
+var _guide_box: Panel
+var _route_text: Label
 var _height: Label
 var _eaten: Label
 var _stars: Array[Mark] = []
@@ -390,6 +393,8 @@ func _build_title() -> void:
 		["Customize","Настроить","edit",func(): customize_requested.emit()],
 		["Multiplayer","Мультиплеер","people",func(): multiplayer_requested.emit()]
 	]
+	var reroll := _btn(_title,"Reroll","Создать новую карту",Rect2(0,437,374,47),func():new_world_requested.emit(),16)
+	reroll.tooltip_text = "Изменит рельеф и поселения. Облик и рост сохранятся."
 	for i in range(actions.size()):
 		var record: Array = actions[i]
 		var button := _btn(_title,record[0],record[1],Rect2(0,195+i*76,374,62),record[3],21)
@@ -548,6 +553,9 @@ func _build_hud() -> void:
 	_trees = _label(meter,"0",Rect2(151,85,70,28),16,IVORY,_heavy)
 	_enter = _btn(_hud,"WorkshopButton","В мастерскую    E",Rect2(34,166,192,41),func():open_editor_requested.emit(),15)
 	_skin_button(_enter,true)
+	_guide_box = _box(_hud,"RouteGuide",Rect2(480,83,320,40),Color("#1a1d15ec"),Color("#7d6a46"),9,4)
+	_route_text = _label(_guide_box,"",Rect2(3,1,314,38),15,BRIGHT,_heavy,HORIZONTAL_ALIGNMENT_CENTER)
+	_guide_box.hide()
 	_alert = _box(_hud,"Bulletin",Rect2(0,80,333,100),Color("#191918e9"),Color("#887355"),11,5)
 	_icon(_alert,"broadcast",GOLD,Rect2(15,11,20,20))
 	_label(_alert,"МЕСТНЫЕ НОВОСТИ",Rect2(45,8,164,25),13,GOLD,_heavy)
@@ -777,6 +785,16 @@ func set_city_status(data: Dictionary, growth: float, people: int, trees: int, c
 			_news_tween.tween_property(_alert,"modulate:a",0.0,0.4)
 			_news_tween.tween_callback(_alert.hide)
 
+
+func show_route(label: String, distance: float, turn: float) -> void:
+	if not is_instance_valid(_guide_box):
+		return
+	_guide_box.visible = not label.is_empty() and distance > 7.0
+	if not _guide_box.visible:
+		return
+	var arrows := ["↑","↗","→","↘","↓","↙","←","↖"]
+	var side := posmod(roundi(turn/(PI/4.0)),8)
+	_route_text.text = "%s   %s   ·   %d м" % [arrows[side],label,roundi(distance)]
 
 func set_zoom(distance: float) -> void:
 	if not is_instance_valid(_zoom) or _mode == "pause":

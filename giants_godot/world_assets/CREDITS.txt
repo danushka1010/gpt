@@ -1,4 +1,9 @@
 The Stone Cradle — forest material sources
+Current valley: valley_ink, valley_wash, alpine_flint, pine_scales and
+fir_spray are original procedural material maps. The eight understorey
+miniatures are built in landscape_art.gd; they share one wind shader.
+
+Legacy optional reference materials, not required by the valley renderer:
 Licensed CC0 from Poly Haven (https://polyhaven.com/license):
 Sky: Evening Road 01 (Pure Sky), Sergej Majboroda and Jarod Guest.
 https://polyhaven.com/a/evening_road_01_puresky

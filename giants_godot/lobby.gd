@@ -52,6 +52,12 @@ func is_linked() -> bool:
 func is_guest() -> bool:
 	return _guest
 
+func shared_world_seed() -> int:
+	if not _linked or _bridge == null or _bridge.worldSeed == null:
+		return 0
+	var seed: Variant = _bridge.worldSeed()
+	return clampi(int(seed),0,2147483647) if seed is int or seed is float else 0
+
 func send_pose(pos: Vector3, rotation_y: float, size: float, speed: float, active: bool, appearance: Dictionary) -> void:
 	if _bridge == null:
 		return

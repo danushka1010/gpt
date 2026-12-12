@@ -28,6 +28,14 @@
     if(payload.k==='sync'&&Array.isArray(payload.p)&&Array.isArray(payload.d)&&payload.p.length<=512&&payload.d.length<=1024&&payload.p.every(safeId)&&payload.d.every(safeId))return {k:'sync',p:payload.p,d:payload.d};
     return null;
   }
+  // A room code identifies a map as well as a connection. This hash is
+  // deterministic in every browser and sends no additional account data.
+  function seedOfRoom(){
+    if(!validCode(code))return 0;
+    let seed=2166136261;
+    for(const c of 'velikany-map-v4:'+code)seed=Math.imul(seed^c.charCodeAt(0),16777619);
+    return (seed>>>1)||1;
+  }
   function display(next,msg,error=false){
     state=next;
     stateText.textContent=msg;
@@ -144,6 +152,7 @@
     modalOpen:()=>dialog.open,
     take:()=>JSON.stringify(queue.splice(0,queue.length)),
     status:()=>state,
+    worldSeed:seedOfRoom,
     send(source){
       if(state!=='connected'||typeof source!=='string'||source.length>11000)return false;
       let data;try{data=filtered(JSON.parse(source));}catch{return false;}

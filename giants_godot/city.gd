@@ -1,8 +1,7 @@
 class_name GiantCity
 extends Node3D
-## Two places in the valley. Roads, footpaths and breakable props share the
-## same coordinate system. Stable ordinals let peers replay changes only once.
-
+## Seeded districts are independent streaming units. Each one gets a reserved
+## range of network IDs, so a late joiner can restore even unseen settlements.
 signal city_damage(id:int)
 
 const CityArt:=preload("res://city_art.gd")
@@ -11,13 +10,27 @@ const FONT:=preload("res://ui_assets/Plex-Regular.ttf")
 const SHOP_NAMES:=["ПЕКАРНЯ","АПТЕКА","КНИГИ","МОРОЖЕНОЕ","ПОЧТА","КОФЕ","РЫНОК","ФРУКТЫ","ЦВЕТЫ","СЫРНАЯ"]
 const PAVEMENT:=.148
 const ROAD:=.048
-const HOME:="Кедровск"
-const HAMLET:="Сосновка"
+const Plan:=preload("res://settlement_plan.gd")
+const SITE_STRIDE:=Plan.SITE_STRIDE
+const VILLAGE_PROPS:=9
+const URBAN_PROPS:=31
+const ROAD_RADIUS:=17.44
 const CITY:=0
 const CAR:=1
 const LAMP:=2
 const STREET:=3
 const SIGN:=4
+
+class District extends RefCounted:
+	var id:int
+	var node:Node3D
+	var center:Vector2
+	var urban:bool
+	var roads:=AStar2D.new()
+	var crossings:Dictionary={}
+	var property_count:=0
+	var citizen_count:=0
+	var blades:MeshInstance3D
 
 class Prop extends RefCounted:
 	var node:MeshInstance3D
@@ -33,6 +46,7 @@ class Actor extends RefCounted:
 	var route:PackedVector2Array
 	var leg:=0
 	var speed:=0.
+	var ground:=0.
 	var id:=-1
 	var panic:=0.
 	var prop:Prop
@@ -46,6 +60,7 @@ class Patrol extends RefCounted:
 	var at:Vector2
 	var to:Vector2
 	var id:int
+	var district:=-1
 	var cooldown:=0.
 	var driving:=false
 
@@ -56,8 +71,18 @@ var shops:Array[Prop]=[]
 var civilians:Array[Actor]=[]
 var traffic:Array[Actor]=[]
 var patrols:Array[Patrol]=[]
-var network:=AStar2D.new()
-var intersections:Dictionary={}
+var sites:Array[Dictionary]=[]
+var _loaded:Dictionary={}
+var _discovered:Dictionary={}
+var _by_resident:Dictionary={}
+var _by_prop:Dictionary={}
+var _gone:Dictionary={}
+var _ruined:Dictionary={}
+var _building:District
+var _near:=-1
+var _route_id:=0
+var _population:=0
+var _prepare:=0
 var _dust:Mesh
 var _ring:Mesh
 var _foot:=Vector2.ZERO
@@ -87,16 +112,107 @@ var last_consumed_id:=-1
 
 func setup(surface:Node3D)->void:
 	if _up:return
-	var start:=Time.get_ticks_msec()
 	world=surface
 	position=Vector3.UP*Map.MUNICIPALITY_HEIGHT
-	_paving()
-	_buildings()
-	_actors()
+	var available:Variant=world.get("settlements")
+	if available is Array and not available.is_empty():
+		sites.assign(available)
+	else:
+		sites=Plan.generate(int(world.get("world_seed")) if world.get("world_seed")!=null else 0)
+	for spec in sites:_population+=int(spec.residents)
 	_fx()
 	set_active(true)
 	_up=true
-	print("VALLEY_OK houses=",shops.size()," citizens=",civilians.size()," traffic=",traffic.size()," effects=",props.size()," ms=",Time.get_ticks_msec()-start)
+	print("VALLEY_OK sites=",sites.size()," residents=",_population," active=",_loaded.size())
+
+func _warm_one()->void:
+	# Spread mesh creation over the walk out of the cave. This builds only
+	# reusable meshes; a district does not exist until it reaches the horizon.
+	if _prepare<6:art.cottage(_prepare)
+	elif _prepare<12:art.car(_prepare-6)
+	elif _prepare<18:
+		var v:=_prepare-12
+		art.shop(v,2 if v%3 else 1,v%3!=1)
+	elif _prepare==18:art.shop(3,1,false,true)
+	elif _prepare==19:art.farmyard(1)
+	elif _prepare==20:art.mill()
+	elif _prepare==21:art.well()
+	else:return
+	_prepare+=1
+
+func _mount(spec:Dictionary)->void:
+	_building=District.new()
+	var block:=_building
+	block.center=spec.center
+	block.id=spec.id
+	block.urban=spec.kind=="city"
+	block.node=Node3D.new()
+	block.node.name=("Town_" if block.urban else "Hamlet_")+str(block.id)
+	add_child(block.node)
+	_loaded[block.id]=block
+	if block.urban:_townscape(spec)
+	else:_village(spec)
+	assert(block.property_count==(URBAN_PROPS if block.urban else VILLAGE_PROPS))
+	assert(block.citizen_count==spec.residents)
+	_building=null
+
+func _unmount(id:int)->void:
+	# Only compact ID sets persist after unloading. There are no hidden
+	# simulation loops or traffic nodes ticking in faraway places.
+	var block:District=_loaded[id]
+	for patrol in patrols:
+		if patrol.district==id:
+			patrol.driving=false
+			patrol.node.hide()
+			patrol.district=-1
+	for n in range(civilians.size()-1,-1,-1):
+		var a:=civilians[n]
+		if a.id/SITE_STRIDE==id:
+			_by_resident.erase(a.id)
+			civilians.remove_at(n)
+	for n in range(traffic.size()-1,-1,-1):
+		if traffic[n].prop.id/SITE_STRIDE==id:traffic.remove_at(n)
+	for n in range(shops.size()-1,-1,-1):
+		if shops[n].id/SITE_STRIDE==id:shops.remove_at(n)
+	for n in range(props.size()-1,-1,-1):
+		if props[n].id/SITE_STRIDE==id:
+			_by_prop.erase(props[n].id)
+			props.remove_at(n)
+	_loaded.erase(id)
+	remove_child(block.node)
+	block.node.queue_free()
+
+func _stream()->void:
+	var best:=INF
+	var wanted:=-1
+	for spec in sites:
+		var d:=_foot.distance_squared_to(spec.center)
+		var radius:=121. if spec.kind=="city" else 100.
+		if _loaded.has(spec.id):
+			if d>(radius+30.)*(radius+30.):_unmount(spec.id)
+		elif d<radius*radius and d<best:
+			wanted=spec.id
+			best=d
+	# A teleport can cross several radii at once. The nearest plot always
+	# loads before collision and F checks; newly visible neighbours follow.
+	if wanted>=0:_mount(sites[wanted])
+
+func _discover(id:int)->void:
+	if _discovered.has(id):return
+	_discovered[id]=true
+	# Along the main trail: Сосновка -> Заречье -> Кедровск. Off the
+	# beaten track, prefer an undiscovered child of the current trail.
+	var best:=INF
+	var selected:=-1
+	for spec in sites:
+		if _discovered.has(spec.id):continue
+		var priority:=_foot.distance_to(spec.center)
+		if spec.parent==id:priority-=500.
+		if id<2 and spec.id==id+1:priority-=1000.
+		if priority<best:
+			best=priority
+			selected=spec.id
+	_route_id=selected
 
 func set_active(on:bool)->void:
 	_live=on
@@ -138,35 +254,53 @@ func _label(parent:Node3D,s:String,p:Vector3,meters:float)->void:
 	t.outline_modulate=Color("ffd397")
 	t.text=s
 	t.double_sided=false
+	t.visibility_range_end=66.
 	t.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(t)
 
 func _prop(mesh:Mesh,p:Vector2,extent:Vector2,kind:int,yaw:float=0.,caption:String="")->Prop:
 	var q:=Prop.new()
-	q.id=props.size()
-	q.node=_mesh(mesh,_at(p,ROAD if kind==CAR else PAVEMENT),["House","Car","Street lamp","Planter","Sign"][kind])
+	q.id=_building.id*SITE_STRIDE+_building.property_count
+	_building.property_count+=1
+	var base:=ROAD if kind==CAR else (PAVEMENT if _building.urban else .007)
+	q.node=_mesh(mesh,_at(p+_building.center,base),["House","Car","Street lamp","Garden","Sign"][kind],_building.node)
 	q.node.rotation.y=yaw
+	q.node.visibility_range_end=146. if kind==CITY else 91.
 	q.type=kind
-	q.half=Vector2(extent.y,extent.x) if absf(sin(yaw))>.5 else extent
+	q.half=Vector2(extent.y,extent.x) if kind!=CAR and absf(sin(yaw))>.5 else extent
 	q.roof=mesh.get_aabb().end.y
 	q.shop_name=caption
 	props.append(q)
+	_by_prop[q.id]=q
 	if kind==CITY:
 		shops.append(q)
-		if not caption.is_empty():_label(q.node,caption,Vector3(0,2.789,2.751),.443)
+		if not caption.is_empty():_label(q.node,caption,Vector3(0,2.789,2.751),.417)
 	elif kind==SIGN:
-		_label(q.node,caption,Vector3(0,2.624,.203),.595 if caption.length()>8 else .68)
+		_label(q.node,caption,Vector3(0,2.624,.203),.535 if caption.length()>8 else .633)
+	if _ruined.has(q.id):_restore_prop(q)
 	return q
 
-func _cross(p:Vector2)->int:
-	if not intersections.has(p):
-		var idx:=network.get_available_point_id()
-		network.add_point(idx,p)
-		intersections[p]=idx
-	return intersections[p]
+func _restore_prop(q:Prop)->void:
+	q.broken=true
+	for detail in q.node.get_children():detail.hide()
+	if q.type==CITY:
+		q.node.scale=Vector3(1.04,.094,1.04)
+		q.node.rotation.x=.105
+	elif q.type==CAR:
+		q.node.position.y+=1.45
+		q.node.rotation.z=PI
+	else:q.node.rotation.x=PI*.48
+
+func _cross(local:Vector2)->int:
+	var p:=local+_building.center
+	if not _building.crossings.has(p):
+		var idx:=_building.roads.get_available_point_id()
+		_building.roads.add_point(idx,p)
+		_building.crossings[p]=idx
+	return _building.crossings[p]
 
 func _road(a:Vector2,c:Vector2)->void:
-	network.connect_points(_cross(a),_cross(c))
+	_building.roads.connect_points(_cross(a),_cross(c))
 	var mid:=(a+c)*.5
 	var length:=a.distance_to(c)
 	var d:=a.direction_to(c)
@@ -193,120 +327,196 @@ func _road(a:Vector2,c:Vector2)->void:
 				var q:=mid+d*(length*.5-3.97)*s+n*(i*.708)
 				art.box(q.x,ROAD,q.y,.413,.009,1.49,Color("e8e1ca"),spin)
 
-func _paving()->void:
-	for x:int in [-21,0,21]:
-		_road(Vector2(x,90),Vector2(x,111))
-		_road(Vector2(x,111),Vector2(x,132))
-	for z:int in [90,111,132]:
-		_road(Vector2(-21,z),Vector2(0,z))
-		_road(Vector2(0,z),Vector2(21,z))
-	_road(Vector2(0,78),Vector2(0,90))
-	_road(Vector2(21,90),Vector2(48,90))
-	for x:int in [48,72]:
-		_road(Vector2(x,78),Vector2(x,90))
-		_road(Vector2(x,90),Vector2(x,102))
-	for z:int in [78,90,102]:
-		_road(Vector2(48,z),Vector2(72,z))
-	for p:Vector2 in intersections:
-		art.box(p.x,.021,p.y,6.035,.049,6.035,Color("424850"))
-	for x in [-10.5,10.5]:
-		for z in [100.5,121.5]:
-			art.box(x,.059,z,14.58,.117,14.58,Color("ae9d86"))
-		art.box(x,.059,136.12,14.58,.117,2.46,Color("a49581"))
-		art.box(x,.059,83.9,14.58,.117,5.68,Color("ae9d86"))
-	for z in [84.,96.]:
-		art.box(60,.059,z,17.85,.117,5.76,Color("b9a98e"))
-	# A curved gravel trail meets the pavement on the forest side.
-	for i in 8:
-		var z:=76.2-i*.36
-		var x:=3.-i*.098
-		art.box(0,.019,z,x*2.,.037,.36,Color("8b806b").lerp(Color("d3aa68"),float(i)*.124))
-	_mesh(art.finish(),Vector3.ZERO,"Crossroads and sidewalks",self,false)
-
-func _buildings()->void:
-	var nr:=0
-	for x in [-10.5,10.5]:
-		for z in [100.5,121.5]:
-			for dx in [-2.88,2.88]:
-				for dz in [-2.85,2.85]:
-					var tower:bool=x>0 and dx<0 and dz<0 and z>110
-					var market:bool=nr%3!=1 and not tower
-					var caption:String=SHOP_NAMES[(nr+2)%10] if market else ""
-					var h:=2 if tower else [2,3,2,1,2,2,3][nr%7] as int
-					var yaw:=PI if dz<0 else .0
-					var gate:bool=absf(x+dx)<9. and nr%2==1
-					if gate:yaw=-signf(x)*PI*.5
-					_prop(art.shop(nr%6,h,market,tower),Vector2(x+dx,z+dz),Vector2(2.54,2.32),CITY,yaw,caption)
-					nr+=1
-		# The entrance frames the main avenue; leave the ridge visible beyond.
-		_prop(art.shop(2 if x<0 else 1,1,true),Vector2(x,83.76),Vector2(2.54,2.32),CITY,PI,"ПЕКАРНЯ" if x<0 else "КОФЕ")
-		for dz in [95.,107.,116.,128.]:
-			_prop(art.lamp(),Vector2(x*.307,dz),Vector2(.24,.24),LAMP)
-			_prop(art.flowerbox(),Vector2(x*1.49,dz),Vector2(.83,.39),STREET)
-		for dz in [86.25,107.25,128.25]:
-			_prop(art.lamp(),Vector2(x*1.677,dz),Vector2(.24,.24),LAMP)
-	for x in [53.9,60.,66.1]:
-		for z in [84.,96.]:
-			var village_shop:bool=x==60.
-			var label:="ПОЧТА" if z<90. else "РЫНОК"
-			_prop(art.shop(nr%6,1,village_shop),Vector2(x,z),Vector2(2.54,2.32),CITY,.0 if z<90. else PI,label if village_shop else "")
-			nr+=1
-	for x in [51.46,68.54]:
-		for z in [86.31,93.69]:
-			_prop(art.lamp(),Vector2(x,z),Vector2(.24,.24),LAMP)
-	_prop(art.signboard(),Vector2(6.48,80.15),Vector2(2.51,.21),SIGN,PI,"КЕДРОВСК")
-	_prop(art.signboard(),Vector2(43.7,95.48),Vector2(2.51,.21),SIGN,-PI*.5,"СОСНОВКА")
-
-func _route(nodes:PackedVector2Array,variant:int,offset:float,car:bool=false)->Actor:
+func _route(points:PackedVector2Array,variant:int,offset:float,car:bool=false)->Actor:
 	var a:=Actor.new()
-	a.route=nodes
-	a.speed=4.3+(variant%3)*.76 if car else 1.16+(variant%4)*.117
+	for point in points:a.route.append(point+_building.center)
+	a.speed=4.03+(variant%3)*.76 if car else 1.105+(variant%4)*.116
+	a.ground=ROAD if car else (PAVEMENT if _building.urban else .035)
 	if car:
-		a.prop=_prop(art.car(variant),nodes[0],Vector2(.86,1.86),CAR)
+		a.prop=_prop(art.car(variant),points[0],Vector2(.91,2.08),CAR)
 		a.node=a.prop.node
 		traffic.append(a)
 	else:
-		a.id=civilians.size()
-		a.node=_mesh(art.pedestrian(variant),_at(nodes[0],PAVEMENT),"Resident")
+		a.id=_building.id*SITE_STRIDE+_building.citizen_count
+		_building.citizen_count+=1
+		a.node=_mesh(art.pedestrian(variant),_at(a.route[0],a.ground),"Resident",_building.node)
 		a.node.scale*=.9+float(a.id%5)*.039
+		a.node.visibility_range_end=79.
 		civilians.append(a)
+		_by_resident[a.id]=a
+		if _gone.has(a.id):
+			a.taken=true
+			a.node.hide()
+	if a.prop and a.prop.broken:
+		# Recreate an overturned vehicle at its own route offset rather than
+		# piling all abandoned cars at the first node of their loops.
+		a.ground+=1.45
 	_advance(a,offset,1.)
 	return a
 
 func _loop(x:float,z:float,w:float,h:float)->PackedVector2Array:
 	return PackedVector2Array([Vector2(x,z),Vector2(x+w,z),Vector2(x+w,z+h),Vector2(x,z+h)])
 
-func _actors()->void:
-	# Distinct routes and deterministic IDs. The first two residents walk
-	# across the city gate so a player coming through the woods can try F.
-	var gate:=_loop(-3.5,82.,7.,4.42)
-	_route(gate,0,3.57)
-	_route(gate,1,15.03)
-	for side:float in [-1.,1.]:
-		_route(PackedVector2Array([Vector2(3.76*side,78.4),Vector2(3.76*side,91.5)]),5 if side>0. else 6,1.15)
-		_route(PackedVector2Array([Vector2(16.5*side,86.3),Vector2(3.81*side,86.3)]),3 if side>0. else 2,5.1)
-	for x in [-17.27,3.73]:
-		for z in [93.73,114.73]:
-			var walk:=_loop(x,z,13.54,13.54)
-			for i in 6:
-				_route(walk,civilians.size()%7,(9.005*i)+1.3)
-	for z in [81.69,93.69]:
-		var walk:=_loop(51.69,z,16.62,4.62)
-		for i in 5:_route(walk,civilians.size()%7,8.44*i)
-	_route(PackedVector2Array([Vector2(18.,93.85),Vector2(51.55,93.85)]),4,18.)
-	_route(PackedVector2Array([Vector2(18.,86.15),Vector2(51.66,86.15)]),1,10.)
-	var outer:=_loop(-22.42,88.58,44.84,44.84)
-	for i in 4:_route(outer,i,7.+i*44.84,true)
-	var inner:=_loop(-1.42,91.42,21.,39.16)
-	inner.reverse()
-	for i in 3:_route(inner,4-i,4.+i*40.1,true)
-	_route(_loop(-19.58,109.58,21.,21.),1,11.,true)
-	_route(_loop(46.58,76.58,26.84,26.84),0,27.,true)
-	_route(_loop(46.58,76.58,26.84,26.84),4,79.,true)
-	_route(_loop(19.58,88.58,53.84,2.84),2,11.,true)
+func _drive_loop(half:float,bend:float)->PackedVector2Array:
+	# Curved turns avoid a sudden right-angle pivot at an intersection.
+	var nodes:=PackedVector2Array()
+	var corners:=_loop(bend-half,bend-half,(half-bend)*2.,(half-bend)*2.)
+	for j in 4:
+		for k in 6:
+			var angle:=PI+(j+k*.2)*PI*.5
+			nodes.append(corners[j]+Vector2.from_angle(angle)*bend)
+	return nodes
 
-	# Facing the approach, +X lies to the left from the player's perspective.
-	_prop(art.signboard(),Vector2(6.59,93.37),Vector2(2.51,.21),SIGN,PI,"← СОСНОВКА")
+func _townscape(spec:Dictionary)->void:
+	var center:Vector2=spec.center
+	var v:int=spec.variation
+	var r:=ROAD_RADIUS
+	for x:float in [-r,0.,r]:_road(Vector2(x,-r),Vector2(x,r))
+	for z:float in [-r,r]:
+		_road(Vector2(-r,z),Vector2(0.,z))
+		_road(Vector2(0.,z),Vector2(r,z))
+	for x:float in [-r,0.,r]:
+		for z:float in [-r,r]:art.box(x,.021,z,6.035,.049,6.035,Color("424850"))
+	for s:float in [-1.,1.]:
+		art.box(s*r*.5,.059,0,r-9.23,.117,r*2.-9.03,Color("bbaa91"))
+		# The avenue continues into the forest trails at both ends.
+		art.box(0,.017,s*(r+3.47),5.926,.048,2.133,Color("494e50"))
+	_mesh(art.finish(),_at(center,0.),"The avenue",_building.node,false)
+	var index:=0
+	for side:float in [-1.,1.]:
+		for k in 4:
+			var z:=(k-1.5)*6.176
+			var b:=(index+v)%6
+			var tower:=index==1+(v%2)*4
+			var facing:=-side*PI*.5
+			var market:=b%3!=1 and not tower
+			var market_name:String=SHOP_NAMES[(index+v)%SHOP_NAMES.size()] if market else ""
+			var model:=art.shop(3,1,false,true) if tower else art.shop(b,2 if b%3 else 1,market)
+			_prop(model,Vector2(side*r*.5,z),Vector2(2.54,2.32),CITY,facing,market_name)
+			_prop(art.lamp(),Vector2(side*3.265,z-1.98),Vector2(.216,.216),LAMP)
+			_prop(art.flowerbox(),Vector2(side*(r-3.312),z+1.96),Vector2(.823,.39),STREET,facing)
+			index+=1
+	_prop(art.signboard(),Vector2(6.912,-21.596),Vector2(2.51,.23),SIGN,PI,String(spec.name).to_upper())
+	for s:float in [-1.,1.]:
+		var square:=_loop(3.928 if s>0. else -13.514,-13.556,9.586,27.112)
+		if s<0.:square.reverse()
+		for i in 8:_route(square,(v+_building.citizen_count)%7,9.11*i+float(v%9))
+	var gate:=_loop(-3.52,-18.64,7.04,4.17)
+	_route(gate,v%7,3.01)
+	_route(gate,(v+1)%7,14.362)
+	var outer:=_drive_loop(r+1.19,3.57)
+	var inner:=_drive_loop(r-1.19,2.866)
+	inner.reverse()
+	for i in 3:
+		_route(outer,(v+i)%6,7.7+i*47.81,true)
+		_route(inner,(v+i+3)%6,14.7+i*40.412,true)
+
+func _lane(z:float)->float:
+	return .712*sin(z*.209)
+
+func _trails(variation:int)->void:
+	# The lane is a strip of broken earth with two fine wheel tracks. Its
+	# edges curl down into the same meadow as the connecting forest trail.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=variation
+	var rows:Array[PackedVector3Array]=[]
+	var shades:=[Color("756443"),Color("867456"),Color("987f5c"),Color("806f4d"),Color("967c58"),Color("887353"),Color("746248")]
+	for step in 25:
+		var z:=-16.7+step*33.4/24.
+		var x:=_lane(z)
+		var taper:=smoothstep(12.5,16.61,absf(z))
+		var row:=PackedVector3Array()
+		for offset:float in [-2.665,-1.953,-1.172,-.824,.824,1.172,1.953,2.665]:
+			var edge:=absf(offset)>2.4
+			var north:=rng.randf_range(-.329,.329) if edge else 0.
+			var xx:=x+offset+rng.randf_range(-.31,.31) if edge else x+offset
+			row.append(Vector3(lerpf(xx,x,taper*.38),-.026 if edge else .035-.065*taper,z+north))
+		rows.append(row)
+		if step%6==0:
+			var p:=Vector2(x,z)
+			if step>0:
+				var other:=Vector2(_lane(z-8.35),z-8.35)
+				var last:=_building.roads.get_closest_point(_building.center+other)
+				_building.roads.connect_points(last,_cross(p))
+			else:_cross(p)
+	for i in rows.size()-1:
+		var a:=rows[i]
+		var c:=rows[i+1]
+		for j in a.size()-1:
+			var hue:Color=shades[j]
+			hue=hue.lerp(Color("806c4f"),smoothstep(9.1,16.5,absf(a[j].z)))
+			art.b.face(a[j],a[j+1],c[j+1],c[j],hue.darkened(rng.randf_range(0.,.046)))
+			# Feather the edges into the forest path instead of leaving a
+			# straight-edged patch across the trail at each village gate.
+			for idx in range(art.b.cols.size()-4,art.b.cols.size()):
+				var pt:Vector3=art.b.verts[idx]
+				var color:Color=art.b.cols[idx]
+				color.a=(1.-smoothstep(9.4,14.5,absf(pt.z)))*(1.-smoothstep(1.212,2.197,absf(pt.x-_lane(pt.z))))
+				art.b.cols[idx]=color
+	# Irregular tufts and small stones follow both verges and the gaps
+	# between the farms; never make a squared off plaza in a hamlet.
+	for k in 147:
+		var s:=1. if k%2 else -1.
+		var z:=rng.randf_range(-16.,16.)
+		var x:=s*rng.randf_range(2.19,4.346)+_lane(z)
+		if k%4==0:
+			var pebble:=rng.randf_range(.043,.139)
+			art.box(x,.039,z,pebble,.064,pebble*1.256,Color("b59973"),Basis(Vector3.UP,z))
+		else:
+			var blade:=Vector3(x,-.023,z)
+			for j in 3:
+				var angle:=z+j*2.41
+				var out:=Vector3(cos(angle),0.,sin(angle))
+				var tint:=Color("85923e").lerp(Color("dabe6b"),rng.randf())
+				var base:=blade+out*.064
+				var crest:=base+out*.189+Vector3.UP*rng.randf_range(.122,.479)
+				art.b.face(base+Vector3.RIGHT*.051,base-Vector3.RIGHT*.051,crest-Vector3.RIGHT*.014,crest+Vector3.RIGHT*.014,tint)
+	var earth:=art.paint.duplicate() as StandardMaterial3D
+	earth.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mesh(art.finish(earth),_at(_building.center,0.),"Cart tracks & verges",_building.node,false)
+
+func _village(spec:Dictionary)->void:
+	var v:int=spec.variation
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=v
+	var side:=1. if v%2==0 else -1.
+	_trails(v)
+	# Loose rows are intentionally staggered. The sixth plot is always
+	# communal: a little well, or a turning flour mill on the grain trail.
+	var lots:=[Vector2(-1,-1),Vector2(1,0),Vector2(-1,1),Vector2(1,-1),Vector2(1,1)]
+	for k in lots.size():
+		var slot:Vector2=lots[k]
+		var sx:=slot.x*side
+		var center:=Vector2(sx*rng.randf_range(8.03,9.466),slot.y*8.643+rng.randf_range(-.65,.65))
+		var yaw:=-sx*PI*.5+rng.randf_range(-.114,.114)
+		if k<spec.houses:
+			_prop(art.cottage((k+v)%6),center,Vector2(2.558,2.386),CITY,yaw)
+		else:
+			_prop(art.farmyard((v+k)%3),center,Vector2(2.355,1.222),STREET,yaw)
+	var commons:=Vector2(-side*9.482,0.)
+	if spec.id==1 or (spec.id>1 and v%3==1):
+		var tower:=_prop(art.mill(),commons,Vector2(1.854,1.854),CITY,PI-side*.537)
+		if not tower.broken:
+			_building.blades=_mesh(art.sails(),Vector3(0.,4.376,2.107),"Turning sails",tower.node)
+			_building.blades.rotation.z=v*.087
+	else:_prop(art.well(),commons,Vector2(1.057,1.057),STREET,side*PI*.5)
+	_prop(art.farmyard(v%3),Vector2(side*7.589,14.02),Vector2(2.355,1.222),STREET,PI)
+	_prop(art.car((v+2)%6),Vector2(-side*5.629,-.184),Vector2(.914,2.078),CAR,side*.157+(PI if v%2 else 0.))
+	var signpost:=_prop(art.signboard(),Vector2(-side*5.74,-14.13),Vector2(1.97,.212),SIGN,PI-side*.115,String(spec.name).to_upper())
+	signpost.node.scale*=.791
+	# Aim the first two residents across the entrance so F works on arrival.
+	var welcome:=_loop(-3.342,-12.92,6.68,3.128)
+	_route(welcome,v%7,3.027)
+	_route(welcome,(v+1)%7,11.594)
+	var walk:=PackedVector2Array()
+	for n in range(-2,3):
+		var z:=n*5.33
+		walk.append(Vector2(_lane(z)+2.803,z))
+	for n in range(2,-3,-1):
+		var z:=n*5.33
+		walk.append(Vector2(_lane(z)-2.803,z))
+	for i in range(2,int(spec.residents)):
+		_route(walk,(i+v)%7,(i-2)*54.31/(spec.residents-2)+rng.randf_range(0.,2.3))
 
 func _advance(a:Actor,left:float,dt:float)->void:
 	var current:=_xz(a.node.position)
@@ -323,7 +533,7 @@ func _advance(a:Actor,left:float,dt:float)->void:
 	var dir:=current.direction_to(aim)
 	if dir!=Vector2.ZERO:
 		a.node.rotation.y=lerp_angle(a.node.rotation.y,atan2(dir.x,dir.y),minf(1.,dt*(6.5 if a.prop else 12.)))
-	a.node.position=_at(current,ROAD if a.prop else PAVEMENT)
+	a.node.position=_at(current,a.ground)
 
 func _fx()->void:
 	# Shared meshes and short generated PCM samples keep web exports small.
@@ -339,9 +549,9 @@ func _fx()->void:
 		p.id=i
 		p.node=_mesh(art.car(-1),Vector3.ZERO,"Patrol")
 		art.box(0,0,0,.56,.213,.276,Color("ff3541"))
-		p.red=_mesh(art.finish(art.lantern),Vector3(.32,1.79,0),"Red",p.node,false)
+		p.red=_mesh(art.finish(art.lantern),Vector3(.307,1.711,0),"Red",p.node,false)
 		art.box(0,0,0,.56,.213,.276,Color("2c88ff"))
-		p.blue=_mesh(art.finish(art.lantern),Vector3(-.32,1.79,0),"Blue",p.node,false)
+		p.blue=_mesh(art.finish(art.lantern),Vector3(-.307,1.711,0),"Blue",p.node,false)
 		p.node.hide()
 		patrols.append(p)
 	_siren=_audio(true)
@@ -434,8 +644,12 @@ func _noise(amount:float,event:String)->void:
 	_report(event)
 
 func _start_patrol(p:Patrol)->void:
-	var options:=[Vector2(-21,132),Vector2(21,132),Vector2(72,102),Vector2(72,78),Vector2(-21,90)]
-	var start:Vector2=options[p.id]
+	if not _loaded.has(_near):return
+	var block:District=_loaded[_near]
+	var options:=block.crossings.keys()
+	if options.is_empty():return
+	p.district=_near
+	var start:Vector2=options[0]
 	var best:=INF
 	for n in range(options.size()):
 		var at:Vector2=options[(p.id*2+n)%options.size()]
@@ -451,13 +665,15 @@ func _start_patrol(p:Patrol)->void:
 	p.node.position=_at(start,ROAD)
 	p.node.show()
 	if _clock>1. and _news_t<3.8:
-		_report("Полиция вышла на улицы" if p.id==0 else "В город прибыло подкрепление")
+		_report("Полиция вышла на улицы" if p.id==0 else "Прибыло подкрепление")
 
 func _pursue(p:Patrol,dt:float)->float:
 	var a:=_xz(p.node.position)
 	if a.distance_squared_to(p.to)<.04:
 		p.at=p.to
-		var path:=network.get_point_path(_cross(p.at),network.get_closest_point(_foot))
+		var block:District=_loaded[p.district]
+		var network:=block.roads
+		var path:=network.get_point_path(network.get_closest_point(p.at),network.get_closest_point(_foot))
 		if path.size()>1:p.to=path[1]
 	# On the last street approach the giant's projection between crossroads.
 	var aim:=p.to
@@ -496,12 +712,16 @@ func _police(dt:float)->void:
 			p.node.hide()
 			p.driving=false
 			continue
-		if not p.driving and _arrival<=0. and p.cooldown<=0.:
+		if p.driving and _near!=-1 and p.district!=_near:
+			p.driving=false
+			p.node.hide()
+		if not p.driving and _arrival<=0. and p.cooldown<=0. and _near!=-1:
 			_start_patrol(p)
 			_arrival=1.72
 		if p.driving:
-			distance=minf(distance,_pursue(p,dt))
-			if _moving and distance<.89+_size:
+			var nearby:=_pursue(p,dt)
+			distance=minf(distance,nearby)
+			if _moving and nearby<.89+_size:
 				p.driving=false
 				p.cooldown=9.
 				p.node.hide()
@@ -520,6 +740,7 @@ func _police(dt:float)->void:
 func _smash(p:Prop,local:bool)->void:
 	if p.broken:return
 	p.broken=true
+	_ruined[p.id]=true
 	_damage.append(p.id)
 	var hit:=p.node.position
 	if local:
@@ -562,6 +783,7 @@ func _collide()->void:
 func _eat(a:Actor,local:bool,forward:Vector2)->void:
 	if a.taken:return
 	a.taken=true
+	_gone[a.id]=true
 	_consumed.append(a.id)
 	var node:=a.node
 	if local:
@@ -602,11 +824,25 @@ func try_consume(origin:Vector3,forward:Vector3,reach:float)->bool:
 	_eat(meal,true,facing)
 	return true
 
+func _valid_id(id:int,resident:bool)->bool:
+	if id<0 or id>=sites.size()*SITE_STRIDE:return false
+	var spec:Dictionary=sites[id/SITE_STRIDE]
+	var count:int=spec.residents if resident else (URBAN_PROPS if spec.kind=="city" else VILLAGE_PROPS)
+	return id%SITE_STRIDE<count
+
 func apply_remote_consume(id:int)->void:
-	if id>=0 and id<civilians.size():_eat(civilians[id],false,Vector2.ZERO)
+	if _gone.has(id) or not _valid_id(id,true):return
+	if _by_resident.has(id):_eat(_by_resident[id],false,Vector2.ZERO)
+	else:
+		_gone[id]=true
+		_consumed.append(id)
 
 func apply_remote_damage(id:int)->void:
-	if id>=0 and id<props.size():_smash(props[id],false)
+	if _ruined.has(id) or not _valid_id(id,false):return
+	if _by_prop.has(id):_smash(_by_prop[id],false)
+	else:
+		_ruined[id]=true
+		_damage.append(id)
 
 func export_damage()->PackedInt32Array:
 	return _damage.duplicate()
@@ -621,26 +857,37 @@ func update_giant(pos:Vector3,size:float,moving:bool)->void:
 	_foot=next
 	_size=clampf(size,1.,2.)
 	_moving=moving
+	_stream()
 	_town=""
-	if Map.TOWN.grow(13.).has_point(next):_town=HOME
-	elif Map.VILLAGE.grow(11.).has_point(next):_town=HAMLET
-	if Map.TOWN.grow(1.7).has_point(next):_zone=HOME
-	elif Map.VILLAGE.grow(2.).has_point(next):_zone=HAMLET
-	elif Map.HIGHWAY.has_point(next):_zone="Лесное шоссе"
-	elif pos.z<20.:_zone="Пещера"
-	elif next.distance_to(Vector2(-51.,86.))<30.:_zone="Озеро"
-	else:_zone="Лес великанов"
-	if _live and _moving and not _town.is_empty():_collide()
+	_near=-1
+	var cave:=absf(next.x)<17. and next.y>=-20. and next.y<16.
+	_zone="Пещера" if cave else "Лес великанов"
+	if not cave and world.has_method("is_lakeside") and world.is_lakeside(next.x,next.y):_zone="Озеро"
+	for spec in sites:
+		var area:Rect2=spec.area
+		if not area.grow(12.).has_point(next):continue
+		_near=spec.id
+		_town=spec.name
+		if area.grow(1.).has_point(next):
+			_zone=_town
+			if _live:_discover(_near)
+		break
+	if _live and _moving and _near>=0:_collide()
 	if _live:_spot()
-	if pos.z<35.:
-		for h in shops:
-			if not h.broken:h.node.show()
-	if pos.z<20. and _level>0:
+	if cave and _level>0:
 		_heat=0.
 		_set_level()
 
 func get_status()->Dictionary:
-	return {"zone":_zone,"wanted":_level,"news":_news,"stunned":_stun>0.,"population":civilians.size()-_consumed.size()}
+	var label:="Пещера"
+	var target:=Vector3.ZERO
+	if _route_id>=0 and _route_id<sites.size():
+		var goal:Dictionary=sites[_route_id]
+		label=goal.name
+		target=_at(goal.center,Map.MUNICIPALITY_HEIGHT)
+	return {"zone":_zone,"wanted":_level,"news":_news,"stunned":_stun>0.,
+		"population":_population-_consumed.size(),"route_label":label,"route_target":target,
+		"discovered":_discovered.size()}
 
 func _process(delta:float)->void:
 	if not _up or not _live:return
@@ -649,10 +896,13 @@ func _process(delta:float)->void:
 	_news_t-=dt
 	if _news_t<=0.:_news=""
 	_police(dt)
-	if _foot.y<23. and _level==0:return
+	_warm_one()
+	for block:District in _loaded.values():
+		if block.blades and block.blades.is_visible_in_tree():block.blades.rotation.z+=dt*.49
 	for a in civilians:
 		if a.taken:continue
 		var dist:=_xz(a.node.position).distance_squared_to(_foot)
+		if dist>81.*81.:continue
 		var fleeing:=dist<135. and _level>0
 		if fleeing and not a.running:
 			var dir:=a.route[(a.leg+1)%a.route.size()]-_xz(a.node.position)
@@ -663,10 +913,10 @@ func _process(delta:float)->void:
 		a.panic=1.42 if fleeing else maxf(0.,a.panic-dt)
 		_advance(a,a.speed*dt*(2.02 if a.panic>0. else 1.),dt)
 	for a in traffic:
-		if not a.prop.broken:_advance(a,a.speed*dt,dt)
+		if not a.prop.broken and _foot.distance_squared_to(_xz(a.node.position))<96.*96.:_advance(a,a.speed*dt,dt)
 	# Cut away the one opaque facade that would cover the player's torso.
 	var camera:=get_viewport().get_camera_3d()
-	if camera and _foot.y>32.:
+	if camera:
 		var eye:=camera.global_position
 		var target:=_at(_foot,world.height_at(_foot.x,_foot.y)+4.7*_size)
 		for h in shops:

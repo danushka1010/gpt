@@ -46,26 +46,19 @@ var portrait_light: Node3D
 var cave_motes: Node3D
 var last_news := ""
 var city_status: Dictionary = {}
+var solo_world_seed := 0
+var current_world_seed := 0
 var end_of_stun := 0.0
 var stun_latched := false
 
 func _ready() -> void:
 	read_profile()
+	var new_seed := solo_world_seed == 0
+	if new_seed:
+		solo_world_seed = _fresh_seed()
 	scale_goal = _size_for(people)
 	scale_now = scale_goal
-	world = WORLD.new()
-	world.name = "CaveAndForest"
-	add_child(world)
-	var old_amber: Variant = world.get("amber")
-	if old_amber is Array:
-		for pickup: Dictionary in old_amber:
-			var old_marker: Variant = pickup.get("mesh")
-			if is_instance_valid(old_marker):
-				old_marker.hide()
-	city = CITY.new()
-	city.name = "TownsAndNews"
-	add_child(city)
-	city.setup(world)
+	_install_world(solo_world_seed)
 
 	hero = GIANT.new()
 	hero.name = "CavePerson"
@@ -118,6 +111,7 @@ func _ready() -> void:
 	_connect_optional("menu_requested", _main_menu)
 	_connect_optional("consume_requested", _consume)
 	_connect_optional("multiplayer_requested", _open_lobby)
+	_connect_optional("new_world_requested", _new_solo_world)
 	_connect_optional("sound_toggled", _sound_toggled)
 	_connect_optional("pause_requested", _toggle_pause)
 	_connect_optional("quality_toggled", _toggle_quality)
@@ -129,7 +123,68 @@ func _ready() -> void:
 	_set_mode("title")
 	_refresh_status()
 	view_initialized = true
-	print("GIANTS_GODOT_BOOT_OK art=stone_cradle_classic city_lobby_update=", city != null)
+	if new_seed:
+		save_profile()
+	print("GIANTS_GODOT_BOOT_OK procedural_valley seed=", current_world_seed)
+
+func _fresh_seed() -> int:
+	return randi_range(1, 2147483646)
+
+func _install_world(seed_value: int) -> void:
+	current_world_seed = seed_value
+	world = WORLD.new()
+	world.name = "CaveAndForest"
+	if "world_seed" in world:
+		world.set("world_seed", seed_value)
+	add_child(world)
+	city = CITY.new()
+	city.name = "TownsAndNews"
+	add_child(city)
+	city.setup(world)
+
+func _switch_world(seed_value: int) -> void:
+	if seed_value <= 0 or seed_value == current_world_seed:
+		return
+	if controller != null:
+		controller.set_physics_process(false)
+	if city != null:
+		remove_child(city)
+		city.queue_free()
+	if world != null:
+		remove_child(world)
+		world.queue_free()
+	_install_world(seed_value)
+	if city.has_signal("city_damage"):
+		city.connect("city_damage", latch_local_damage)
+	if impact != null and impact.has_method("set_ground_sampler"):
+		impact.set_ground_sampler(Callable(world, "height_at"))
+		impact.clear()
+	if controller != null:
+		controller.setup(world, hero)
+		controller.set_physics_process(true)
+	trees = 0
+	city_status.clear()
+	last_news = ""
+	near_cave = true
+	forest = false
+	stun_latched = false
+	end_of_stun = 0.0
+	_set_mode("title")
+	_refresh_status()
+
+func _new_solo_world() -> void:
+	if active_mode != "title":
+		return
+	if lobby.is_linked():
+		panel.notify("Чтобы создать новую карту, сначала покинь лобби")
+		return
+	var previous := solo_world_seed
+	solo_world_seed = _fresh_seed()
+	if solo_world_seed == previous:
+		solo_world_seed = solo_world_seed % 2147483646 + 1
+	_switch_world(solo_world_seed)
+	save_profile()
+	panel.notify("Новый мир готов. Облик и рост сохранены.")
 
 func _connect_optional(sig: String, target: Callable) -> void:
 	if panel.has_signal(sig):
@@ -171,7 +226,13 @@ func _process(delta: float) -> void:
 	end_of_stun = maxf(end_of_stun - delta, 0.0)
 	scale_now = lerpf(scale_now, scale_goal, 1.0 - exp(-1.10 * minf(delta, 0.10)))
 	var player_at: Vector3 = controller.get_hero_position()
-	var cave_fit := lerpf(1.61, 2.0, smoothstep(13.0, 25.0, maxf(player_at.z, absf(player_at.x))))
+	if world.has_method("update_stream"):
+		world.update_stream(player_at)
+	var cave_fit := 2.0
+	if absf(player_at.x) < 14.0 and player_at.z > -15.0 and player_at.z < 20.0:
+		var openness := maxf(smoothstep(7.5,13.5,absf(player_at.x)),smoothstep(8.5,18.5,player_at.z))
+		openness = maxf(openness,smoothstep(8.5,14.5,-player_at.z))
+		cave_fit = lerpf(1.26,2.0,openness)
 	hero.scale = Vector3.ONE * minf(scale_now, cave_fit)
 	ui_time += delta
 	if ui_time < 0.12:
@@ -180,7 +241,7 @@ func _process(delta: float) -> void:
 	var pos: Vector3 = controller.get_hero_position()
 	var home: Vector3 = world.editor_origin
 	near_cave = Vector2(pos.x - home.x, pos.z - home.z).length() < 6.2
-	forest = pos.z > 19.0 or absf(pos.x) > 21.0
+	forest = pos.z > 12.5 or absf(pos.x) > 13.0
 	var speed: float = float(controller.get_speed()) if controller.has_method("get_speed") else 0.0
 	if city != null:
 		city.update_giant(pos, scale_now, speed > 0.55)
@@ -253,7 +314,12 @@ func _open_lobby() -> void:
 		panel.notify("Сетевое лобби доступно по ссылке на GitHub Pages")
 
 func _lobby_changed(on: bool) -> void:
-	if on and city != null and city.has_method("export_consumed") and city.has_method("export_damage"):
+	if not on:
+		return
+	var shared: int = lobby.shared_world_seed()
+	if shared != 0:
+		_switch_world(shared)
+	if city != null and city.has_method("export_consumed") and city.has_method("export_damage"):
 		lobby.publish_history(Array(city.export_consumed()),Array(city.export_damage()))
 
 func _lobby_enter() -> void:
@@ -279,6 +345,14 @@ func _remote_tree(at: Vector3, direction: Vector3) -> void:
 	if direction.length_squared() < 0.1:
 		return
 	var d := Vector3(direction.x,0,direction.z).normalized()
+	if world.has_method("apply_remote_tree"):
+		var remote_hit: int = world.apply_remote_tree(at,d)
+		if remote_hit > 0:
+			trees += remote_hit
+			if at.distance_squared_to(controller.get_hero_position()) < 650.0:
+				sound.tree_fell(remote_hit)
+				impact.trigger(at,d,remote_hit)
+		return
 	var count: int = world.knock_trees(at-d*.31,at+d*.31,d*6.0)
 	if count > 0:
 		trees += count
@@ -286,6 +360,8 @@ func _remote_tree(at: Vector3, direction: Vector3) -> void:
 		impact.trigger(at,d,count)
 
 func _start() -> void:
+	var shared: int = lobby.shared_world_seed()
+	_switch_world(shared if shared != 0 else solo_world_seed)
 	preview_item = -1
 	_apply_look()
 	_set_mode("play")
@@ -345,6 +421,10 @@ func _set_mode(mode: String) -> void:
 	if showcase:
 		controller.set_preview(false, false)
 		controller.set_framing(0.61 if mode == "title" else 0.493, 0.50)
+		if world.has_method("update_stream"):
+			world.update_stream(world.editor_origin)
+	if city != null:
+		city.visible = not showcase
 	if controller.has_method("set_movement_multiplier") and (mode != "play" or last_mode != "pause"):
 		controller.set_movement_multiplier(1.0)
 	if city != null and city.has_method("set_active"):
@@ -409,6 +489,18 @@ func _refresh_status() -> void:
 		status["zone"] = "ЛЕСНАЯ ЧАША" if forest else "ПЕЩЕРА"
 	if panel.has_method("set_city_status"):
 		panel.set_city_status(status, scale_now, people, trees, near_cave)
+	if panel.has_method("show_route"):
+		var label := String(status.get("route_label",""))
+		var route: Variant = status.get("route_target")
+		if label.is_empty() or not route is Vector3 or not route.is_finite():
+			panel.show_route("",0.0,0.0)
+		else:
+			var here: Vector3 = controller.get_hero_position()
+			var diff: Vector3 = route - here
+			diff.y = 0.0
+			var forward: Vector3 = controller.get_view_direction()
+			var right := Vector3(-forward.z,0,forward.x)
+			panel.show_route(label,diff.length(),atan2(diff.dot(right),diff.dot(forward)))
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or not view_initialized:
@@ -475,13 +567,16 @@ func read_profile() -> void:
 		people = clampi(int(previous), 0, 9999)
 	if raw.get("sound") is bool:
 		sound_enabled = raw["sound"]
+	var stored_seed: Variant = raw.get("map_seed",0)
+	if stored_seed is int or stored_seed is float:
+		solo_world_seed = clampi(int(stored_seed),0,2147483647)
 
 func save_profile() -> void:
 	save_delay = -1.0
 	var file := FileAccess.open(SAVE_TMP, FileAccess.WRITE)
 	if file == null:
 		return
-	file.store_string(JSON.stringify({"appearance": appearance, "sound": sound_enabled, "people": people}))
+	file.store_string(JSON.stringify({"appearance": appearance, "sound": sound_enabled, "people": people, "map_seed": solo_world_seed}))
 	file.close()
 	DirAccess.rename_absolute(ProjectSettings.globalize_path(SAVE_TMP), ProjectSettings.globalize_path(SAVE))
 

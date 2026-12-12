@@ -62,7 +62,7 @@ func setup(world: Node3D, hero: Node3D) -> void:
 		camera = Camera3D.new()
 		camera.name = "OrbitCamera"
 		camera.near = 0.075
-		camera.far = 650.0
+		camera.far = 1450.0
 		camera.keep_aspect = Camera3D.KEEP_HEIGHT
 		add_child(camera)
 	camera.current = true

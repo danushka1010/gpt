@@ -1,7 +1,8 @@
 class_name StoneCradleWorld
 extends Node3D
-## A deterministic valley. Animated impacts are local scenery, not bodies that
-## can push back on the player. Pine hit queries visit only nearby grid cells.
+## One repeatable map per game or lobby. Far ground remains visible; detail
+## meshes and interactive forests are paged by distance on the main thread.
+## No worker threads or special HTTP headers are required in the Web export.
 
 const GRAIN = preload("res://world_assets/paint_grain.png")
 const FAN = preload("res://world_assets/spruce_fan.png")
@@ -10,22 +11,67 @@ const TERRAIN_SH = preload("res://world_assets/ground.gdshader")
 const FOLIAGE_SH = preload("res://world_assets/foliage.gdshader")
 const WATER_SH = preload("res://world_assets/water.gdshader")
 const HEARTH_SH = preload("res://world_assets/hearth.gdshader")
+const SITE_PLAN = preload("res://settlement_plan.gd")
+const ART = preload("res://landscape_art.gd")
 const START := Vector3.ZERO
-const GRID := 1.38
-const NX := 181
-const NZ := 167
-const OX := -124.2
-const OZ := -41.4
-const LAKE_LEVEL := -0.63
+const BOUNDS := Rect2(-352.,-308.,704.,704.)
+const CHUNK := 44.
+const ACROSS := 16
+const CELLS := 32
+const COARSE := 4
+const GRID := CHUNK/CELLS
+const NX := CELLS*ACROSS+1
+const NZ := NX
+const OX := -352.
+const OZ := -308.
+const LAKE_LEVEL := -.63
 const PINE_HEIGHT := 5.02
 const TREE_CELL := 4.0
-# A shared footprint keeps the ground, street network and scatter in sync.
-const TOWN := Rect2(-26,78,52,61)
-const VILLAGE := Rect2(42,74,36,32)
-const HIGHWAY := Rect2(21,85,26,10)
 const MUNICIPALITY_HEIGHT := 1.23
-const CLEARINGS := [Vector2(0,19),Vector2(0,29),Vector2(3,44),Vector2(-5,59),Vector2(9,79),
-	Vector2(-8,149),Vector2(-37,56),Vector2(-61,114),Vector2(-31,106),Vector2(46,60),Vector2(48,132)]
+const CAVE_SCALE := Vector3(.72,.86,.73)
+const TRAIL_TREES := [Vector2(.35,28.27), Vector2(-.62,38.33), Vector2(.78,48.62)]
+const DARK_GRASS := Color("#526739")
+const LIT_GRASS := Color("#a4ad5b")
+const SUN_GRASS := Color("#aeac53")
+const RIDGE := Color("#898571")
+const EARTH := Color("#c8aa76")
+const SHORE := Color("#b4996a")
+const COLD_BED := Color("#514d57")
+const DARK_BED := Color("#403b3e")
+const FIRELIGHT := Color("#eca562")
+var world_seed:int = 320117
+var settlements:Array[Dictionary] = []
+var art = ART.new()
+var _streets := {}
+var _routes := {}
+var _lake_grid := {}
+var _lakes:Array[Rect2] = []
+var _regions:Array[Sector] = []
+var _queue:Array[Sector]=[]
+var _stream_at := Vector2.INF
+var _trail_phase := 0.
+var _ground_job:Sector
+var _ground_batch:Batch
+var _ground_row := 0
+var _canopy:Mesh
+var _stone_templates:Array[Mesh]=[]
+var _sky_crown:Node3D
+
+class Sector extends RefCounted:
+	var key := Vector2i.ZERO
+	var center := Vector2.ZERO
+	var salt := 0
+	var far_ground:MeshInstance3D
+	var detail:MeshInstance3D
+	var woods:Node3D
+	var brush:Node3D
+	var sites_ready := false
+	var pines:Array[Pine]=[]
+	var rocks:Array[Transform3D]=[]
+	var level := 0
+	var wanted := 0
+	var distance := 0.0
+
 var spawn := START
 var editor_origin := START
 var last_hit_position := Vector3.INF
@@ -36,7 +82,6 @@ var noise := FastNoiseLite.new()
 var heights := PackedFloat32Array()
 var ground_shade := PackedFloat32Array()
 var tree_map: Dictionary = {}
-var trees: Array[Pine] = []
 var formations: Array[Vector3] = []
 var falling: Array[Pine] = []
 var dead: Array[Node3D] = []
@@ -52,7 +97,6 @@ var wood: StandardMaterial3D
 var snapped: StandardMaterial3D
 var pine_skin: ShaderMaterial
 var crystal: StandardMaterial3D
-var lichen: StandardMaterial3D
 var calm_time := 0.0
 
 class Batch extends RefCounted:
@@ -107,7 +151,7 @@ class Pine extends RefCounted:
 	var transform := Transform3D.IDENTITY
 	var batch: MultiMesh
 	var slot := -1
-	var mesh: Mesh
+	var species := 0
 	var timber: Mesh
 	var tint := Color.WHITE
 	var tall := 1.0
@@ -119,26 +163,49 @@ class Pine extends RefCounted:
 	var max_angle := 1.45
 
 func _ready() -> void:
-	var start := Time.get_ticks_msec()
-	random.seed=320117
-	noise.seed=807763
+	var started:=Time.get_ticks_msec()
+	random.seed=world_seed ^ 0x56d31c
+	noise.seed=(world_seed ^ 0x5d214e5a) & 0x7fffffff
 	noise.frequency=1.0
 	noise.fractal_type=FastNoiseLite.FRACTAL_NONE
+	heights.resize(NX*NZ)
+	heights.fill(-1000.)
+	ground_shade.resize(NX*NZ)
+	ground_shade.fill(1.)
 	cave=Node3D.new()
 	cave.name="The Stone Cradle"
+	cave.scale=CAVE_SCALE
 	add_child(cave)
 	woodland=Node3D.new()
-	woodland.name="First Weald"
+	woodland.name="Valley"
 	add_child(woodland)
 	_materials()
+	art.bind(soil,stone,wood,pine_skin)
 	_lighting()
-	_sample_heights()
+	_plan_map()
 	_build_cave()
-	_build_forest()
-	_build_ground()
+	art.shelter(cave)
+	_forest_library()
 	_build_landmarks()
-	set_process(true)
-	print("CRADLE_WORLD_OK pines=",pine_count," build_ms=",Time.get_ticks_msec()-start)
+	_build_coarse()
+	# The cave and the opening are always ready on the first rendered frame.
+	# Further cells are filled in order of distance as the player moves.
+	for id in [103,104,119,120]:
+		var region:=_regions[id]
+		while _register_neighbor(region):pass
+		_start_ground(region)
+		_continue_ground(0)
+		_decorate(region,3)
+	# Border shadow sampling already generated these neighbours. Give the
+	# entrance a tree line even if the player starts on the very first frame.
+	for sector in _regions:
+		if sector.sites_ready and sector.level==0:
+			_decorate(sector,1)
+	update_stream(spawn)
+	print("CRADLE_WORLD_OK seed=",world_seed," sectors=",_regions.size()," lakes=",_lakes.size()," build_ms=",Time.get_ticks_msec()-started)
+
+func generation_bounds()->Rect2:
+	return BOUNDS
 
 func _rnd(a:float,b:float) -> float:
 	return random.randf_range(a,b)
@@ -179,8 +246,6 @@ func _materials()->void:
 	crystal.emission_enabled=true
 	crystal.emission=Color(0.28,0.49,0.39)
 	crystal.emission_energy_multiplier=.27
-	lichen=_standard(Color.WHITE,.94)
-	lichen.vertex_color_use_as_albedo=true
 	wood=_standard(Color.WHITE,.92)
 	wood.albedo_texture=GRAIN
 	wood.vertex_color_use_as_albedo=true
@@ -206,15 +271,8 @@ func _lighting()->void:
 	sky_pal.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	sky_pal.ambient_light_color=_vc("#c0cacc")
 	sky_pal.ambient_light_energy=.77
-	sky_pal.fog_enabled=true
-	sky_pal.fog_mode=Environment.FOG_MODE_DEPTH
-	sky_pal.fog_light_color=_vc("#b0c3c3")
-	sky_pal.fog_sky_affect=.10
-	sky_pal.fog_sun_scatter=.06
-	sky_pal.fog_density=.69
-	sky_pal.fog_depth_begin=43.0
-	sky_pal.fog_depth_end=221.0
-	sky_pal.fog_depth_curve=1.13
+	sky_pal.fog_enabled=false
+	sky_pal.volumetric_fog_enabled=false
 	sky_pal.tonemap_mode=Environment.TONE_MAPPER_FILMIC
 	env.environment=sky_pal
 	add_child(env)
@@ -247,54 +305,163 @@ func _pool_light(at: Vector3,col: Color,watt:float,reach:float,flicker:bool)->vo
 	if flicker:
 		hearth_lights.append(lamp)
 
-func _oval(x:float,z:float)->float:
-	return Vector2(x/103.,(z-85.)/87.).length()
+# Fields are indexed on 22m squares. Every sample sees only nearby paths,
+# streets and lakes, including in a region nobody has visited yet.
+func _cell(x:float,z:float)->Vector2i:
+	return Vector2i(floori(x/22.),floori(z/22.))
 
-func _lake(x:float,z:float)->float:
-	return Vector2((x+51.)/23.,(z-86.)/18.).length()+.072*sin(z*.19+x*.16)+.058*cos(x*.32-z*.24)
+func _index(field:Dictionary,rect:Rect2,data:Variant)->void:
+	var first:=_cell(rect.position.x,rect.position.y)
+	var last:=_cell(rect.end.x,rect.end.y)
+	for z in range(first.y,last.y+1):
+		for x in range(first.x,last.x+1):
+			var k:=Vector2i(x,z)
+			if not field.has(k):
+				field[k]=[]
+			field[k].append(data)
 
-func _trail_x(z:float)->float:
-	return smoothstep(20.,53.,z)*(7.3*sin(z*.066-1.8)+3.6*sin(z*.129+.5))
+func _link(a:Vector2,b:Vector2,strength:float)->void:
+	var length:=a.distance_to(b)
+	var left:=(b-a).orthogonal().normalized()
+	var phase:=_rnd(0.,TAU)
+	var steps:=maxi(4,ceili(length/10.))
+	var prev:=a
+	for i in range(1,steps+1):
+		var f:=float(i)/steps
+		var p:=a.lerp(b,f)+left*strength*sin(PI*f)*(sin(f*6.1+phase)+.28*cos(f*12.5-phase))
+		_index(_routes,Rect2(prev,p-prev).abs().grow(12.),Vector4(prev.x,prev.y,p.x,p.y))
+		prev=p
+
+func _plan_map()->void:
+	settlements=SITE_PLAN.generate(world_seed)
+	random.seed=world_seed ^ 0x761db
+	_trail_phase=_rnd(0.,TAU)
+	for plot in settlements:
+		var area:Rect2=plot.area
+		var c:Vector2=plot.center
+		_index(_streets,area.grow(25.),area)
+		if plot.parent<0:
+			_link(Vector2(0,9),Vector2(0,27),.44)
+			_link(Vector2(0,27),c,3.1)
+		else:
+			var source:Vector2=settlements[plot.parent].center
+			_link(source,c,minf(source.distance_to(c)*.103,15.))
+	# The first water hole sits in the same valley as the cave. Other tarns
+	# are seeded independently in distinct sectors and never drown a village.
+	var left:=-1. if random.randf()<.5 else 1.
+	var hints:=[Vector2(left*57.,97.),Vector2(-left*78.,-29.),
+		Vector2(229.,124.),Vector2(-232.,126.),Vector2(6.,-204.),Vector2(-122.,249.)]
+	for n in hints.size():
+		var r:=Vector2(_rnd(19.,25.5),_rnd(15.,20.2))
+		for attempt in 64:
+			var scatter:=25. if n==0 and attempt<32 else minf(112.,42.+attempt*1.4)
+			var p:Vector2=hints[n]+Vector2(_rnd(-scatter,scatter),_rnd(-scatter,scatter))
+			var bounds:=Rect2(p-r,r*2.)
+			if not BOUNDS.grow(-25.).encloses(bounds) or p.length()<62.:
+				continue
+			var ok:=true
+			for plot in settlements:
+				if bounds.grow(14.).intersects(plot.area):
+					ok=false
+					break
+			if not ok:
+				continue
+			for lake in _lakes:
+				if bounds.grow(24.).intersects(lake):
+					ok=false
+					break
+			if not ok:
+				continue
+			# Test a ring of samples as well as the centre: a winding path
+			# may be outside the centre's spatial-index bucket.
+			for j in range(16):
+				var a:=j*TAU/16.
+				var q:=p+Vector2(cos(a),sin(a))*r
+				if _trail(q.x,q.y)<9.0:
+					ok=false
+					break
+			if ok:
+				_lakes.append(bounds)
+				_index(_lake_grid,bounds.grow(17.),bounds)
+				break
 
 func _trail(x:float,z:float)->float:
-	var d:=absf(x-_trail_x(z))
-	if z>42.:
-		d=minf(d,absf(Vector2((x-6.)*.73,z-100.).length()-47.7)*1.4)
-	return d
+	var cell:=_cell(x,z)
+	if not _routes.has(cell):return 50.
+	var p:=Vector2(x,z)
+	var best:=2500.
+	for v:Vector4 in _routes[cell]:
+		var a:=Vector2(v.x,v.y)
+		var b:=Vector2(v.z,v.w)
+		best=minf(best,p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,a,b)))
+	return sqrt(best)
 
 func street_margin(x:float,z:float)->float:
-	var p:=Vector2(x,z)
-	var best:=999.
-	for area:Rect2 in [TOWN,VILLAGE,HIGHWAY]:
-		var d:=(p-area.get_center()).abs()-area.size*.5
-		best=minf(best,maxf(d.x,d.y))
+	var cell:=_cell(x,z)
+	if not _streets.has(cell):return 100.
+	var best:=100.
+	for rect:Rect2 in _streets[cell]:
+		var q:=(Vector2(x,z)-rect.get_center()).abs()-rect.size*.5
+		best=minf(best,maxf(q.x,q.y))
 	return best
 
-func _ground_formula(x:float,z:float)->float:
-	var o := _oval(x,z)
-	var h:=1.6*sin(x*.061+z*.041)+1.34*cos(z*.067+1.4)+.96*sin(x*.049-z*.088)
-	h+=2.1*(_grain(x*.054,z*.052)-.5)+.60*(_grain(x*.18,z*.18)-.5)
-	h=1.37+h*(.57+.43*smoothstep(1.5,10.,_trail(x,z)))
-	h=lerpf(maxf(h,-.41),-2.26,1.-smoothstep(.68,1.44,_lake(x,z)))
-	var canyon_gap:=.24+.76*smoothstep(17.,72.,absf(x)+maxf(0.,132.-z)*.61)
-	h+=canyon_gap*(smoothstep(.97,1.2,o)*(7.+24.*_grain(x*.041,z*.04))+smoothstep(1.11,1.39,o)*2.7)
-	var land:=smoothstep(18.,40.,z)
-	h*=land+(1.-land)*smoothstep(21.,36.,absf(x))
-	h+=smoothstep(21.,50.,absf(x))*(1.-smoothstep(-15.,37.,z))*16.1
-	return lerpf(MUNICIPALITY_HEIGHT,h,smoothstep(1.6,9.6,street_margin(x,z)))
+func _lake(x:float,z:float)->float:
+	var k:=_cell(x,z)
+	if not _lake_grid.has(k):return 4.
+	var d:=4.
+	for rect:Rect2 in _lake_grid[k]:
+		d=minf(d,((Vector2(x,z)-rect.get_center())/rect.size).length()*2.)
+	if d>1.65:return d
+	return d+.074*sin(z*.19+x*.16+_trail_phase)+.058*cos(x*.32-z*.24)
 
-func _sample_heights()->void:
-	heights.resize(NX*NZ)
-	ground_shade.resize(NX*NZ)
-	ground_shade.fill(1.0)
-	for iz in range(NZ):
-		var z:=OZ+iz*GRID
-		for ix in range(NX):
-			heights[iz*NX+ix]=_ground_formula(OX+ix*GRID,z)
+func is_lakeside(x:float,z:float)->bool:
+	return _lake(x,z)<1.34
+
+func _ground_formula(x:float,z:float)->float:
+	var p:=Vector2(x,z)
+	var home:=maxf(absf(x)-19.,absf(z+2.)-19.)
+	if home<=0.:return 0.
+	var town:=street_margin(x,z)
+	if town<=5.6:return MUNICIPALITY_HEIGHT
+	var upland:=smoothstep(45.,184.,p.length())
+	var rolling:=_grain(x*.011,z*.011)
+	var ridge:=smoothstep(.35,.88,rolling)
+	var h:=1.5+(ridge-0.29)*(3.4+upland*10.)
+	h+=(_grain(x*.026+42.,z*.024)-.5)*(5.1+upland*3.)
+	h+=(_grain(x*.062,z*.060)-.5)*1.56+(_grain(x*.18,z*.18)-.5)*.36
+	# Eroded rim beyond the last clearings; no vertical wall at the map edge.
+	var rim:=maxf(absf(x),absf(z-44.))
+	h+=smoothstep(330.,367.,rim)*(7.+13.*_grain(x*.032,z*.032))
+	# Gentle pass over high ridges. The colour follows exactly this route.
+	var path:=_trail(x,z)
+	h=lerpf(MUNICIPALITY_HEIGHT,h,.26+.74*smoothstep(1.,11.4,path))
+	h=lerpf(MUNICIPALITY_HEIGHT,maxf(h,-.19),smoothstep(5.6,22.,town))
+	var shore:=_lake(x,z)
+	if shore<1.56:
+		var bank:=lerpf(-2.43,.20,smoothstep(.62,1.10,shore))
+		h=lerpf(bank,h,smoothstep(1.03,1.52,shore))
+	return h*smoothstep(0.,13.5,home)
+
+# A 1.375 m grid close to the player; far tiles use every fourth sample.
+# Extra border vertices interpolate the exact coarse edge, never a skirt.
+# This also keeps height queries invariant when adjacent tiles trade LODs.
+func _sample(i:int,j:int)->float:
+	var k:=j*NX+i
+	if heights[k]>-900.:return heights[k]
+	var h:float
+	if i%CELLS==0 and j%COARSE:
+		var f:=j%COARSE
+		h=lerpf(_sample(i,j-f),_sample(i,j-f+COARSE),float(f)/COARSE)
+	elif j%CELLS==0 and i%COARSE:
+		var f:=i%COARSE
+		h=lerpf(_sample(i-f,j),_sample(i-f+COARSE,j),float(f)/COARSE)
+	else:
+		h=_ground_formula(OX+i*GRID,OZ+j*GRID)
+	heights[k]=h
+	return heights[k]
 
 func height_at(x:float,z:float)->float:
-	if heights.is_empty():
-		return 0.
+	if heights.is_empty():return 0.
 	var dx:=(x-OX)/GRID
 	var dz:=(z-OZ)/GRID
 	var i:=floori(dx)
@@ -303,10 +470,9 @@ func height_at(x:float,z:float)->float:
 		return _ground_formula(x,z)
 	var a:=dx-i
 	var b:=dz-j
-	var k:=j*NX+i
 	if a+b<=1.0:
-		return heights[k]*(1.-a-b)+heights[k+1]*a+heights[k+NX]*b
-	return heights[k+NX+1]*(a+b-1.)+heights[k+NX]*(1.-a)+heights[k+1]*(1.-b)
+		return _sample(i,j)*(1.-a-b)+_sample(i+1,j)*a+_sample(i,j+1)*b
+	return _sample(i+1,j+1)*(a+b-1.)+_sample(i,j+1)*(1.-a)+_sample(i+1,j)*(1.-b)
 
 func _shade(x:float,z:float,rx:float,rz:float,strength:float)->void:
 	var u:=(x-OX)/GRID
@@ -318,23 +484,34 @@ func _shade(x:float,z:float,rx:float,rz:float,strength:float)->void:
 			var t:=maxf(0.0,1.-a*a-b*b)
 			ground_shade[j*NX+i]*=1.0-strength*t*t
 
+func _outside_cave(x:float,z:float)->bool:
+	var cx:=maxf(0.,absf(x)-13.9)
+	var cz:=maxf(0.,absf(z+2.25)-14.7)
+	return cx*cx+cz*cz>4.15*4.15
+
 func can_move(x:float,z:float)->bool:
-	if z<23.8:
-		if z< -14.15 or absf(x)>11.3+smoothstep(17,24,z)*2.6:
-			return false
-	elif _oval(x,z)>.994 or height_at(x,z)< -1.17 or (z<25 and absf(x)>14.2):
+	if not BOUNDS.has_point(Vector2(x,z)):
 		return false
-	for b in formations:
-		if Vector2(x-b.x,z-b.y).length_squared()<b.z*b.z:
+	if not _outside_cave(x,z):
+		if z< -10.34 or absf(x)>8.12+smoothstep(12.,17.,z)*1.87:
 			return false
-	return true
+		for b in formations:
+			if Vector2(x-b.x,z-b.y).length_squared()<b.z*b.z:
+				return false
+	# Water is shallow at the shore. Stop before a giant is knee deep.
+	return not _lake_grid.has(_cell(x,z)) or height_at(x,z)>=-1.58
 
 func camera_distance(target:Vector3,direction:Vector3,distance:float)->float:
+	var from_exterior:=_outside_cave(target.x,target.z) and (absf(target.x)>11. or target.z< -10.34)
 	for i in range(1,ceili(distance/.52)+1):
 		var t:=minf(distance,i*.52)
 		var probe:=target+direction*t
-		var roof:=16.22 - smoothstep(5.1,16.1,absf(probe.x))*6.5
-		if height_at(probe.x,probe.z)>probe.y-.56 or (probe.z<20.5 and (probe.z< -16.2 or absf(probe.x)>13.05 or probe.y>roof)):
+		var blocked:=false
+		if not _outside_cave(probe.x,probe.z):
+			var roof:=14.1-smoothstep(3.9,11.6,absf(probe.x))*5.7
+			var tunnel:=probe.z>=-11.49 and absf(probe.x)<9.39 and probe.y<roof
+			blocked=probe.y<21. and (from_exterior or not tunnel)
+		if blocked or height_at(probe.x,probe.z)>probe.y-.56:
 			return maxf(1.22,t-.59)
 	return distance
 
@@ -348,32 +525,160 @@ func _display(batch:Batch,mat:Material,origin:Node3D,label:String,shadows:bool=f
 	origin.add_child(object)
 	return object
 
-func _build_ground()->void:
-	var batch:=Batch.new()
-	for j in range(NZ):
-		var z:=OZ+j*GRID
-		for i in range(NX):
-			var x:=OX+i*GRID
-			var k:=j*NX+i
-			var wy:=heights[k]
-			var slope:=Vector3(heights[j*NX+maxi(0,i-1)]-heights[j*NX+mini(NX-1,i+1)],
-				2.*GRID,heights[maxi(0,j-1)*NX+i]-heights[mini(NZ-1,j+1)*NX+i]).normalized()
-			var blade:=_grain(x*.081,z*.081)
-			var dust:=_grain(x*.27,z*.27)
-			var d:=_trail(x,z)+dust*1.3-.67
-			var outside:=smoothstep(13.,25.,z)
-			var meadow:=_vc("#556b39").lerp(_vc("#a7b65d"),smoothstep(.14,.82,blade))
-			meadow=meadow.lerp(_vc("#898571"),smoothstep(5.,18.,wy))
-			meadow=meadow.lerp(_vc("#c8aa76"),.86*(1.-smoothstep(.95,3.8,d)))
-			meadow=meadow.lerp(_vc("#b4996a"),(1.-smoothstep(-.7,.5,wy))*.8)
-			var raw:=_vc("#554e58").lerp(_vc("#403b3e"),(1.-smoothstep(.0,6.,Vector2(x,z).length()))*.55)
-			raw=raw.lerp(_vc("#eca562"),.72/(1.+.19*Vector2(absf(x)-6.88,z+6.83).length_squared()))
-			var tint:=raw.lerp(meadow,outside)*(.86+.34*dust)*ground_shade[k]
-			tint.a=1.
-			batch.vertex(Vector3(x,wy,z),slope,tint,Vector2(x,z)*.17)
-			if i>0 and j>0:
-				batch.quad(k-1,k,k-NX,k-NX-1)
-	_display(batch,soil,self,"Meadow and beaten paths")
+func _ground_strip(batch:Batch,sector:Sector,row:int,stride:int)->void:
+	var width:=floori(float(CELLS)/stride)+1
+	var j:=sector.key.y*CELLS+row*stride
+	var z:=OZ+GRID*j
+	for col in width:
+		var i:=sector.key.x*CELLS+col*stride
+		var x:=OX+GRID*i
+		var h:=_sample(i,j)
+		var n:=Vector3(_sample(maxi(0,i-stride),j)-_sample(mini(NX-1,i+stride),j),
+			2.*GRID*stride,_sample(i,maxi(0,j-stride))-_sample(i,mini(NZ-1,j+stride))).normalized()
+		var grain:=_grain(x*.081,z*.081)
+		var speck:=_grain(x*.27+4.,z*.27)
+		var path:=_trail(x,z)+speck*1.3-.67
+		var trail:=1.-smoothstep(1.2,3.8,path)
+		var sand:=(1.-smoothstep(-.5,.4,h))*(1.-smoothstep(1.10,1.28,_lake(x,z)))
+		var pebble:=maxf(trail,sand)
+		var rocky:=maxf(smoothstep(9.,18.,h)*.76,1.-smoothstep(.78,.97,n.y))
+		var meadow:=DARK_GRASS.lerp(LIT_GRASS,smoothstep(.08,.85,grain))
+		var dry:=smoothstep(.46,.88,_grain(x*.012+87.,z*.012))*smoothstep(.28,.72,speck)
+		meadow=meadow.lerp(SUN_GRASS,.67*dry).lerp(RIDGE,rocky)
+		meadow=meadow.lerp(EARTH,trail*.89).lerp(SHORE,sand*.87)
+		var outside:=smoothstep(8.5,17.5,maxf(absf(z+1.),absf(x)*.91))
+		if outside<1.:
+			var grotto:=COLD_BED.lerp(DARK_BED,(1.-smoothstep(0.,4.7,Vector2(x,z).length()))*.55)
+			grotto=grotto.lerp(FIRELIGHT,.7/(1.+.31*Vector2(absf(x)-4.95,z+4.98).length_squared()))
+			meadow=grotto.lerp(meadow,outside)
+			rocky=maxf(rocky,1.-outside)
+		var shade:=ground_shade[j*NX+i] if stride==1 else .94
+		var tint:=meadow*((.84+.3*speck)*shade)
+		tint.a=1.
+		var current:=batch.vertex(Vector3(x,h,z),n,tint,Vector2(pebble*outside,rocky))
+		if col>0 and row>0:
+			batch.quad(current-1,current,current-width,current-width-1)
+
+func _build_coarse()->void:
+	for z in ACROSS:
+		for x in ACROSS:
+			var sector:=Sector.new()
+			sector.key=Vector2i(x,z)
+			sector.center=BOUNDS.position+(Vector2(x,z)+Vector2(.5,.5))*CHUNK
+			sector.salt=(world_seed*715827883) ^ (x*73856093) ^ (z*19349663)
+			_regions.append(sector)
+			var base:=Batch.new()
+			for row in range(1+floori(float(CELLS)/COARSE)):
+				_ground_strip(base,sector,row,COARSE)
+			sector.far_ground=_display(base,soil,woodland,"Hills %d,%d" % [x,z])
+
+# Shadows from trees just across a border must already be in the shared
+# ground atlas, whichever side was visited first. One region per time slice.
+func _register_neighbor(sector:Sector)->bool:
+	for j in range(maxi(0,sector.key.y-1),mini(ACROSS,sector.key.y+2)):
+		for i in range(maxi(0,sector.key.x-1),mini(ACROSS,sector.key.x+2)):
+			var adjacent:=_regions[j*ACROSS+i]
+			if not adjacent.sites_ready:
+				_register_sites(adjacent)
+				return true
+	return false
+
+func _start_ground(sector:Sector)->void:
+	_ground_job=sector
+	_ground_row=0
+	_ground_batch=Batch.new()
+
+func _continue_ground(deadline:int)->void:
+	while _ground_row<=CELLS:
+		_ground_strip(_ground_batch,_ground_job,_ground_row,1)
+		_ground_row+=1
+		if deadline and Time.get_ticks_usec()>=deadline:
+			return
+	var under_cave:=_ground_job.center.length_squared()<=32.*32.
+	_ground_job.detail=_display(_ground_batch,soil,self if under_cave else woodland,"Meadow %d,%d" % [_ground_job.key.x,_ground_job.key.y])
+	_ground_job.far_ground.hide()
+	_ground_job=null
+	_ground_batch=null
+
+# The near mesh and the collider refer to the same triangulated lattice.
+# Streaming only changes drawing detail; seeded objects and their broken state
+# live independently of render instances, including remote impacts off screen.
+func _sector_at(x:float,z:float)->Sector:
+	var i:=clampi(floori((x-OX)/CHUNK),0,ACROSS-1)
+	var j:=clampi(floori((z-OZ)/CHUNK),0,ACROSS-1)
+	return _regions[j*ACROSS+i]
+
+func update_stream(center:Vector3)->void:
+	if _regions.is_empty():return
+	var focus:=Vector2(center.x,center.z)
+	if _sky_crown!=null:
+		_sky_crown.position=Vector3(center.x*.56,0,center.z*.56)
+	if _stream_at.distance_squared_to(focus)<49.:
+		return
+	_stream_at=focus
+	_queue.clear()
+	for sector in _regions:
+		var d:=sector.center.distance_to(focus)
+		sector.distance=d
+		sector.wanted=0
+		if d<260. or (sector.level>=1 and d<280.):sector.wanted=1
+		if d<140. or (sector.level>=2 and d<160.):sector.wanted=2
+		if d<87. or (sector.level>=3 and d<108.):sector.wanted=3
+		if sector.level!=sector.wanted:
+			_queue.append(sector)
+	_queue.sort_custom(func(a:Sector,b:Sector)->bool:
+		return a.distance>b.distance)
+	if _ground_job!=null and _ground_job.wanted<2:
+		_ground_job=null
+		_ground_batch=null
+
+func _pump_stream(micros:int=2250)->void:
+	if _queue.is_empty() and _ground_job==null:return
+	var deadline:=Time.get_ticks_usec()+micros
+	while Time.get_ticks_usec()<deadline:
+		if _ground_job!=null:
+			_continue_ground(deadline)
+			continue
+		if _queue.is_empty():break
+		var sector:Sector=_queue.back()
+		if sector.wanted>=1 and not sector.sites_ready:
+			_register_sites(sector)
+			continue
+		if sector.wanted>=2 and sector.detail==null:
+			if _register_neighbor(sector):continue
+			_start_ground(sector)
+			continue
+		_queue.pop_back()
+		_decorate(sector,sector.wanted)
+
+func _release(node:Node3D)->void:
+	if node!=null:
+		node.hide()
+		node.queue_free()
+
+func _decorate(sector:Sector,level:int)->void:
+	if level<2 and sector.center.length_squared()>32.*32.:
+		_release(sector.detail)
+		sector.detail=null
+		sector.far_ground.show()
+	if sector.woods!=null:
+		for tree in sector.pines:
+			tree.batch=null
+		_release(sector.woods)
+		sector.woods=null
+	if sector.brush!=null:
+		_release(sector.brush)
+		sector.brush=null
+	sector.level=level
+	if level==0:return
+	sector.woods=Node3D.new()
+	sector.woods.name="Forest %d,%d" % [sector.key.x,sector.key.y]
+	woodland.add_child(sector.woods)
+	_draw_trees(sector)
+	if level>=2:
+		_draw_rocks(sector)
+	if level>=3:
+		_scatter(sector)
 
 ## Smooth irregular tubes, shared normals, and a circumferential UV seam.
 func _rod(b:Batch,a:Vector3,z:Vector3,ra:float,rz:float,col:Color,sides:int=7,phase:float=0.)->void:
@@ -457,9 +762,6 @@ func _geode(b:Batch,root_pos:Vector3,radius:float,tall:float,lean:Vector3,col:Co
 	for i in range(5):
 		b.triangle(start+10+i,start+10+(i+1)%5,apex)
 
-func _ground_wedge(x:float,z:float)->float:
-	return sin(x*.12+z*.08)*.045
-
 func _build_cave()->void:
 	var rock:=Batch.new()
 	var vault:=Batch.new()
@@ -538,17 +840,17 @@ func _build_cave()->void:
 			for j in range(3):
 				_stroke(burnished,Vector3(pillar.x,4.34+j*.98,zz+.011),Vector3(pillar.x+f*.535,5.14+j*.98,zz+.011),.093,oxidized.lightened(.24),Vector3.BACK)
 		_stroke(burnished,Vector3(pillar.x,2.86,zz+.022),Vector3(pillar.x,8.06,zz+.022),.11,oxidized.lightened(.24),Vector3.BACK)
-		formations.append(Vector3(pillar.x,pillar.z,2.43))
+		formations.append(Vector3(pillar.x*CAVE_SCALE.x,pillar.z*CAVE_SCALE.z,1.75))
 		var hearth:=Vector3(s*6.88,.02,-6.83)
 		_hearth(hearth,s)
-		formations.append(Vector3(hearth.x,hearth.z,1.83))
-		_shade(hearth.x,hearth.z,3.7,3.25,.61)
+		formations.append(Vector3(hearth.x*CAVE_SCALE.x,hearth.z*CAVE_SCALE.z,1.32))
+		_shade(hearth.x*CAVE_SCALE.x,hearth.z*CAVE_SCALE.z,2.7,2.42,.61)
 		for j in range(5):
 			var x:float=[s*9.24,s*12.1,s*13.4,s*13.15,s*10.4][j]
 			var z:float=[-12.37,-2.8,6.2,15.3,20.1][j]
 			var spire:=_rnd(1.22,2.58)
-			formations.append(Vector3(x,z,1.65))
-			_shade(x,z,3.06,2.81,.54)
+			formations.append(Vector3(x*CAVE_SCALE.x,z*CAVE_SCALE.z,1.19))
+			_shade(x*CAVE_SCALE.x,z*CAVE_SCALE.z,2.15,2.05,.54)
 			if j==0:
 				_pool_light(Vector3(x,2.71,z),_vc("#73cdb9"),.68,7.4,false)
 			for i in range(9):
@@ -707,113 +1009,194 @@ var stump_mesh: ArrayMesh
 var available_trees: Array[Mesh] = []
 var fallen_trees: Array[Mesh] = []
 
-func _add_tree_site(group:Dictionary,p:Vector3,tier:int,kind:int,s:float,spin:float,register:bool)->void:
-	var p0:=p
-	var k:=Vector3i(floori(p0.x/30.),floori((p0.z+3.)/30.),tier*3+kind)
+func _forest_library()->void:
+	random.seed=world_seed ^ 0x21ec6e
+	stump_mesh=_template_stump()
+	for tier in range(2):
+		for kind in range(3):
+			var before:=random.state
+			available_trees.append(_template(kind,tier==1))
+			if tier==0:
+				var after:=random.state
+				random.state=before
+				fallen_trees.append(_template(kind,false,true))
+				random.state=after
+	_canopy=_canopy_mesh()
+	for i in range(4):
+		var b:=Batch.new()
+		var swatch:Color=[Color("#7d7869"),Color("#817f6d"),Color("#797677"),Color("#72706b")][i]
+		_rock(b,Vector3.ZERO,Vector3.ONE,swatch,false,10,_rnd(-.22,.26))
+		for n in 2:
+			var q:=Vector3(_rnd(-1.,1.),-.09,_rnd(-1.,1.))
+			_rock(b,q,Vector3(_rnd(.28,.63),_rnd(.32,.64),_rnd(.31,.68)),swatch,false,7,_rnd(-.13,.32))
+		var mesh:=ArrayMesh.new()
+		b.add_surface(mesh,stone)
+		_stone_templates.append(mesh)
+
+# At skyline distance one instanced material draws the whole stand instead
+# of keeping shaded trunk, needles and root meshes for tens of thousands of trees.
+func _canopy_mesh()->ArrayMesh:
+	var b:=Batch.new()
+	for i in 3:
+		var angle:=i*PI/3.
+		var side:=Vector3(cos(angle),0.,sin(angle))
+		for h in 3:
+			var root:=Vector3.UP*(.34+h*1.04)
+			var top:=root+Vector3.UP*(2.5-h*.02)
+			var w:=side*(1.46-h*.343)
+			var tint:=Color.WHITE*(.65+.17*h)
+			tint.a=1.
+			b.face(top-w*.18,top+w*.18,root+w,root-w,tint,Rect2(0.,0.,1.,1.),Vector3.UP)
+	var mesh:=ArrayMesh.new()
+	b.add_surface(mesh,pine_skin)
+	return mesh
+
+func _add_tree_site(sector:Sector,p:Vector3,kind:int,s:float)->void:
 	var tree:=Pine.new()
-	tree.point=p0
-	tree.mesh=available_trees[tier*3+kind]
+	tree.point=p
+	tree.species=kind
 	tree.timber=fallen_trees[kind]
 	var h:=s*_rnd(.94,1.08)
 	var width:=s*_rnd(.86,1.094)
-	tree.transform=Transform3D(Basis(Vector3.UP,spin).scaled_local(Vector3(width,h,width)),p0)
+	tree.transform=Transform3D(Basis(Vector3.UP,_rnd(0,TAU)).scaled_local(Vector3(width,h,width)),p)
 	tree.tall=PINE_HEIGHT*h
 	tree.thickness=width
-	tree.tint=Color(_rnd(.82,1.13),_rnd(.86,1.15),_rnd(.76,1.05),1.)
-	var placement_color:=_vc("#a3a694") if random.randf()<.20 else Color.WHITE
-	tree.tint=tree.tint*placement_color
-	tree.tint.a=1.
-	if not group.has(k):
-		group[k]=[]
-	group[k].append(tree)
+	tree.tint=Color(_rnd(.89,1.1),_rnd(.91,1.12),_rnd(.84,1.1),1.)
+	if random.randf()<.16:tree.tint*=Color("#b4bfaf")
+	sector.pines.append(tree)
 	pine_count+=1
-	if register:
-		var cell:=Vector2i(floori(p0.x/TREE_CELL),floori(p0.z/TREE_CELL))
-		if not tree_map.has(cell):tree_map[cell]=[]
-		tree_map[cell].append(tree)
-		trees.append(tree)
-	_shade(p0.x,p0.z,2.58*s,2.68*s,.61)
-	_shade(p0.x+1.2*s,p0.z-1.65*s,2.63*s,2.38*s,.36)
+	var cell:=Vector2i(floori(p.x/TREE_CELL),floori(p.z/TREE_CELL))
+	if not tree_map.has(cell):tree_map[cell]=[]
+	tree_map[cell].append(tree)
+	_shade(p.x,p.z,2.4*s,2.4*s,.49)
+	_shade(p.x+1.08*s,p.z-1.54*s,2.4*s,2.34*s,.285)
 
-func _in_glade(x:float,z:float,reach:float)->bool:
-	for p in CLEARINGS:
-		var dx:float=p.x-x
-		var dz:float=p.y-z
-		if dx*dx+dz*dz<reach*reach:
-			return true
-	return false
-
-func _build_forest()->void:
-	var bunches:={}
-	stump_mesh=_template_stump()
-	for tier in range(2):
-		for j in range(3):
-			var seed_before:=random.state
-			available_trees.append(_template(j,tier==1))
-			if tier==0:
-				var after:=random.state
-				random.state=seed_before
-				fallen_trees.append(_template(j,false,true))
-				random.state=after
-	for row in range(38):
-		for col in range(57):
-			var x:=-113.5+(col+random.randf())*4.
-			var z:=23.+(row+random.randf())*4.15
-			var o:=_oval(x,z)
+func _register_sites(sector:Sector)->void:
+	if sector.sites_ready:return
+	sector.sites_ready=true
+	random.seed=sector.salt ^ 0x22af73
+	var start:=sector.center-Vector2.ONE*(CHUNK*.5)
+	for row in range(11):
+		for col in range(11):
+			var x:=start.x+(col+_rnd(.085,.915))*4.
+			var z:=start.y+(row+_rnd(.085,.915))*4.
+			if not _outside_cave(x,z) or street_margin(x,z)<1.4 or _trail(x,z)<2.48:
+				continue
+			if absf(x)<2.2 and z>=0. and z<54.:continue
+			var density:=_grain(x*.027,z*.026)+.28*_grain(x*.069,z*.072)
+			if density+.36*random.randf()<.675:continue
 			var y:=height_at(x,z)
-			var d:=_trail(x,z)
-			if street_margin(x,z)<1.25 or o>1.097 or d<2.45 or _in_glade(x,z,3.0) or y<-.39 or absf(x)<2.33 or (z<23.9 and absf(x)<15.1):
-				continue
-			if (_grain(x*.033,z*.032)+random.randf()*.33)<.51:
-				continue
-			var kind:=2 if random.randf()<.148 else random.randi_range(0,1)
-			var scale:=_rnd(.79,1.14)
-			if random.randf()<.083:
-				scale*=.73
-			var tier:=1 if o>1.006 else 0
-			_add_tree_site(bunches,Vector3(x,y,z),tier,kind,scale,_rnd(0,TAU),tier==0)
-	# Saplings scattered across the old track on purpose; those heading straight
-	# out with W get a clean contact with actual visible bark before the town.
-	for q in [Vector2(.35,33.27),Vector2(-.62,40.33),Vector2(.78,52.62),Vector2(-.69,67.5),Vector2(.47,89.6),Vector2(-1.,117.8),Vector2(.77,142.5)]:
-		var y:=height_at(q.x,q.y)
-		if can_move(q.x,q.y) and street_margin(q.x,q.y)>1.25:
-			_add_tree_site(bunches,Vector3(q.x,y,q.y),0,random.randi_range(0,2),_rnd(.86,1.06),_rnd(0,TAU),true)
-	for key in bunches:
-		var b: Array=bunches[key]
-		var instance:=MultiMeshInstance3D.new()
-		instance.name="Pine stand"
-		var m:=MultiMesh.new()
-		m.transform_format=MultiMesh.TRANSFORM_3D
-		m.use_colors=true
-		m.mesh=b[0].mesh
-		m.instance_count=b.size()
-		for i in range(b.size()):
-			var entry:Pine=b[i]
-			entry.batch=m
-			entry.slot=i
-			m.set_instance_transform(i,entry.transform)
-			m.set_instance_color(i,entry.tint)
-		var sector_origin:=Vector3(float(key.x)*30.-6.,-8.,float(key.y)*30.-8.)
-		m.custom_aabb=AABB(sector_origin,Vector3(42.,58.,43.))
-		instance.multimesh=m
-		instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if key.z>=3 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		woodland.add_child(instance)
-	var tufts: Array[Batch]=[]
-	for i in range(12):
-		tufts.append(Batch.new())
-	for i in range(3320):
-		var x:=_rnd(-102.,102.)
-		var z:=_rnd(20.1,173.)
-		var y:=height_at(x,z)
-		if street_margin(x,z)<.5 or _oval(x,z)>.982 or y<-.40 or (_trail(x,z)<1.3 and random.randf()<.987):
+			if y<-.17 or y>15.:continue
+			var red:=.051+.138*smoothstep(.33,.75,_grain(x*.016+62.,z*.016))
+			var kind:=2 if random.randf()<red else random.randi_range(0,1)
+			var size:=_rnd(.785,1.145)
+			if random.randf()<.076:size*=.73
+			_add_tree_site(sector,Vector3(x,y,z),kind,size)
+	# The first few saplings are on the approach so W alone gives a real
+	# sweeping hit, rather than an invisible trigger or a collision slowdown.
+	for q:Vector2 in TRAIL_TREES:
+		if _sector_at(q.x,q.y)==sector and street_margin(q.x,q.y)>1.38:
+			_add_tree_site(sector,Vector3(q.x,height_at(q.x,q.y),q.y),random.randi_range(0,2),_rnd(.89,1.07))
+	random.seed=sector.salt ^ 0x630c23
+	for j in range(22):
+		var x:=start.x+_rnd(.7,CHUNK-.7)
+		var z:=start.y+_rnd(.7,CHUNK-.7)
+		if not _outside_cave(x,z) or _trail(x,z)<3.7 or street_margin(x,z)<2.1:
 			continue
-		var ix:=clampi(floori((x+104.)/51.),0,3)
-		var iz:=clampi(floori((z-20.)/50.),0,2)
-		var tint:=_vc("#88a17a").lerp(_vc("#dac48f"),random.randf())
-		var size:=_rnd(.22,.75)*(1.36 if i%9==0 else .75)
-		_fern(tufts[iz*4+ix],Vector3(x,y-.045,z),size,tint,i%3)
-	for a in tufts:
-		_display(a,pine_skin,woodland,"Wild grasses")
+		if absf(x)<3. and z>=0. and z<54.:continue
+		var y:=height_at(x,z)
+		if y<-.31:continue
+		var s:=.29+pow(random.randf(),2.34)*1.39
+		if y>6.2:s*=1.35
+		var size:=Vector3(s,s*_rnd(.59,1.19),s*_rnd(.68,1.37))
+		sector.rocks.append(Transform3D(Basis(Vector3.UP,_rnd(0,TAU)).scaled_local(size),Vector3(x,y-.06,z)))
+		_shade(x,z,s*1.63,s*1.33,.48)
+
+func _multi(target:Node3D,mesh:Mesh,count:int,use_tint:bool,shadows:bool,caption:String)->MultiMesh:
+	var instance:=MultiMeshInstance3D.new()
+	instance.name=caption
+	var m:=MultiMesh.new()
+	m.transform_format=MultiMesh.TRANSFORM_3D
+	m.use_colors=use_tint
+	m.mesh=mesh
+	m.instance_count=count
+	instance.multimesh=m
+	instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	target.add_child(instance)
+	return m
+
+func _draw_trees(sector:Sector)->void:
+	var far:=sector.level==1
+	var by_species:=[[],[],[]]
+	for tree in sector.pines:
+		if not tree.fallen:by_species[0 if far else tree.species].append(tree)
+	for species in (1 if far else 3):
+		var group:Array=by_species[species]
+		if group.is_empty():continue
+		var mesh:Mesh=_canopy if far else available_trees[species+(3 if sector.level==2 else 0)]
+		var m:=_multi(sector.woods,mesh,group.size(),true,sector.level==3,"Pine stand")
+		for i in group.size():
+			var tree:Pine=group[i]
+			tree.batch=m
+			tree.slot=i
+			m.set_instance_transform(i,tree.transform)
+			var tint:=tree.tint
+			if far:
+				var p:Color=[Color("#366f5e"),Color("#427154"),Color("#c68e3e")][tree.species]
+				tint=tint*p
+			m.set_instance_color(i,tint)
+
+func _draw_rocks(sector:Sector)->void:
+	for i in 4:
+		var n:=sector.rocks.size()-i
+		if n<=0:continue
+		var count:=ceili(float(n)*.25)
+		var m:=_multi(sector.woods,_stone_templates[i],count,false,sector.level==3,"Mossy outcrops")
+		for k in count:
+			m.set_instance_transform(k,sector.rocks[k*4+i])
+
+func _scatter(sector:Sector)->void:
+	random.seed=sector.salt ^ 0x7895bad
+	sector.brush=Node3D.new()
+	sector.brush.name="Wild garden"
+	woodland.add_child(sector.brush)
+	var sites:=PackedVector3Array()
+	var pebbles:=PackedVector3Array()
+	var start:=sector.center-Vector2.ONE*(CHUNK*.5)
+	for i in range(319):
+		var x:=start.x+random.randf()*CHUNK
+		var z:=start.y+random.randf()*CHUNK
+		if not _outside_cave(x,z) or street_margin(x,z)<.55:continue
+		var y:=height_at(x,z)
+		if y<LAKE_LEVEL+.045:continue
+		if absf(height_at(x+.39,z)-y)>.25 or absf(height_at(x,z+.39)-y)>.25:continue
+		var pt:=Vector3(x,y,z)
+		if _trail(x,z)<2.02 or _lake(x,z)<1.12:
+			pebbles.append(pt)
+		else:
+			sites.append(pt)
+	art.scatter(sector.brush,sites,sector.salt,pebbles)
+
+func apply_remote_tree(at:Vector3,direction:Vector3)->int:
+	last_hit_position=Vector3.INF
+	if not at.is_finite() or not direction.is_finite() or not BOUNDS.grow(.2).has_point(Vector2(at.x,at.z)):
+		return 0
+	var sector:=_sector_at(at.x,at.z)
+	_register_sites(sector)
+	var best:=.50*.50
+	var found:Pine
+	for tree in sector.pines:
+		var d:=Vector2(at.x,at.z).distance_squared_to(Vector2(tree.point.x,tree.point.z))
+		if d<best:
+			found=tree
+			best=d
+	if found==null or found.fallen:return 0
+	var dir:=Vector3(direction.x,0.,direction.z).normalized()
+	if dir.is_zero_approx():dir=Vector3.BACK
+	_drop(found,dir)
+	last_hit_position=found.point
+	felled_count+=1
+	return 1
 
 func knock_trees(from:Vector3,to:Vector3,velocity:Vector3)->int:
 	last_hit_position=Vector3.INF
@@ -823,6 +1206,8 @@ func knock_trees(from:Vector3,to:Vector3,velocity:Vector3)->int:
 	var a:=Vector2(from.x,from.z)
 	var b:=Vector2(to.x,to.z)
 	var direction:=Vector3(velocity.x,0,velocity.z).normalized()
+	_register_sites(_sector_at(a.x,a.y))
+	_register_sites(_sector_at(b.x,b.y))
 	var margin:=1.10
 	var hits:=0
 	for iz in range(floori((minf(a.y,b.y)-margin)/TREE_CELL),floori((maxf(a.y,b.y)+margin)/TREE_CELL)+1):
@@ -851,7 +1236,11 @@ func knock_trees(from:Vector3,to:Vector3,velocity:Vector3)->int:
 func _drop(tree:Pine,direction:Vector3)->void:
 	tree.fallen=true
 	var tiny:=Basis.IDENTITY.scaled(Vector3.ONE*.001)
-	tree.batch.set_instance_transform(tree.slot,Transform3D(tiny,tree.point+Vector3.DOWN*60.))
+	if tree.batch!=null:
+		tree.batch.set_instance_transform(tree.slot,Transform3D(tiny,tree.point+Vector3.DOWN*60.))
+		tree.batch=null
+	if _stream_at.distance_squared_to(Vector2(tree.point.x,tree.point.z))>175.*175.:
+		return
 	tree.direction=direction
 	tree.age=0.
 	var tip:=tree.point+direction*(tree.tall*.87)
@@ -895,72 +1284,107 @@ func _finish_drop_at(index:int)->void:
 	tree.fall_node=null
 	falling.remove_at(index)
 
+# A broad rocky rim closes the actual map outside its last walkable sample.
+# The blue, snow-edged mountain crowns sit much farther out than the roads.
 func _build_landmarks()->void:
-	var cliffs:=Batch.new()
-	var landscapes:=Batch.new()
-	var windswept:=[_vc("#7d7869"),_vc("#817f6d"),_vc("#776f62"),_vc("#72706b"),_vc("#888170"),_vc("#77776e")]
-	for i in range(179):
-		var a:=_rnd(0,TAU)
-		var d:=_rnd(1.005,1.17)
-		var x:=103.*d*cos(a)
-		var z:=85.+87.*d*sin(a)
-		if z<17 and absf(x)<26:
-			continue
-		var gy:=height_at(x,z)
-		if gy<2.3:
-			continue
-		var cut:=.42+.58*smoothstep(17.,72.,absf(x)+maxf(0.,132.-z)*.61)
-		_rock(cliffs,Vector3(x,gy-2.61,z),Vector3(_rnd(3.30,9.24),_rnd(3.95,15.2)*cut,_rnd(3.43,9.93)),windswept[i%6],false,8,_rnd(-.22,.45))
-	for i in range(338):
-		var x:=_rnd(-100.,101.)
-		var z:=_rnd(24.3,173.)
-		var y:=height_at(x,z)
-		if street_margin(x,z)<2.5 or _trail(x,z)<2.48 or _oval(x,z)>.99 or y<-.44 or absf(x)<2.19 or _in_glade(x,z,3.25):
-			continue
-		var sz:=pow(random.randf(),2.3)*2.62+.26
-		_rock(cliffs,Vector3(x,y+.06,z),Vector3(sz,sz*_rnd(.67,1.27),sz*_rnd(.71,1.14)),windswept[i%6],false,7)
-		if sz>1.46:
-			formations.append(Vector3(x,z,sz*.72))
+	random.seed=world_seed ^ 0x33867
+	var ledge:=Batch.new()
+	var ridge_rocks:=Batch.new()
+	var distant:=Batch.new()
+	var steps:=floori(float(ACROSS*CELLS)/COARSE)
+	var corners:=[BOUNDS.position,Vector2(BOUNDS.end.x,OZ),BOUNDS.end,Vector2(OX,BOUNDS.end.y)]
+	var centre:=BOUNDS.get_center()
+	for side in range(4):
+		var a:Vector2=corners[side]
+		var b:Vector2=corners[(side+1)%4]
+		var normal:=(b-a).orthogonal().normalized()
+		for band in range(6):
+			for i in range(steps+1):
+				var v:=a.lerp(b,float(i)/steps)
+				var p:=v+(v-centre)*(band*.032)
+				var h:=_ground_formula(p.x,p.y)
+				if band>0:
+					var broad:=_grain(p.x*.013,p.y*.013)
+					var spur:=_grain(p.x*.021,p.y*.021)
+					h=lerpf(h,16.+broad*22.+spur*19.,smoothstep(0.,4.5,band))
+				var c:=Color("#64714e").lerp(Color("#708783"),smoothstep(4.,30.,h))
+				c=c.lerp(Color("#94a098"),smoothstep(22.,48.,h)*.85)
+				var k:=ledge.vertex(Vector3(p.x,h,p.y),Vector3(-normal.x,1.5,-normal.y).normalized(),c,Vector2(.0,smoothstep(4.,18.,h)))
+				if band>0 and i>0:ledge.quad(k-steps-2,k-1,k,k-steps-1)
+		for i in range(41):
+			var v:=a.lerp(b,(i+random.randf())/41.)+normal*_rnd(6.,17.)
+			var y:=minf(_ground_formula(v.x,v.y)*.54,11.)
+			var size:=Vector3(_rnd(9.,21.),_rnd(18.,36.),_rnd(9.,21.))
+			var swatch:=Color("#596e6a").lerp(Color("#798878"),random.randf())
+			_rock(ridge_rocks,Vector3(v.x,y-3.5,v.y),size,swatch,false,9,_rnd(-.36,.31))
+	# The front rim is part of the same geology as the forest. A low
+	# contrast triplanar wash preserves stone relief near the boundary.
+	var granite_paint:=stone.duplicate() as StandardMaterial3D
+	granite_paint.albedo_color=Color(.57,.63,.72)
+	granite_paint.uv1_scale=Vector3(.064,.082,.064)
+	granite_paint.emission_enabled=true
+	granite_paint.emission=Color(.103,.135,.139)
+	granite_paint.emission_energy_multiplier=.35
+	_display(ledge,soil,woodland,"Beyond the valley")
+	_display(ridge_rocks,granite_paint,woodland,"High passes")
+	_sky_crown=Node3D.new()
+	_sky_crown.name="Blue ranges"
+	woodland.add_child(_sky_crown)
 	for ring in range(2):
-		var height_scale:=62.0 if ring==1 else 44.
-		var radius:=246. if ring==1 else 182.
-		var neutral:=_vc("#909fa5") if ring==1 else _vc("#849b93")
-		var layers:=25
-		var segs:=266
+		var radius:=778. if ring==1 else 691.
+		var amplitude:=179. if ring==1 else 119.
+		var light:=Color("#b5c5c8") if ring==1 else Color("#8ba3ad")
+		var dark:=Color("#839eae") if ring==1 else Color("#637f92")
+		var layers:=10
+		var segments:=214
 		for j in range(layers+1):
 			var t:=float(j)/layers
-			for i in range(segs+1):
-				var a:=float(i%segs)*TAU/segs
-				var u:=cos(a)
-				var v:=sin(a)
-				var m:=_grain(u*4.16+4.69*ring,v*4.16-5.2)+.64*_grain(u*11.1,v*11.1)
-				var peak:=height_scale*(.15+1.12*m)*(.71+.24*sin(10.1*a-4.*v)+.24*_grain(u*8.+2.*t,v*7.2+t))
-				var y:=(peak*t-15.) + t*.5*sin(19.63*a+t)*_rnd(-1.1,3.2)
-				var d:=radius+t*39.+_grain(u*9.17+t,v*9.3)*31.
-				var c:=neutral.lerp(_vc("#536d71"),_grain(u*18.7+t,v*19.2)*.70)
-				c=c.lerp(_vc("#d9e4db"),smoothstep(35.,52.,y+16.*_grain(u*31.,v*29.+2.4*t)))
-				var k:=landscapes.vertex(Vector3(d*u,y,85.+d*v),Vector3(-u,.67,-v).normalized(),c,Vector2(a,t))
-				if i>0 and j>0:
-					landscapes.quad(k-segs-2,k-segs-1,k,k-1)
-	_display(cliffs,stone,woodland,"Rocky ridgeline",true)
-	var distant:=_standard(Color.WHITE)
-	distant.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	distant.vertex_color_use_as_albedo=true
-	_display(landscapes,distant,woodland,"Far mountains")
+			for i in range(segments+1):
+				var angle:=TAU*float(i%segments)/segments
+				var u:=cos(angle)
+				var v:=sin(angle)
+				var rib:=_grain(u*7.5+ring*5.6,v*7.5-2.4)
+				var crag:=_grain(u*24.2+13.*ring,v*24.2-2.)
+				var peak:=amplitude*(.33+.88*rib+.44*crag+.09*sin(angle*29.0+ring))
+				var y:=peak*t-22.+10.*t*_grain(u*34.+t,v*34.-t)
+				var d:=radius+51.*t+21.*crag+34.*_grain(u*15.-t,v*15.)
+				var c:=dark.lerp(light,.23+.58*_grain(u*19.-2.*t,v*19.-1.8*t))
+				var frost:=smoothstep(.72,.89,t)*smoothstep(92.,162.,y+49.*crag-24.)
+				c=c.lerp(Color("#ced7d6"),frost)
+				var k:=distant.vertex(Vector3(d*u,y,d*v),Vector3(-u,.57,-v).normalized(),c,Vector2(angle,t))
+				if j>0 and i>0:
+					distant.quad(k-segments-2,k-1,k,k-segments-1)
+	var mountain_paint:=_standard(Color.WHITE)
+	mountain_paint.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mountain_paint.vertex_color_use_as_albedo=true
+	mountain_paint.vertex_color_is_srgb=true
+	_display(distant,mountain_paint,_sky_crown,"Far mountain silhouettes")
 	var water:=_shader(WATER_SH)
-	var surface:=PlaneMesh.new()
-	surface.size=Vector2(68.,58.)
-	surface.subdivide_width=34
-	surface.subdivide_depth=28
-	surface.material=water
-	var lake:=MeshInstance3D.new()
-	lake.name="The tarn"
-	lake.mesh=surface
-	lake.position=Vector3(-51.,LAKE_LEVEL,86.)
-	lake.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	woodland.add_child(lake)
+	for bounds in _lakes:
+		var center:=bounds.get_center()
+		var surface:=PlaneMesh.new()
+		surface.size=bounds.size*1.34+Vector2.ONE*6.
+		surface.subdivide_width=22
+		surface.subdivide_depth=22
+		surface.material=water
+		var lake:=MeshInstance3D.new()
+		lake.name="Mountain tarn"
+		lake.mesh=surface
+		lake.position=Vector3(center.x,LAKE_LEVEL,center.y)
+		lake.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		woodland.add_child(lake)
 
 func _process(dt:float)->void:
+	_pump_stream()
+	# A camera looking into the rock chamber cannot see the outside valley.
+	# Keep its four floor panels, but cull the forest behind the stone wall.
+	var camera:=get_viewport().get_camera_3d()
+	if camera!=null:
+		var eye:=camera.global_position
+		var inside:=eye.z>=0. and eye.z<16. and absf(eye.x)<9.5 and eye.y<13.2
+		var closed:=inside and camera.global_basis.z.z>.69 and _stream_at.length_squared()<28.*28.
+		if woodland.visible==closed:
+			woodland.visible=not closed
 	calm_time+=dt
 	for i in range(falling.size()-1,-1,-1):
 		var tree:=falling[i]
