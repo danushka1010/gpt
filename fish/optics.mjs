@@ -340,6 +340,17 @@ void main(){
   if((uWaterDepth>.08&&seenAbove)||(uWaterDepth<-.08&&!seenAbove))discard;
   slope*=seenAbove?.66:.95;
   slope-=vSeaSlope;
+  float capillaryWeight=0.,crestLine=0.;
+  if(!seenAbove && d<35.){
+    // Near the underside, normal variation comes from intersecting
+    // capillary ripples, not a tiled white pattern pasted onto the waves.
+    vec3 capillary=texture2D(waves,R*st*vec2(.82,1.47)+drift*2.7+.096*n2).xyz;
+    vec3 crosswind=uLow?capillary:texture2D(waves,st*vec2(1.91,1.07)-drift*2.21+.081*n1+vec2(.37,.79)).yzx;
+    capillaryWeight=(1.-smoothstep(7.2,35.,d))*smoothstep(.075,.58,D.y);
+    float crossings=capillary.z*.62+crosswind.z*.38;
+    crestLine=smoothstep(.52,.78,crossings);
+    slope+=capillaryWeight*(.13*R*(capillary.xy-.5)+.071*(crosswind.xy-.5));
+  }
   vec3 N=normalize(vec3(slope.x,1.,slope.y));
   if(seenAbove){
     float shore=shoreAt(st);
@@ -388,11 +399,16 @@ void main(){
     sea+=vec3(.12,.78,.81)*glitter+vec3(.048,.23,.31)*pow(1.-u,3.);
     sea+=vec3(.056,.31,.37)*swell.b*smoothstep(-1.,-.03,reflected.y);
     sea+=vec3(.27,.59,.6)*pow(smoothstep(-.24,.2,reflected.y),3.)*smoothstep(.023,.15,length(n2));
+    float slopeRim=smoothstep(.14,.38,length(slope));
+    float glints=capillaryWeight*crestLine*(.16+.84*slopeRim)*(.31+.69*pow(max(.0,dot(skyRay,airSun())),4.));
+    sea+=glints*vec3(.057,.26,.30)*(1.+.56*uMood.x);
     sea=palette(sea,sea*vec3(.283,.272,.301)+vec3(.012,.018,.028),sea*vec3(.06,.093,.19),sea*vec3(3.8,.74,.37));
     float foam=max(0.,vSeaPosition.y+.52*length(vSeaSlope));
     sea+=uMood.x*vec3(.107,.185,.21)*smoothstep(.13,.81,foam)*(.54+.58*swell.a);
     sea+=uMood.y*vec3(.01,.73,.84)*pow(max(.0,swell.b),3.);
-    float trans=smoothstep(-.067,.063,k)*(.98-.58*pow(1.-sqrt(max(.0,k)),5.));
+    float critical=mix(.067,.029,capillaryWeight*.75);
+    float trans=smoothstep(-critical,critical,k)*(.98-.58*pow(1.-sqrt(max(.0,k)),5.));
+    sky+=glints*palette(vec3(.11,.19,.21),vec3(.052,.083,.105),vec3(.013,.048,.076),vec3(.236,.146,.069));
     gl_FragColor=vec4(medium(mix(sea,sky,trans)+spindrift*vec3(.05,.16,.22),D,d),.985-.21*trans);
   }
 `+finish;

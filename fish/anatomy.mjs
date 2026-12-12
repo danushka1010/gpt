@@ -8,6 +8,18 @@ varying vec3 vJawRest;
 uniform vec4 uJawCentres[${MAX}];
 uniform vec4 uJawNormals[${MAX}];
 uniform int uJawCount;
+uniform float uJawHull;
+vec3 jawFrame(vec3 q,vec3 n){
+  vec3 u=normalize(cross(abs(n.y)>.89?vec3(1.,0.,0.):vec3(0.,1.,0.),n));
+  vec3 v=cross(n,u);
+  return vec3(dot(q,u),dot(q,v),dot(q,n));
+}
+float jawCavity(vec2 xy){
+  // Broad jaw-shaped cut, with scallops left by individual teeth.
+  xy.y+=.07*xy.x;
+  float teeth=.044*cos(24.*xy.x+.4*sign(xy.y))+.020*sin(13.*xy.y-8.*xy.x);
+  return length(xy*vec2(.89,1.23))+teeth;
+}
 `;
 const dent=`
 vJawRest=position;
@@ -15,8 +27,16 @@ for(int j=0;j<${MAX};j++){
   if(j>=uJawCount)break;
   vec3 q=(position-uJawCentres[j].xyz)/uJawCentres[j].w;
   float footprint=dot(q,q);
-  if(footprint<1.){
-    // Slightly depressed scales. Avoid a through-hole on narrow fish or fins.
+  if(uJawHull>.5&&footprint<1.96){
+    vec3 n=uJawNormals[j].xyz, shell=jawFrame(q,n);
+    float shape=jawCavity(shell.xy);
+    float side=1.-smoothstep(.27,.71,abs(shell.z));
+    float bowl=(1.-smoothstep(.40,.94,shape))*(.62+.38*(1.-smoothstep(.04,.57,shape)));
+    float carved=min(.285,uJawCentres[j].w*.62)*bowl*side*uJawNormals[j].w;
+    // Move the skin into the body before the tail and jaw rig is applied.
+    // The closed interior stays attached and reads in silhouette.
+    transformed-=n*carved;
+  }else if(footprint<1.){
     float bevel=1.-smoothstep(.11,.88,footprint);
     transformed-=uJawNormals[j].xyz*bevel*uJawNormals[j].w*uJawCentres[j].w*.095;
   }
@@ -26,11 +46,21 @@ const paint=`
 for(int j=0;j<${MAX};j++){
   if(j>=uJawCount)break;
   vec3 q=(vJawRest-uJawCentres[j].xyz)/uJawCentres[j].w;
-  if(dot(q,q)>1.35)continue;
-  vec3 n=uJawNormals[j].xyz;
-  vec3 u=normalize(cross(abs(n.y)>.89?vec3(1.,0.,0.):vec3(0.,1.,0.),n));
-  vec3 v=cross(n,u);
-  vec2 xy=vec2(dot(q,u),dot(q,v));
+  if(dot(q,q)>(uJawHull>.5?1.96:1.35))continue;
+  vec3 n=uJawNormals[j].xyz, shell=jawFrame(q,n);
+  vec2 xy=shell.xy;
+  if(uJawHull>.5){
+    float dentShape=jawCavity(xy), facing=1.-smoothstep(.22,.70,abs(shell.z));
+    float inside=1.-smoothstep(.83,.96,dentShape);
+    float rim=(1.-smoothstep(.025,.094,abs(dentShape-.89)))*facing;
+    float striation=.53+.22*sin(28.*xy.x+10.*xy.y)+.18*sin(45.*xy.y);
+    vec3 cavity=mix(vec3(.184,.048,.039),outgoingLight*.32,clamp(striation,.0,1.)*.6);
+    cavity*=.45+.55*smoothstep(.21,.9,dentShape);
+    cavity*=.72+.32*smoothstep(-.61,.42,xy.y);
+    outgoingLight=mix(outgoingLight,cavity,inside*facing*uJawNormals[j].w*.84);
+    outgoingLight=mix(outgoingLight,vec3(.378,.213,.155)+outgoingLight*.23,rim*uJawNormals[j].w*.7);
+    continue;
+  }
   // Opposing jaw arcs with individual punctures, scale chips and a raised lip.
   xy.y-=.12*xy.x+.037*sin(8.*xy.x+float(j)*1.6);
   float grain=.43*sin(xy.x*42.+sin(xy.y*73.))+.57*sin(xy.y*61.+xy.x*19.);
@@ -55,6 +85,24 @@ for(int j=0;j<${MAX};j++){
   outgoingLight=mix(outgoingLight,injured,press*uJawNormals[j].w);
 }
 `;
+const cavityNormal=`
+if(uJawHull>.5&&uJawCount>0){
+  float amount=0.;
+  for(int j=0;j<${MAX};j++){
+    if(j>=uJawCount)break;
+    vec3 q=(vJawRest-uJawCentres[j].xyz)/uJawCentres[j].w;
+    vec3 shell=jawFrame(q,uJawNormals[j].xyz);
+    amount=max(amount,(1.-smoothstep(.76,1.06,jawCavity(shell.xy)))*
+      (1.-smoothstep(.25,.70,abs(shell.z)))*uJawNormals[j].w);
+  }
+  vec3 facet=cross(dFdx(-vViewPosition),dFdy(-vViewPosition));
+  if(dot(facet,facet)>1.e-12){
+    facet=normalize(facet);
+    if(dot(facet,normal)<0.)facet=-facet;
+    normal=normalize(mix(normal,facet,.88*amount));
+  }
+}
+`;
 
 export function makeAnatomy(T,trace){
   const info=new WeakMap(),scratch=new WeakMap(),v=()=>new T.Vector3();
@@ -67,7 +115,8 @@ export function makeAnatomy(T,trace){
     const centres=Array.from({length:MAX},()=>new T.Vector4(0,0,0,.1));
     const normals=Array.from({length:MAX},()=>new T.Vector4(0,1,0,0));
     const count={value:0};
-    data={centres,normals,count,meshes:[],box:new T.Box3()};info.set(actor,data);
+    const hull=actor.root.userData.biteHull===true;
+    data={centres,normals,count,hull,meshes:[],box:new T.Box3()};info.set(actor,data);
     actor.root.traverse(child=>{
       const mat=child.material,g=child.geometry;
       if(!child.isMesh||!g?.attributes.position||!mat||Array.isArray(mat))return;
@@ -78,12 +127,14 @@ export function makeAnatomy(T,trace){
       if(mats.has(mat))return;
       const previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
       mats.set(mat,{});
-      mat.customProgramCacheKey=()=>key+'-jaw-v3';
+      mat.customProgramCacheKey=()=>key+'-jaw-v4';
       mat.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);mats.set(this,shader.uniforms);
-        Object.assign(shader.uniforms,{uJawCentres:{value:centres},uJawNormals:{value:normals},uJawCount:count});
+        Object.assign(shader.uniforms,{uJawCentres:{value:centres},uJawNormals:{value:normals},uJawCount:count,uJawHull:{value:hull?1:0}});
         shader.vertexShader=header+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+dent);
-        shader.fragmentShader=header+shader.fragmentShader.replace('#include <opaque_fragment>',paint+'\n#include <opaque_fragment>');
+        shader.fragmentShader=header+shader.fragmentShader
+          .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+cavityNormal)
+          .replace('#include <opaque_fragment>',paint+'\n#include <opaque_fragment>');
       };
       mat.needsUpdate=true;
     });
@@ -98,8 +149,8 @@ export function makeAnatomy(T,trace){
   }
   function wound(actor,hit,size){
     if(!actor||!hit?.rest||!hit?.localNormal)return null;
-    const {centres,normals,count,box:bb}=prepare(actor);
-    const s=clamp(size/(Math.abs(actor.root.scale.x)||1),.067,(bb.max.z-bb.min.z)*.166);
+    const {centres,normals,count,hull,box:bb}=prepare(actor);
+    const s=clamp(size*(hull?1.57:1)/(Math.abs(actor.root.scale.x)||1),hull?.13:.067,(bb.max.z-bb.min.z)*.166);
     for(let i=0;i<count.value;i++){
       const z=centres[i];
       if((z.x-hit.rest.x)**2+(z.y-hit.rest.y)**2+(z.z-hit.rest.z)**2<.105*s*s){

@@ -233,7 +233,7 @@ function anatomy(T,mako=false){
 
 function whiteShark(T,mako=false){
   const root=new T.Group();root.name=mako?'Акула-мако':'Большая белая акула';root.rotation.order='YXZ';
-  root.userData.life=0;root.userData.dead=false;root.visible=mako;
+  root.userData.life=0;root.userData.dead=false;root.userData.biteHull=true;root.visible=mako;
   const spine=Array.from({length:25},()=>new T.Vector4());
   const pose=new T.Vector4(),geometry=anatomy(T,mako);
   const texels=new Uint8Array(128*128*4);

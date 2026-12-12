@@ -1,10 +1,11 @@
-import {createUI} from "./ui.mjs?v=6";
-import {installOptics} from "./optics.mjs?v=6";
-import {makeSplashes} from "./splash.mjs?v=6";
-import {makeSediment} from "./sediment.mjs?v=6";
-import {makeBites} from "./bites.mjs?v=6";
-import {makePredator} from "./predator.mjs?v=6";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=6";
+import {createUI} from "./ui.mjs?v=7";
+import {installOptics} from "./optics.mjs?v=7";
+import {makeSplashes} from "./splash.mjs?v=7";
+import {makeSediment} from "./sediment.mjs?v=7";
+import {makeBites} from "./bites.mjs?v=7";
+import {makePredator} from "./predator.mjs?v=7";
+import {makeContacts} from "./contact.mjs?v=7";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=7";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");
@@ -155,17 +156,18 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=6"),import("./fish.mjs?v=6")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES}]=await Promise.all([import("./reef.mjs?v=7"),import("./fish.mjs?v=7")]);
   renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:"high-performance",alpha:false});
   if(!renderer.capabilities.isWebGL2)throw Error("WebGL2 unavailable");
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
   scene=new T.Scene();camera=new T.PerspectiveCamera(49,1,.08,310);
   reef=createReef(T,scene);
+  const contacts=makeContacts(T,reef);
   installOptics(T,scene,reef);
   const splashes=makeSplashes(T,scene),sand=makeSediment(T,scene,reef),bites=makeBites(T,scene,reef);
   if(!scene.background)scene.background=new T.Color(0x195263);
   const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
-  const p=v(), velocity=v(), vf=v(),side=v(),dir=v(),steer=v(),right=v(),wantedCam=v(),camLook=v(),baseLook=v(),goalLook=v(),lastPosition=v(),q=v();
+  const p=v(), velocity=v(), vf=v(),side=v(),dir=v(),steer=v(),right=v(),wantedCam=v(),camLook=v(),baseLook=v(),goalLook=v(),lastPosition=v(),q=v(),pivot=v(),camSample=v();
   const fishStage=v(0,-4.45,-18), cameraMouse={yaw:0,pitch:.015,length:3.55};
   const defaultSpawn=v(0,-4.60,-18);
   let fish=null,other=null,otherSpecies=-1,heading=0,pitch=0,roll=0,speed=0,turnRate=0,tick=0,previous=0,stageTime=0;
@@ -369,11 +371,29 @@ async function setup(){
     // Never try to land a fish on a dry sandbank; its shoreline
     // clips the horizontal step rather than pinning it below the beach.
     const bodyGap=Math.max(clear,.51);
-    const swimOK=(x,z)=>reef.height(x,z)+bodyGap<Math.min(p.y,level(x,z)-draft-.025)&&reef.canSwim(x,p.y,z);
+    const swimOK=(x,z)=>reef.height(x,z)+bodyGap<Math.min(p.y,level(x,z)-draft-.025)&&reef.canSwim(x,p.y,z)&&contacts.coralFree(x,p.y,z);
+    const advance=contacts.fraction(dx,0,dz);
+    if(advance<1){
+      // Stop at first contact. Preserve a free lateral component for strafing
+      // around the other fish, without ever pushing either fish up or down.
+      const mx=p.x+dx*advance,mz=p.z+dz*advance;
+      if(swimOK(mx,mz)){p.x=mx;p.z=mz;}
+      dx*=1-advance;dz*=1-advance;
+      if(contacts.fraction(dx,0,0)===1&&swimOK(p.x+dx,p.z))p.x+=dx;else velocity.x*=.15;
+      if(contacts.fraction(0,0,dz)===1&&swimOK(p.x,p.z+dz))p.z+=dz;else velocity.z*=.15;
+      return;
+    }
     const nx=p.x+dx,nz=p.z+dz;
     if(swimOK(nx,nz)){p.x=nx;p.z=nz;return;}
-    if(swimOK(nx,p.z))p.x=nx;else velocity.x*=.25;
-    if(swimOK(p.x,nz))p.z=nz;else velocity.z*=.25;
+    if(swimOK(nx,p.z)&&contacts.fraction(dx,0,0)===1)p.x=nx;else velocity.x*=.25;
+    if(swimOK(p.x,nz)&&contacts.fraction(0,0,dz)===1)p.z=nz;else velocity.z*=.25;
+  }
+  function verticalStep(ny,clear){
+    const t=contacts.fraction(0,ny-p.y,0);
+    const next=p.y+(ny-p.y)*t;
+    if(isFree(p.x,next,p.z,clear)&&contacts.coralFree(p.x,next,p.z))p.y=next;
+    else return false;
+    return t===1;
   }
   function stirAtPoint(position,yaw,power,manual=false){
     const range=manual?2.55:1.58;
@@ -491,7 +511,7 @@ async function setup(){
   if(makeSchoolFish)for(const [type,cx,cz,lane,depth] of [[5,-7,-6,7.7,1.36],[6,8.5,6.2,4.8,2.2],[7,3.2,-13,3.2,2.0],[5,3.0,78,8.2,1.8]]){
     const actor=makeSchoolFish(T,type);if(!actor?.root)continue;
     actor.root.scale.setScalar(type===5?.73:type===6?.65:.58);schoolRoot.add(actor.root);
-    wildlife.push({actor,type,cx,cz,lane,depth,life:registerPrey(actor,type)});
+    wildlife.push({actor,type,cx,cz,lane,depth,life:registerPrey(actor,type),placed:false,contact:false});
   }
   const mini=()=>innerWidth<innerHeight;
   function resize(){
@@ -581,6 +601,7 @@ async function setup(){
     if(steer.lengthSq()>1)steer.normalize();
     steer.multiplyScalar(gain);
     lastPosition.copy(p);
+    contacts.pose(options.fish,heading,pitch,roll);
     if(!airborne){
       velocity.lerp(steer,easing(steer.lengthSq()>0?thrust:coast,dt));
       const yCap=boost?7.7:5.6;
@@ -589,20 +610,23 @@ async function setup(){
       const sea=level(p.x,p.z), threshold=sea-floatDepth;
       const ny=p.y+velocity.y*dt;
       if(ny>=threshold){
-        if(rise&&!dive&&velocity.y>.10&&canBreach&&waitBreach===0&&isFree(p.x,sea+1,p.z,clearance)){
+        if(rise&&!dive&&velocity.y>.10&&canBreach&&waitBreach===0&&isFree(p.x,sea+1,p.z,clearance)
+            &&contacts.fraction(0,ny-p.y,0)===1&&contacts.coralFree(p.x,ny,p.z)){
           p.y=Math.min(threshold,p.y);airborne=true;airCrossed=false;canBreach=false;breachCount++;
           velocity.y=clamp(5.92+velocity.y*.26+(boost?.43:0)+(shark?.89:0),6.35,8.8);
           const hs=Math.hypot(velocity.x,velocity.z), launchCap=options.fish===MAKO?12.2:shark?8.95:8.2;
           if(hs>launchCap){velocity.x*=launchCap/hs;velocity.z*=launchCap/hs;}
           if(hs<1.4){velocity.x=Math.sin(heading)*1.4;velocity.z=Math.cos(heading)*1.4;}
         }else{
-          p.y=Math.max(threshold,reef.height(p.x,p.z)+Math.max(.51,clearance)+.018);velocity.y=Math.min(0,velocity.y);
+          // A tide crossing cannot snap a fish to the top of a ledge.
+          verticalStep(threshold,clearance);
+          velocity.y=Math.min(0,velocity.y);
         }
-      }else if(isFree(p.x,ny,p.z,clearance))p.y=ny;
-      else if(velocity.y<0)velocity.y*=.20;
+      }else if(!verticalStep(ny,clearance))velocity.y*=.20;
     }else{
       moveHorizontal(velocity.x*dt,velocity.z*dt,clearance,floatDepth);
-      p.y+=velocity.y*dt-.5*10.1*dt*dt;velocity.y-=10.1*dt;
+      const fall=velocity.y*dt-.5*10.1*dt*dt,travel=contacts.fraction(0,fall,0);
+      p.y+=fall*travel;velocity.y=travel<1?-.1:velocity.y-10.1*dt;
       velocity.x*=Math.exp(-.09*dt);velocity.z*=Math.exp(-.09*dt);
       const sea=level(p.x,p.z), relative=p.y-sea;
       if(!airCrossed&&relative>=0){
@@ -657,23 +681,33 @@ async function setup(){
     }else if(other)other.root.visible=false;
   }
   function drawCamera(dt,t){
-    if(mode==="play"||mode==="pause"){
-      const a=cameraMouse.yaw,e=cameraMouse.pitch,dist=cameraMouse.length,dry=p.y>level(p.x,p.z)+.09;
+    const chase=mode==="play"||mode==="pause";
+    const dry=chase&&p.y>level(p.x,p.z)+.09;
+    function cameraSafe(point){
+      const sea=level(point.x,point.z);
+      if(dry?point.y<sea+.04:point.y>sea-.085)return false;
+      return isFree(point.x,point.y,point.z,.57);
+    }
+    if(chase){
+      const a=cameraMouse.yaw,e=cameraMouse.pitch,dist=cameraMouse.length;
       const shark=isShark(options.fish), aimWeight=options.fish===MAKO?1.04:shark?.88:.64;
       goalLook.copy(p);
       goalLook.x+=Math.sin(a)*Math.cos(e)*aimWeight;
       goalLook.y+=.30+Math.sin(e)*aimWeight;goalLook.z+=Math.cos(a)*Math.cos(e)*aimWeight;
       dir.set(-Math.sin(a)*Math.cos(e)+.105*Math.cos(a),-.89*Math.sin(e)+.14,-Math.cos(a)*Math.cos(e)-.105*Math.sin(a)).normalize();
       if(dry){dir.y=Math.max(.085,dir.y);dir.normalize();}
-      let free=dist;
-      for(let i=1;i<=12;i++){
-        q.copy(goalLook).addScaledVector(dir,dist*i/12);
-        if(!isFree(q.x,q.y,q.z,.77)){free=Math.max(.77,dist*(i-1)/12);break;}
+      // Sweep from the actual fish, never from its look target through a wall.
+      // Pull the camera inward along the boom instead of lifting it over rock.
+      pivot.copy(p);
+      pivot.y+=dry?.24:Math.min(.16,Math.max(0,level(p.x,p.z)-p.y-.15));
+      wantedCam.copy(pivot);
+      for(let i=1;i<=16;i++){
+        camSample.copy(pivot).addScaledVector(dir,dist*i/16);
+        const sea=level(camSample.x,camSample.z);
+        camSample.y=dry?Math.max(camSample.y,sea+.10):Math.min(camSample.y,sea-.14);
+        if(!cameraSafe(camSample))break;
+        wantedCam.copy(camSample);
       }
-      wantedCam.copy(goalLook).addScaledVector(dir,free);
-      wantedCam.y=Math.max(wantedCam.y,reef.height(wantedCam.x,wantedCam.z)+.75);
-      const camSea=level(wantedCam.x,wantedCam.z);
-      wantedCam.y=dry?Math.max(wantedCam.y,camSea+.11):Math.min(wantedCam.y,camSea-.19);
       camera.fov=mini()?56:51;
     }else{
       const facing=.45+Math.sin(t*.53)*.28, x=mini()?2.20:2.65,z=mini()?1.23:1.70;
@@ -691,8 +725,16 @@ async function setup(){
     }
     camera.updateProjectionMatrix();
     if(snapCamera||camera.position.lengthSq()===0){snapCamera=false;camera.position.copy(wantedCam);camLook.copy(goalLook);}
-    else{camera.position.lerp(wantedCam,easing(mode==="play"?12.5:7,dt));camLook.lerp(goalLook,easing(12,dt));}
-    camera.position.y=Math.max(camera.position.y,reef.height(camera.position.x,camera.position.z)+.58);
+    else{
+      q.copy(camera.position).lerp(wantedCam,easing(mode==="play"?12.5:7,dt));
+      let clear=true;
+      if(chase)for(let i=1;i<=7;i++){
+        camSample.copy(pivot).lerp(q,i/7);
+        if(!cameraSafe(camSample)){clear=false;break;}
+      }
+      camera.position.copy(clear?q:wantedCam);
+      camLook.lerp(goalLook,easing(12,dt));
+    }
     camera.lookAt(camLook);
   }
   function animateProps(t,dt=.016){
@@ -705,12 +747,42 @@ async function setup(){
       k.root.rotation.y=Math.atan2(Math.cos(a),-Math.sin(a));k.root.rotation.z=.06*Math.sin(a);
       k.update(dt,.95,t+i*.17,{});
     }
-    for(const [i,{actor,type,cx,cz,lane,depth,life}] of wildlife.entries()){
+    for(const [i,entry] of wildlife.entries()){
+      const {actor,type,cx,cz,lane,depth,life}=entry;
       if(life.health<=0)continue;
       const visible=(cx-camera.position.x)**2+(cz-camera.position.z)**2<(options.economy?26:36)**2;
       actor.root.visible=visible;if(!visible)continue;
       const w=(type===5?.24:type===7?.37:.31),a=t*w+i*1.64;
       const px=cx+Math.sin(a)*lane,pz=cz+Math.cos(a)*lane*.67,floor=reef.height(px,pz);
+      if(type===5){
+        const r=actor.root.position;
+        if(!entry.placed){
+          r.set(px,Math.min(-1.72,floor+depth),pz);
+          entry.placed=true;continue;
+        }
+        const ox=r.x,oy=r.y,oz=r.z;
+        const len=Math.hypot(px-ox,pz-oz),stride=Math.min(1,2.8*dt/Math.max(.001,len));
+        const xx=ox+(px-ox)*stride,zz=oz+(pz-oz)*stride;
+        const open=(x,z)=>isFree(x,oy,z,.71);
+        entry.contact=!open(xx,zz);
+        if(!entry.contact){r.x=xx;r.z=zz;}
+        else{
+          if(open(xx,r.z))r.x=xx;
+          if(open(r.x,zz))r.z=zz;
+        }
+        const bed=reef.height(r.x,r.z), cruise=Math.min(-1.72,bed+depth+.22*Math.sin(t*.87+i));
+        // Only follow the sand under the ray, never the cliff ahead. Its
+        // vertical correction is capped even if several frames are missed.
+        const rise=clamp(cruise-oy,-.61*dt,.64*dt);
+        if(isFree(r.x,oy+rise,r.z,.65))r.y+=rise;
+        const vx=r.x-ox,vz=r.z-oz,dist=Math.hypot(vx,vz);
+        const heading=dist>.002?Math.atan2(vx,vz):Math.atan2(Math.cos(a),-.67*Math.sin(a));
+        actor.root.rotation.y=turn(actor.root.rotation.y,heading,easing(3.4,dt));
+        actor.root.rotation.x=-clamp(Math.atan2(r.y-oy,.20+dist),-.19,.19);
+        actor.root.rotation.z=.052*Math.sin(a);
+        actor.update(dt,dist/Math.max(.001,dt),t+i*.83,{pitch:-actor.root.rotation.x,turn:.13,outOfWater:false});
+        continue;
+      }
       const py=clamp(floor+depth+.38*Math.sin(t*.87+i),floor+.88,-1.72);
       actor.root.position.set(px,py,pz);
       actor.root.rotation.set(.040*Math.sin(t*.9+i),Math.atan2(Math.cos(a),-.67*Math.sin(a)),.07*Math.sin(a));
@@ -792,6 +864,7 @@ async function setup(){
         trail.push({p:p.clone(),t:tick});historyAt=tick;if(trail.length>9)trail.shift();
       }
       const substeps=living?Math.ceil(dt*58):0;
+      if(living)contacts.begin(p,preySet,inRoom&&roomLive&&peerHealth>0?other?.root:null,otherSpecies,nearShoal,shoalSlots,eaten);
       for(let i=1;i<=substeps;i++)positionActor(dt/substeps,tick-dt*(1-i/substeps));
     }
     if(inRoom&&roomLive){
@@ -803,7 +876,16 @@ async function setup(){
       position:p,velocity,heading:cameraMouse.yaw,species:options.fish,alive:health>0&&!airborne,
       camera,onBite:predatorBite,onWarn:()=>ui.notify("Белая акула рядом. Уходи в сторону или на мелководье.",2500)
     });
-    animateProps(tick,dt);updatePrey(dt);splashes.update(dt);sand.update(dt,tick,camera);bites.update(dt,tick);
+    animateProps(tick,dt);updatePrey(dt);
+    if(mode==="play"&&health>0){
+      contacts.pose(options.fish,heading,pitch,roll);
+      contacts.finish(dt,other?.root);
+      if(peerFlag.visible&&other){
+        peerFlag.position.copy(other.root.position);
+        peerFlag.position.y+=otherSpecies===MAKO?1.47:otherSpecies===4?1.17:otherSpecies===5?.52:.87;
+      }
+    }
+    splashes.update(dt);sand.update(dt,tick,camera);bites.update(dt,tick);
     statusTime+=dt;if(statusTime>.145){statusTime=0;actorStatus();}
     renderer.render(scene,camera);drawFrames++;
   }

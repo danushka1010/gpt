@@ -416,6 +416,8 @@ const shoals = [
 // camera collision query, and each island of plants. Coordinates are metres.
 const oceanSpan = 16, oceanSteps = 28, oceanStep = oceanSpan/oceanSteps;
 const rockWhite=[1,1,1], seaShadow=[.82,.95,1.03];
+// The lagoon landmark is a small spur in the reef, not a wall in the shallows.
+const archBase=-12.0,archRise=4.45,archSpan=5.66,archTube=1.32,archRatio=archSpan/archRise;
 // A cay belongs to a 16 m map tile. The coordinate hash, not the order in
 // which clients discover tiles, rolls the five-percent chance. Leave the
 // home lagoon, passages, wreck and active vent mouths open for exploration.
@@ -460,13 +462,16 @@ function cayHeight(c,x,z){
   const outer=Math.max(0,r-9.5);
   const height=c.h*(1-q*(.58+.42*Math.min(q,1)))+.147*cos(.75*u+.48*v+c.phase)+.072*sin(1.26*v-.32*u);
   // A broad buried foundation joins the actual sea floor, not a floating disc.
-  return height-.114*outer*outer-.077*outer**3;
+  return height-.073*outer*outer-.013*outer**3;
 }
 function withCoast(y,x,z,nearby){
   // First take a commutative union, so crossing two adjacent islands
   // never changes a vertex when the tiles enumerate candidates differently.
   let cap=-256;
-  for(let k=0;k<nearby.length;k++)cap=Math.max(cap,cayHeight(nearby[k],x,z));
+  for(let k=0;k<nearby.length;k++){
+    const island=nearby[k],dist=Math.hypot(x-island.x,z-island.z);
+    if(dist<24)cap=Math.max(cap,mix(cayHeight(island,x,z),y-1,smooth(17,24,dist)));
+  }
   if(cap<=y-1)return y;
   const overlap=Math.max(0,1-Math.abs(y-cap));
   return Math.max(cap,y)+.25*overlap*overlap;
@@ -504,11 +509,12 @@ function sinkhole(x,z){
   const u=a+1.21*sin(b*.36)+.82*sin(b*.64+a*.17);
   const v=b-.12*a-1.46*sin(a*.24)-.54*sin(a*.64+b*.19);
   const q=(u/28)**2+(v/14.5)**2;
-  const bank=1-smooth(.10,1.05,q);
+  const bank=1-smooth(.14,1.29,q);
   if(bank<=0)return 0;
   const slot=1-smooth(.032,.49,q);
-  return bank*(24+2.9*sin(.37*a+.21*b)+1.6*cos(.49*b-.87*a))
-    +(east?57:79)*slot+2.9*slot*sin(a*.41+b*.83);
+  // The upper shelf rolls toward the edge before the deeper face steepens.
+  return bank*(16+1.8*sin(.37*a+.21*b)+1.05*cos(.49*b-.87*a))
+    +(east?65:87)*slot+2.9*slot*sin(a*.41+b*.83);
 }
 function plunge(a,b,x,z,deep,wall){
   const r2=x*x+z*z;
@@ -533,20 +539,20 @@ function outerBed(x,z,nearby,raw=false){
   const a=x+3.37*sin(z*.082)+1.54*cos(z*.216+x*.073)+.34*sin(z*.74+x*.64),
     b=z+3.4*sin(x*.112)+1.38*cos(x*.252-z*.115)+.43*sin(x*.74-z*.54);
   const curl=.51*sin(a*.142+b*.223)+.40*cos(b*.314-a*.067)+.31*sin(a*.389+b*.118);
-  const rolling=3.1*sin(a*.052+b*.034)+2.43*cos(b*.090-a*.032)+1.42*cos(a*.172-b*.094);
+  const rolling=1.80*sin(a*.052+b*.034)+1.15*cos(b*.090-a*.032)+.55*cos(a*.172-b*.094);
   const shelf=smooth(-.12,.73,curl+.18*sin(x*.416-z*.326));
   const shoal=smooth(60,124,x)*smooth(-36,-96,z);
   const deep=1-smooth(5,26,Math.abs(b-149-8*sin(a*.042)-.17*a));
   const wall=1-smooth(5,23,Math.abs(a+151-13*sin(b*.071)));
   const vent=smooth(-113,-162,b)*smooth(103,23,Math.abs(a-13));
   const floor=-16.6+rolling+1.22*curl+6.6*shoal-15.4*deep-11.6*wall-4.4*vent;
-  const ridges=7.1*shelf+3.39*smooth(.45,.91,curl)+2.3*sin(a*.118)*cos(b*.186);
+  const ridges=2.1*shelf+.62*smooth(.45,.91,curl)+.54*sin(a*.118)*cos(b*.186);
   let y=floor+ridges*(1-.84*deep)*(1-.87*wall);
-  // The southern shoal has rows of hard, steep-sided organ-pipe stacks.
+  // Southern flats: shallow ripple fields and low outcrops across the shelf.
   if(z< -52 && z> -130 && Math.abs(x)<45){
     const d=(1-smooth(26,42,Math.abs(x)))*(1-smooth(17,36,Math.abs(z+87)));
-    const needles=.5*(sin(a*.54)+cos(b*.49-.32*a));
-    y=mix(y,-17.25+rolling*.54+14.3*smooth(.16,.926,needles)+2.56*shelf,d);
+    const seams=.5*(sin(a*.23)+cos(b*.26-.21*a));
+    y=mix(y,-15.6+rolling*.40+1.36*smooth(.03,.86,seams)+.91*shelf,d);
   }
   // Flat slips beneath the ship and the vaulted swimming passage.
   if(x< -60&&x> -112 && Math.abs(z)<23)
@@ -554,11 +560,11 @@ function outerBed(x,z,nearby,raw=false){
       1-smooth(.80,1.83,((x+85)/15)**2+(z/11)**2));
   if(z>52&&z<119&&Math.abs(x)<25){
     const level=1-smooth(.83,1.54,(x/17)**2+((z-83)/19)**2);
-    y=mix(y,-15.25+1.4*sin(z*.22+x*.16)+4.3*smooth(3.1,9.4,Math.abs(x))+.57*cos(x*.51-z*.39),level);
+    y=mix(y,-15.25+1.4*sin(z*.22+x*.16)+1.6*smooth(3.1,12.8,Math.abs(x))+.57*cos(x*.51-z*.39),level);
   }
   if(x>52&&x<144&&Math.abs(z)<59){
     const d=1-smooth(.48,1.27,((x-90)/36)**2+(z/49)**2);
-    y=mix(y,-13.18+rolling*.56+shelf*4.82+cos(z*.38+x*.49),d);
+    y=mix(y,-13.18+rolling*.56+shelf*1.66+.42*cos(z*.38+x*.49),d);
   }
   // Irregular weathered teeth frame a navigable surface layer everywhere.
   const worn=.31*sin(x*1.64+cos(z*2.03))+.24*sin(z*2.65+x*.84)+.17*cos(z*1.23-x*3.1);
@@ -589,7 +595,7 @@ function region(x,z){
   if(Math.abs(x+85)<23&&Math.abs(z)<23)return 'Затонувшая шхуна';
   if(Math.abs(x)<24&&z>58&&z<112)return 'Своды прилива';
   if(x>60&&x<125&&Math.abs(z)<47)return 'Изумрудный лес';
-  if(Math.abs(x)<43&&z< -55&&z> -121)return 'Каменные иглы';
+  if(Math.abs(x)<43&&z< -55&&z> -121)return 'Каменные отмели';
   if(Math.abs(z-149-8*sin(x*.042)-.17*x)<24)return 'Синий каньон';
   if(Math.abs(x+151-13*sin(z*.071))<24)return 'Западный разлом';
   if(z< -139&&Math.abs(x-13)<85)return 'Дымные ключи';
@@ -667,19 +673,20 @@ function bathymetry(){
     const x=i*step-64,z=j*step-64;
     const wx=x+.72*sin(z*.44+x*.21)+.36*sin(x*1.33-z*.71)+.18*sin(3.6*x+1.2*z);
     const wz=z+.54*cos(x*.66-z*.22)+.32*sin(z*1.51+x*.87)+.14*cos(1.34*x+4.53*z);
-    const base=-17.68+.65*sin(x*.16+z*.21)+.55*cos(z*.30-x*.124)+.34*sin(z*.59+x*.47)
-      +6.22*Math.exp(-((x/15)**2+((z+14)/16)**2))+2.05*Math.exp(-((x/8.1)**2+(z/17.)**2));
+    const base=-13.8+.38*sin(x*.12+z*.16)+.25*cos(z*.24-x*.124)+.16*sin(z*.49+x*.41)
+      +4.23*Math.exp(-((x/22)**2+((z+15)/22)**2))+1.02*Math.exp(-((x/14)**2+(z/22.)**2));
     let y=base, rock=0;
     for(const [cx,cz,rx,rz,h,s,c] of transforms){
       const dx=wx-cx,dz=wz-cz;
       if(Math.abs(dx)>14||Math.abs(dz)>14)continue;
-      const q=((dx*c+dz*s)/rx)**2+((dz*c-dx*s)/rz)**2;
+      const q=((dx*c+dz*s)/(rx*1.20))**2+((dz*c-dx*s)/(rz*1.20))**2;
       if(q>1.5)continue;
-      const w=(1.-smooth(.04,1.39,q))**1.49;
-      const candidate=mix(base,h,w);
-      if(candidate>y){y=candidate;rock=smooth(.037,.49,w)}
+      const w=(1.-smooth(.0,1.5,q))**1.28;
+      const rise=Math.min(2.38,Math.max(0,(h-base)*.25));
+      const candidate=base+rise*w;
+      if(candidate>y){y=candidate;rock=smooth(.23,.92,w)*.74}
     }
-    const rough=.41*sin(x*1.34+cos(z*2.3))+.37*sin(z*2.3+x*.83)+r(-.24,.24);
+    const rough=.14*sin(x*1.34+cos(z*2.3))+.095*sin(z*2.3+x*.83)+r(-.080,.080);
     const n=i+j*W;
     Y[n]=y+rock*rough+r(-.026,.026);
     M[n]=clamp(rock+.16*rough);
@@ -688,7 +695,8 @@ function bathymetry(){
       Y[n]=mix(Y[n],outerBed(x,z,null,true),fade);
       M[n]=mix(M[n],reefRock(x,z,Y[n]),fade);
     }
-    Y[n]=withCoast(Y[n]-sinkhole(x,z),x,z,nearby);
+    const archChannel=1.24*(1-smooth(.4,1.35,(x/4.8)**2+(z/5.4)**2));
+    Y[n]=withCoast(Y[n]-sinkhole(x,z)-archChannel,x,z,nearby);
     M[n]*=1-smooth(-4.5,-2.41,Y[n]);
   }
   // Split each quad along the actual mesh diagonal; no camera/terrain disagreement.
@@ -703,7 +711,7 @@ function bathymetry(){
 
 class Batch{
   constructor(){
-    this.p=[];this.n=[];this.c=[];this.k=[];this.layers=[[],[],[],[]];this.i=this.layers[0];
+    this.p=[];this.n=[];this.c=[];this.k=[];this.hard=[];this.layers=[[],[],[],[]];this.i=this.layers[0];
   }
   add(x,y,z,nx,ny,nz,c,gain=1,kind=2,ao=1,sway=0){
     const a=this.p.length/3;
@@ -802,7 +810,48 @@ function buildWorld(T,scene,sun,mat){
     if(!cells.has(id))cells.set(id,new Batch());
     return cells.get(id);
   }
-  const obstacles=new Map();
+  const obstacles=new Map(),corals=new Map(),coralUnit=2.5,coralStride=2097152;
+  const coralKey=(x,z)=>x+z*coralStride;
+  function hardTube(batch,x,y,z,X,Y,Z,r){
+    const dx=X-x,dy=Y-y,dz=Z-z;
+    batch.hard.push([0,x,y,z,dx,dy,dz,1/Math.max(.000001,dx*dx+dy*dy+dz*dz),r]);
+  }
+  function hardPlate(batch,x,y,z,r,thickness){
+    batch.hard.push([1,x,y,z,0,thickness,0,0,r]);
+  }
+  function installCoral(batch,removable=false){
+    const handles=[];
+    for(const s of batch.hard){
+      const [tag,x,,z,dx,,dz,,r]=s, extra=r+.48;
+      for(let j=Math.floor((Math.min(z,z+dz)-extra)/coralUnit);j<=Math.floor((Math.max(z,z+dz)+extra)/coralUnit);j++){
+        for(let i=Math.floor((Math.min(x,x+dx)-extra)/coralUnit);i<=Math.floor((Math.max(x,x+dx)+extra)/coralUnit);i++){
+          const k=coralKey(i,j);let bucket=corals.get(k);
+          if(!bucket)corals.set(k,bucket=new Set());
+          bucket.add(s);
+          if(removable)handles.push([k,s]);
+        }
+      }
+    }
+    batch.hard.length=0;
+    return handles;
+  }
+  function removeCoral(handles){
+    if(handles)for(const [k,s] of handles){const a=corals.get(k);a?.delete(s);if(a?.size===0)corals.delete(k);}
+  }
+  function coralBlocked(x,y,z,pad=.14){
+    const bucket=corals.get(coralKey(Math.floor(x/coralUnit),Math.floor(z/coralUnit)));
+    if(bucket)for(const [tag,X,Y,Z,vx,vy,vz,inv,r] of bucket){
+      const ax=x-X,ay=y-Y,az=z-Z;
+      if(tag===1){
+        if(Math.abs(ay)<vy+pad && ax*ax+az*az<(r+pad)**2)return true;
+      }else{
+        if(y<Math.min(Y,Y+vy)-r-pad||y>Math.max(Y,Y+vy)+r+pad)continue;
+        const t=clamp((ax*vx+ay*vy+az*vz)*inv);
+        if((ax-vx*t)**2+(ay-vy*t)**2+(az-vz*t)**2<(r+pad)**2)return true;
+      }
+    }
+    return false;
+  }
   function mark(x,y,z,rx,rz,h){
     for(let i=Math.floor((x-rx)/4);i<=Math.floor((x+rx)/4);i++)for(let j=Math.floor((z-rz)/4);j<=Math.floor((z+rz)/4);j++){
       const id=i+128*j;
@@ -827,11 +876,11 @@ function buildWorld(T,scene,sun,mat){
     const up=1/Math.sqrt(1+(gx*gx+gz*gz)/(4*oceanStep*oceanStep));
     return 1-smooth(.10,.89,bedRock+.70*(1-up));
   }
-  function canSwim(x,y,z){
-    if(!(y>height(x,z)+.50)||hitLandmark(x,y,z))return false;
-    if(Math.abs(z)<2.35&&y>-10.8){
-      const radial=Math.hypot(x,(y+10.40)*.94);
-      if(((radial-5.66)/1.74)**2+((z-.21*sin(x*.6))/2.25)**2<1.)return false;
+  function canSwim(x,y,z,coralPad=.14){
+    if(!(y>height(x,z)+.50)||hitLandmark(x,y,z)||coralBlocked(x,y,z,clamp(coralPad,0,.45)))return false;
+    if(Math.abs(z)<2.35&&y>archBase-.4){
+      const radial=Math.hypot(x,(y-archBase)*archRatio);
+      if(((radial-archSpan)/1.71)**2+((z-.21*sin(x*.6))/2.05)**2<1.)return false;
     }
     return true;
   }
@@ -847,13 +896,13 @@ function buildWorld(T,scene,sun,mat){
       for(let k=0;k<sides;k++){
         const v=tau*k/sides,cv=cos(v),sv=sin(v);
         const r=1+.095*sin(7*v+9*a)+.096*cos(21*a-2*v)+rand(-.076,.076);
-        const x=ca*(5.66+1.25*cv*r),y=-10.40+sa*(6.04+1.37*cv*r),z=sv*r*1.71+.21*sin(x*.6);
+        const x=ca*(archSpan+archTube*cv*r),y=archBase+sa*(archRise+1.03*cv*r),z=sv*r*1.47+.21*sin(x*.6);
         b.add(x,y,z,ca*cv,sa*cv,sv,white,rand(.84,1.22),1,.67+.33*sa*cv);
         if(sa*cv>.47&&rand()<.41)ledges.push([x,y-.085,z,rand(.35,.89)]);
       }
       if(i)b.join(prev,start,sides);
       prev=start;
-      const aY=-10.4+6.04*sa,x=ca*5.66,s=Math.max(0,aY-ground(x,0));
+      const aY=archBase+archRise*sa,x=ca*archSpan,s=Math.max(0,aY-ground(x,0));
       if(i%3===0)imprint(x-s*sunX,-s*sunZ,1.88,2.32,.27);
     }
   }
@@ -936,7 +985,7 @@ function buildWorld(T,scene,sun,mat){
     for(let i=0;i<(far?8:24);i++){
       const a=angle(),r=Math.sqrt(rand())*1.16;
       const x=cx+w*r*cos(a),z=cz+d*r*sin(a),y=ground(x,z);
-      const rad=rand(.35,1.25),h=Math.min(rand(.45,1.65)*rad,-2.4-y);
+      const rad=rand(.28,1.02),h=Math.min(rand(.33,.86)*rad,-2.4-y);
       if(h>.16)boulder(x,y-h*.39,z,rad,h,rad*rand(.72,1.17),true);
     }
   }
@@ -954,7 +1003,8 @@ function buildWorld(T,scene,sun,mat){
 
   // A strand has a small amount of sway at its tip, so all its forked vertices
   // inherit the same current phase. These are real tubes, not alpha cards.
-  function stalk(b,x,y,z,x1,y1,z1,r,s,c,end,tip,light=1){
+  function stalk(b,x,y,z,x1,y1,z1,r,s,c,end,tip,light=1,hard=false){
+    if(hard)hardTube(b,x,y,z,x1,y1,z1,(r+s)*.5);
     const w=x1-x,v=y1-y,u=z1-z,h=Math.hypot(w,u)||1,len=Math.hypot(w,v,u)||1;
     const ax=u/h,az=-w/h,bx=-w*v/(len*h),by=h/len,bz=-u*v/(len*h);
     const first=b.p.length/3,n=r>.081?5:4;
@@ -970,18 +1020,18 @@ function buildWorld(T,scene,sun,mat){
     const base=pick(antlerInk),iv=tint(base,ivory,rand(.38,.80));
     const a=angle(),dx=cos(a),dz=sin(a),s0=rand(.05,.15)*h;
     const ax=x+dx*s0,az=z+dz*s0;
-    stalk(b,x,y-.045,z,ax,y+h*.29,az,.098*h,.055*h,base,base,false,.71);
+    stalk(b,x,y-.045,z,ax,y+h*.29,az,.098*h,.055*h,base,base,false,.71,true);
     const count=flat?7:6;
     for(let i=0;i<count;i++){
       const phi=tau*i/count+a+rand(-.31,.31),span=h*rand(.25,.55);
       const bx=ax+(flat?dx*(i/(count-1)-.5)*1.3*h:cos(phi)*span);
       const bz=az+(flat?dz*(i/(count-1)-.5)*1.3*h:sin(phi)*span);
       const by=y+h*rand(.50,.79);
-      stalk(b,ax,y+h*.25,az,bx,by,bz,h*.055,h*.034,base,base,false);
+      stalk(b,ax,y+h*.25,az,bx,by,bz,h*.055,h*.034,base,base,false,1,true);
       for(let j=-1;j<=1;j++){
         const t=j===0?.99:rand(.63,.98),sp=h*rand(.099,.19)*j,a2=flat?a+rand(-.3,.3):phi+1.42;
         const tx=bx+sp*cos(a2)+rand(-.06,.06)*h,ty=by+rand(.09,.33)*h,tz=bz+sp*sin(a2)+rand(-.06,.06)*h;
-        stalk(b,mix(ax,bx,t),mix(y+h*.24,by,t),mix(az,bz,t),tx,ty,tz,.032*h,.022*h,base,iv,true,1.12);
+        stalk(b,mix(ax,bx,t),mix(y+h*.24,by,t),mix(az,bz,t),tx,ty,tz,.032*h,.022*h,base,iv,true,1.12,true);
       }
     }
   }
@@ -991,6 +1041,7 @@ function buildWorld(T,scene,sun,mat){
     for(let j=0;j<count;j++){
       const phi=a0+2.4*j,r=rand(.44,.72)*h*(1-.34*j/count),off=j===0?0:.29*h;
       const px=x+off*cos(phi),pz=z+off*sin(phi),py=y+h*j*.108;
+      hardPlate(b,px,py+.213*h,pz,r*.99,.109*h);
       const first=b.add(px,j?py+.017*h:y-.08,pz,0,-1,0,base,.31,2.13),feature=(Math.abs(x)<6&&z<0&&z>-24)||h>1.72;
       const n=feature?27:h>1.0?19:16,rings=feature?4:3;
       const apex=b.add(px,py+.13*h,pz,0,1,0,base,.76,2.13);
@@ -1019,6 +1070,7 @@ function buildWorld(T,scene,sun,mat){
       const a=j*2.4,dh=h*rand(.46,1.05),r=h*rand(.082,.131),dx=cos(a)*h,dz=sin(a)*h;
       const f=j===0?0:rand(.14,.34);
       const x0=x+dx*f,z0=z+dz*f,tilt=rand(.03,.16);
+      hardTube(b,x0,y-.09*dh,z0,x0+dx*tilt,y+dh,z0+dz*tilt,r*.99);
       let prev;
       for(const [v,w,gain,lip] of [[-.15,.92,.43,false],[.79,1.,.94,false],[1,1.15,1.32,true],[.97,.74,.92,true],[.55,.6,.08,false]]){
         const top=b.p.length/3;
@@ -1107,6 +1159,7 @@ function buildWorld(T,scene,sun,mat){
   }
   const details=[];
   for(const batch of cells.values()){
+    installCoral(batch);
     const m=batch.build(T,mat);
     m.name='Риф · коралловый сад';m.geometry.boundingSphere.radius+=1.6;
     scene.add(m);details.push(m);
@@ -1299,6 +1352,7 @@ function buildWorld(T,scene,sun,mat){
   }
   function staticMesh(b,label){
     if(!b.p.length)return;
+    installCoral(b);
     const item=b.build(T,mat);
     item.name='Океан · '+label;
     item.geometry.boundingSphere.radius+=1.5;
@@ -1318,7 +1372,7 @@ function buildWorld(T,scene,sun,mat){
   }
   // Two elongated volcanic bridges. The inside remains open and the crown
   // is nowhere near the surface, so the shark can pass under or over them.
-  for(const [cx,cz,depth,span,rise,turn] of [[0,80,-13.9,8.64,10.3,.13],[2,92,-14.7,6.81,8.71,-.42],[128,86,-15.9,8.65,10.72,1.1]]){
+  for(const [cx,cz,depth,span,rise,turn] of [[0,80,-14.8,8.64,5.7,.13],[2,92,-14.7,6.81,5.1,-.42],[128,86,-15.9,8.65,6.10,1.1]]){
     const b=new Batch(),u=cos(turn),v=sin(turn),count=66,m=22;
     let last=null;
     for(let i=0;i<=count;i++){
@@ -1432,7 +1486,7 @@ function buildWorld(T,scene,sun,mat){
     const b=new Batch();
     for(let j=0;j<7;j++){
       const x=cx+rand(-3.7,3.7),z=cz+rand(-3.7,3.7),y=ground(x,z);
-      const r=rand(.58,1.49),h=Math.min(-2.8-y,rand(1.85,5.85));
+      const r=rand(.58,1.49),h=Math.min(-3.6-y,rand(1.85,5.85)*(y> -20?.35:1));
       if(h<.3)continue;
       const top=rubble(b,x,y-.3,z,r,h,true);
       solid([x,y,z],top,r*.75+.27);
@@ -1457,6 +1511,7 @@ function buildWorld(T,scene,sun,mat){
     for(const [id,t] of cache){
       const d=Math.hypot(t.x-x,t.z-z);
       if(d>maxDist+14){
+        removeCoral(t.coral);
         for(const m of [t.bed,t.life])if(m){scene.remove(m);m.geometry.dispose();}
         cache.delete(id);
       }
@@ -1491,6 +1546,7 @@ function buildWorld(T,scene,sun,mat){
     const b=habitat(t.i,t.j);
     t.planted=true;
     if(b){
+      t.coral=installCoral(b,true);
       t.life=b.build(T,mat);t.life.geometry.boundingSphere.radius+=1.3;
       t.life.name='Сады · '+region(t.x,t.z);
       scene.add(t.life);
@@ -1530,7 +1586,7 @@ function buildWorld(T,scene,sun,mat){
     [-16.3,-6.8,-18.7,'Янтарная отмель'],
     [0,-9.1,29.5,'Бирюзовый пролив']
   ].map(([x,y,z,label])=>({x,y:Math.max(y,height(x,z)+1.6),z,label}));
-  return {height,sandAt,canSwim,sites,details,terrainTiles,stream,bubbles};
+  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles};
 }
 
 // Motes are anchored in world space and wrap beyond their visibility range.
@@ -1754,7 +1810,7 @@ export function createReef(THREE,scene){
   }));
   water.name='Риф · окно Снеллиуса';water.frustumCulled=false;water.renderOrder=99;scene.add(water);
   const mat=new T.ShaderMaterial({vertexShader:reefVertex,fragmentShader:reefFragment,side:T.DoubleSide,uniforms});
-  const {height,sandAt,canSwim,sites,details,terrainTiles,stream,bubbles}=buildWorld(T,scene,sun,mat);
+  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles}=buildWorld(T,scene,sun,mat);
   const dust=plankton(T,scene,uniforms,height,bubbles);
   function setLowQuality(low){
     uniforms.uLow.value=!!low;
@@ -1782,6 +1838,6 @@ export function createReef(THREE,scene){
       m.visible=sphere.center.distanceToSquared(camera.position)<(sphere.radius+(low?47:66))**2;
     }
   }
-  return {height,sandAt,canSwim,update,sites,setLowQuality,region,zoneAt:region,
+  return {height,sandAt,canSwim,coralBlocked,update,sites,setLowQuality,region,zoneAt:region,
     islandsNear,shallows:shore.map,shoreOrigin:shore.origin};
 }

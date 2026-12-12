@@ -1,7 +1,7 @@
 // Reef fish. Measured in game metres; forward +Z, dorsal +Y.
 // One shared loft and albedo/relief map per species and LOD. The caller owns
 // the root transform; only the skin and fin membranes move in the shader.
-import {makeMako} from "./predator.mjs?v=6";
+import {makeMako} from "./predator.mjs?v=7";
 
 export const FISH_SPECIES = Object.freeze([
   {id:0, name:'Рыба-клоун',     color:'#ff7622', length:1.88, latin:'Amphiprion ocellaris'},
@@ -1498,7 +1498,7 @@ function spawn(T,value,small){
   const entry=entryFor(T,id);
   entry.advance();
   const geoKey=small?'school':'hero',geometries=entry[geoKey]??=makeGeometry(T,id,small);
-  const root=new T.Group();root.name=FISH_SPECIES[id].name;
+  const root=new T.Group();root.name=FISH_SPECIES[id].name;root.userData.biteHull=id===4;
   const {uniforms,update}=swimRig(T,id,((serial++*.61803398875)%1)*TAU);
   uniforms.uSpecies={value:id};
   const materials=[];
