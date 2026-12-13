@@ -1,6 +1,9 @@
+import {createPiranhaNight} from "./piranha.mjs?v=35";
+import {avatarId,healthOf,strikeAck,hurtEvent,untilLocal,TRUNK_WIDTH,hitRadius,hitKey} from "./pvp.mjs?v=35";
 import {EEL,STRIKE_TIME,RELEASE_AT,SWALLOW_TIME,strokeReach,preyRadius,strikeGape,swallowGape,throatPose,easeFeed} from "./feed-animation.mjs?v=33";
 import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=32";
-import {REEF_BUILD} from "./build.mjs?v=34";
+import {REEF_BUILD} from "./build.mjs?v=35";
+import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=35";
 
 // One public ocean, independent of invite-code sessions. The service owns
 // the roster, the catch ledger and the player's stage; none are saved here.
@@ -111,6 +114,8 @@ function makeDisplay(species){
     #evoGuide .icon{color:#ffdf9f;width:14px;height:14px;stroke-width:2.4}
     #evoGuide[data-ready]{background:#073b37e8;color:#f1fff3;border-color:#96f7c8}
     #evoGuide[data-ready] .icon{color:#92fdc3}
+    #evoGuide[data-pvp][data-ready]{color:#fff1d6;background:#422d25de;border-color:#f6ba86}
+    #evoGuide[data-pvp][data-ready] .icon{color:#ffd19f}
     body[data-evolution] #biteBtn[data-ready]{background:#145a4eab;border-color:#9cfec8;color:#c5ffdb}
     body[data-evolution] #reefActionHint{max-width:38vw;white-space:normal;text-align:center}
     @media(max-width:590px),(max-height:520px){
@@ -204,10 +209,12 @@ function makeDisplay(species){
     button.toggleAttribute("data-ready",!!ready);
     guide.hidden=!target;
     if(!target)return;
-    guide.toggleAttribute("data-ready",showXP);
+    guide.toggleAttribute("data-ready",ready);
+    guide.toggleAttribute("data-pvp",!target.npc);
     guideDirection.style.transform="rotate("+angle.toFixed(3)+"rad)";
-    guideUnit.hidden=!showXP;
-    const text=showXP?"+"+target.value:(target.distance<10?target.distance.toFixed(1).replace(".",","):Math.round(target.distance))+" м";
+    guideUnit.hidden=!showXP||!target.npc;
+    const text=showXP?(target.npc?"+"+target.value:"Укусить · "+target.hp+" HP"):
+      (target.distance<10?target.distance.toFixed(1).replace(".",","):Math.round(target.distance))+" м";
     if(guideValue.textContent!==text)guideValue.textContent=text;
     guide.style.transform="translate3d("+x.toFixed(1)+"px,"+y.toFixed(1)+"px,0) translate(-50%,-50%)";
   }
@@ -219,6 +226,8 @@ function makeDisplay(species){
     return tag;
   }
   function updateTag(entry,row){
+    if(entry.rawNick===row.nick&&entry.rawRating===row.rating&&entry.rawTitle===row.title&&entry.nick)return;
+    entry.rawNick=row.nick;entry.rawRating=row.rating;entry.rawTitle=row.title;
     const [rating,nick,title]=entry.label.children;
     const nextName=accountNick(row.nick)||"Игрок";
     const nextRating=Number.isSafeInteger(row.rating)&&row.rating>=0?row.rating:null;
@@ -234,7 +243,8 @@ function makeDisplay(species){
 // undulate between packets; no local death/level is ever decided by a mesh.
 export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeSchoolFish,prewarmFish,ui,
                                readPose,readActor,prepareAvatar,readMouth,openWater,onState,onStage,
-                               onCatch,onDisconnect,onStrikeStep,clearPulse,onRemotePulse=()=>{},onClock}){
+                               onCatch,onDisconnect,onStrikeStep,clearPulse,onRemotePulse=()=>{},onClock,
+                               onVitals=()=>{},onPlayerHit=()=>{},readPeerMouth,groundHeight}){
   const display=makeDisplay(species),v=()=>new T.Vector3();
   const players=new Map(),prey=new Map(),caught=[],alive=new Map();
   const projectedTags=[],tagBoxes=[],tagLanes=[0,-.4,.4,-.82,.82];
@@ -244,11 +254,15 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
   // The captured body remains checked out until its tail clears the lips.
   const schools=STAGES.map(()=>[]);
   const targetPos=v(),oldPos=v(),from=v(),aim=v(),delta=v(),projected=v(),mouth=v();
+  const poseClock=makePoseClock(),remoteGoal={};
+  let previousMotionFrame=null;
   const lipTarget=v(),preyAxis=v(),hunterAxis=v(),bone=v(),curl=new T.Quaternion(),angles=new T.Euler(0,0,0,"YXZ");
-  const lipPoint=v();
+  const lipPoint=v(),combatDirection=v(),hunterLip=v();
+  const collections=[prey,players];
   const world=new T.Group();
   world.name="Эволюция · общий океан";scene.add(world);
   const flow=makeGrowthFlow(T,world,scene,renderer,camera);
+  const nightPacks=createPiranhaNight(T,world,{maxSchools:5,maxHigh:12,minYAt:groundHeight,openWater});
   let visiting=null,pending=null,focused=null,phase=0;
 
   function retire(entry,retain=true){
@@ -272,7 +286,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }
     for(const entry of caught)retire(entry,false);
     for(const pool of schools){for(const e of pool)retire(e,false);pool.length=0;}
-    caught.length=0;focused=null;alive.clear();flow.reset();
+    caught.length=0;focused=null;alive.clear();flow.reset();previousMotionFrame=null;
   }
 
   // Work a level ahead. Build the next skin in small slices; prepare the
@@ -367,15 +381,14 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       const actor=(npc?makeSchoolFish:makeFish)(T,r.species);
       e={actor,species:r.species,base:actor.root.scale.x,npc,at:v(),velocity:v(),state:{},
         label:npc?null:display.tag(),phase:(phase++*.618%1)*5.5};
-      if(npc){
-        e.origin=v();e.tilt=new T.Quaternion();
-        e.checkEye=v();e.checkEnd=v();
-      }
+      e.origin=v();e.tilt=new T.Quaternion();
+      e.checkEye=v();e.checkEnd=v();
     }
     const root=e.actor.root;
     e.id=r.id;e.at.set(r.x,r.y,r.z);e.velocity.setScalar(0);
     e.stamp=stamp;e.scale=r.scale;e.speed=e.turn=0;e.yaw=yaw;e.pitch=pitch;
     e.interval=.25;e.startle=0;e.checkAt=-Infinity;e.biteAge=2;e.gain=0;
+    if(!npc)e.motion=new EvolutionTrack(r,stamp,yaw,pitch,poseClock);
     root.position.copy(e.at);root.rotation.set(-pitch,yaw,0,"YXZ");
     root.scale.setScalar(e.base*r.scale);world.add(root);
     return e;
@@ -388,13 +401,15 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(!validFish(r)||!validKey(r.id)||alive.has(r.id)||(!npc&&r.id===me.id))continue;
       if(npc&&![0,1,2,3,7].includes(r.species))continue;
       // The service sees beyond the ocean's fog. Don't allocate a distant rig.
-      const distance=Math.hypot(r.x-me.x,r.y-me.y,r.z-me.z);
-      if(distance>(group.has(r.id)?98:86))continue;
+      const dx=r.x-me.x,dy=r.y-me.y,dz=r.z-me.z,range=group.has(r.id)?98:86;
+      if(dx*dx+dy*dy+dz*dz>range*range)continue;
       alive.set(r.id,r);
     }
     // Return vanished slots BEFORE renting for the new snapshot.
     for(const [id,e] of group)if(!alive.has(id)){
-      retire(e);group.delete(id);
+      if(e.inMeal){e.left=true;e.label?.remove();}
+      else retire(e);
+      group.delete(id);
     }
     for(const [id,r] of alive){
       let entry=group.get(id);
@@ -413,23 +428,34 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
           if(entry.change)warmNext(entry,r.species);
           else cancelWarm(entry);
         }
-        const interval=clamp((stamp-entry.stamp)*.001,.04,3);
-        delta.set(r.x,r.y,r.z).sub(entry.at);
-        if(interval>=2||delta.length()>(npc?3:10)+interval*(npc?5:32)){
-          // A new spawn must not race through the ocean from the old one.
-          entry.actor.root.position.set(r.x,r.y,r.z);entry.velocity.setScalar(0);
+        if(!npc){
+          const warped=entry.motion.push(r,stamp,yaw,pitch,poseClock);
+          if(warped){
+            entry.actor.root.position.set(warped.x,warped.y,warped.z);
+            entry.actor.root.rotation.y=warped.yaw;
+            entry.actor.root.rotation.x=-warped.pitch;
+            entry.speed=entry.turn=0;
+          }
         }else{
-          delta.divideScalar(interval).clampLength(0,npc?4.2:26);
-          // Catch replies may arrive just after a tick. Do not amplify the
-          // short inter-packet interval into a one-frame speed spike.
-          entry.velocity.lerp(delta,delta.lengthSq()<.007?1:damp(npc?6.8:8.5,interval));
+          const interval=clamp((stamp-entry.stamp)*.001,.04,3);
+          delta.set(r.x,r.y,r.z).sub(entry.at);
+          if(interval>=2||delta.length()>(npc?3:10)+interval*(npc?5:32)){
+            // A new spawn must not race through the ocean from the old one.
+            entry.actor.root.position.set(r.x,r.y,r.z);entry.velocity.setScalar(0);
+          }else{
+            delta.divideScalar(interval).clampLength(0,npc?4.2:26);
+            // Catch replies may arrive just after a tick. Do not amplify the
+            // short inter-packet interval into a one-frame speed spike.
+            entry.velocity.lerp(delta,delta.lengthSq()<.007?1:damp(npc?6.8:8.5,interval));
+          }
+          entry.at.set(r.x,r.y,r.z);entry.stamp=stamp;
+          entry.interval=mix(entry.interval,interval,.44);
         }
-        entry.at.set(r.x,r.y,r.z);entry.stamp=stamp;
-        entry.interval=mix(entry.interval,interval,.44);
         entry.yaw=yaw;entry.pitch=pitch;entry.scale=r.scale;
       }
       if(!npc)display.updateTag(entry,r);
       if(!npc)entry.role=r.role==="admin"?"admin":"player";
+      if(!npc)syncFighter(entry,r,stamp);
       if(!npc&&Number.isSafeInteger(r.bite)&&r.bite!==entry.bite){
         entry.bite=r.bite;entry.biteAge=0;
       }
@@ -439,11 +465,21 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       }
       entry.value=Number.isFinite(r.value)?r.value:6;
       entry.clear=!npc||openWater(r.x,r.y,r.z);
-      entry.actor.root.visible=entry.clear;
+      entry.actor.root.visible=entry.clear&&(!entry.hiddenByMeal||entry.inMeal);
     }
   }
-  function animateActor(entry,dt,t,stamp){
-    if(!entry.clear)return;
+  function animateActor(entry,dt,t,stamp,motionDt,peerBlend){
+    if(!entry.clear||entry.inMeal)return;
+    if(!entry.npc&&entry.hp===0){
+      const r=entry.actor.root;
+      if(entry.hiddenByMeal||!entry.deathAt){r.visible=false;return;}
+      const age=Math.min(3.4,Math.max(0,(stamp-entry.deathAt)*.001));
+      if(age>=3.24){r.visible=false;return;}
+      r.position.copy(entry.origin);r.position.y-=Math.min(.51,age*.19);
+      r.quaternion.copy(entry.tilt);
+      r.rotateZ(2.31*(1-Math.exp(-age*3.4)));
+      return;
+    }
     const lock=entry.npc&&visiting.attack?.held&&visiting.attack.target===entry?visiting.attack:null;
     if(lock){
       poseMeal(entry,Math.min(.20,lock.heldAge),t,dt,false);
@@ -451,23 +487,32 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }
     if(entry.change)advanceRemote(entry,dt);
     const {actor,npc,at,velocity,state}=entry,r=actor.root;
-    const age=Math.max(0,(stamp-entry.stamp)*.001);
-    const predict=Math.min(age+.035,clamp(entry.interval*.88,.12,.31));
-    targetPos.copy(at).addScaledVector(velocity,predict);
+    let yaw=entry.yaw,pitch=entry.pitch;
     oldPos.copy(r.position);
-    r.position.lerp(targetPos,damp(npc?16:11,dt));
-    const diff=unit(entry.yaw-r.rotation.y),turn=diff*damp(12,dt);
+    if(npc){
+      const age=Math.max(0,(stamp-entry.stamp)*.001);
+      const predict=Math.min(age+.035,clamp(entry.interval*.88,.12,.31));
+      targetPos.copy(at).addScaledVector(velocity,predict);
+      r.position.lerp(targetPos,damp(16,dt));
+    }else{
+      const goal=entry.motion.sample(stamp,poseClock,remoteGoal);
+      entry.motion.follow(r.position,goal,motionDt,peerBlend);
+      yaw=goal.yaw;pitch=goal.pitch;
+    }
+    const frameDt=npc?dt:motionDt;
+    const turnStep=unit(yaw-r.rotation.y)*damp(12,frameDt);
+    const turn=npc?turnStep:clamp(turnStep,-5.2*frameDt,5.2*frameDt);
     r.rotation.y+=turn;
-    entry.turn=mix(entry.turn,clamp(turn/Math.max(.005,dt),-2.6,2.6),damp(8,dt));
+    entry.turn=mix(entry.turn,clamp(turn/Math.max(.005,frameDt),-2.6,2.6),damp(8,frameDt));
     entry.startle=Math.max(0,entry.startle-dt);
     const flinch=entry.startle>0?Math.sin(Math.PI*entry.startle/.32):0;
     r.rotation.z=-.13*entry.turn+flinch*.28;
-    r.rotation.x=mix(r.rotation.x,-entry.pitch,damp(12,dt));
+    r.rotation.x=mix(r.rotation.x,-pitch,damp(12,frameDt));
     const scale=entry.change&&!entry.change.swapped?entry.change.oldScale:entry.scale;
     r.scale.setScalar(mix(r.scale.x,entry.base*scale,damp(6,dt)));
-    entry.speed=mix(entry.speed,clamp(oldPos.distanceTo(r.position)/Math.max(.005,dt),0,npc?4:25),damp(9,dt));
+    entry.speed=mix(entry.speed,clamp(oldPos.distanceTo(r.position)/Math.max(.005,frameDt),0,npc?4:25),damp(9,frameDt));
     state.pitch=-r.rotation.x;state.turn=entry.turn+flinch*.93;state.outOfWater=r.position.y>.1;
-    state.reverse=entry.species===11&&(velocity.x*Math.sin(entry.yaw)+velocity.z*Math.cos(entry.yaw)<-.12);
+    state.reverse=entry.species===11&&(entry.motion.vx*Math.sin(yaw)+entry.motion.vz*Math.cos(yaw)<-.12)&&entry.motion.speed>.12;
     state.charge=entry.species===11&&Number.isFinite(entry.pulseAt)?clamp(1-(stamp-entry.pulseAt)/400,0,1):0;
     state.bite=swallowGape(entry.biteAge);state.throat=throatPose(entry.biteAge);
     state.feeding=entry.biteAge<SWALLOW_TIME;entry.biteAge+=dt;
@@ -475,6 +520,33 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     if(entry.change)flow.draw(entry.change,r);
   }
 
+  function syncFighter(e,row,stamp){
+    const hp=healthOf(row),prior=e.hp;
+    e.hp=hp;e.maxHp=hp==null?null:row.maxHp;
+    e.safeUntil=untilLocal(row.graceUntil,visiting.serverNow,stamp);
+    if(hp>0&&prior===0){
+      e.motion=new EvolutionTrack(row,stamp,e.yaw,e.pitch,poseClock);
+      if(e.inMeal){
+        const i=caught.indexOf(e);if(i>=0)caught.splice(i,1);
+        e.inMeal=false;
+      }
+      e.hiddenByMeal=false;e.deathAt=0;e.hunter=null;
+      e.actor.showUntilMouth?.();
+      e.actor.root.position.set(row.x,row.y,row.z);
+      e.actor.root.rotation.set(-(Number.isFinite(row.pitch)?row.pitch:0),Number.isFinite(row.yaw)?row.yaw:0,0,"YXZ");
+      e.velocity.setScalar(0);e.turn=e.speed=0;
+    }
+    const hurt=hurtEvent(row.hurt);
+    if(!hurt||e.hurtKey===hitKey(hurt))return;
+    e.hurtKey=hitKey(hurt);
+    if(hp===0){
+      if(!e.inMeal&&!e.hiddenByMeal){
+        e.deathAt=stamp-clamp((visiting.serverNow||hurt.at)-hurt.at,0,3400);
+        e.origin.copy(e.actor.root.position);e.tilt.copy(e.actor.root.quaternion);
+        if(hurt.swallowed&&hurt.by!==visiting.me.id&&visiting.serverNow-hurt.at<1100)e.pendingMeal=hurt.by;
+      }
+    }else if(!visiting.serverNow||visiting.serverNow-hurt.at<1100)e.startle=.32;
+  }
   function jaw(){
     const run=visiting;
     if(!run)return 0;
@@ -491,10 +563,17 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     // Bite the accessible flank, not necessarily the prey's centre. Keeping
     // the contact just aft of the head lets the tail stay visible in the grip.
     const along=clamp(bone.copy(mouth).sub(r.position).dot(preyAxis),-.15*L,.33*L);
-    return lipTarget.copy(r.position).addScaledVector(preyAxis,along);
+    lipTarget.copy(r.position).addScaledVector(preyAxis,along);
+    if(!entry.npc){
+      combatDirection.subVectors(mouth,lipTarget);
+      combatDirection.addScaledVector(preyAxis,-combatDirection.dot(preyAxis));
+      combatDirection.clampLength(0,(TRUNK_WIDTH[entry.species]??.09)*L*.88);
+      lipTarget.add(combatDirection);
+    }
+    return lipTarget;
   }
-  function beginGrip(e,point){
-    const r=e.actor.root,hunter=readActor?.()?.root;
+  function beginGrip(e,point,hunter=e.hunter?.actor.root??readActor?.()?.root){
+    const r=e.actor.root;
     e.origin.copy(r.position);e.tilt.copy(r.quaternion);
     e.length=targetLength(e);e.size=r.scale.x;
     e.attach=clamp(bone.copy(point).sub(r.position).dot(preyAxis),-.15*e.length,.33*e.length);
@@ -519,10 +598,12 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(a.heldAge>.72){rejectStrike(run,"",false);}
       return;
     }
-    if(prey.get(e.id)!==e||!e.clear){rejectStrike(run,"Добыча ускользнула");return;}
+    if((e.npc?prey:players).get(e.id)!==e||!e.clear||(!e.npc&&(e.hp<=0||e.safeUntil>now()))){
+      rejectStrike(run,e.npc?"Добыча ускользнула":"Игрок ушёл из-под укуса");return;
+    }
     readMouth(mouth);
     const d=mouth.distanceTo(strikePoint(e));
-    const reach=preyRadius(targetLength(e),a.body);
+    const reach=e.npc?preyRadius(targetLength(e),a.body):hitRadius(targetLength(e),a.body);
     if(d>reach*.62&&a.age<=STRIKE_TIME){
       // Finish the short closing stroke even at the visual edge of the
       // jaw; don't stop at a larger broad-phase detection radius.
@@ -537,9 +618,9 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
        // A thin line between lips and prey, not a second collision hull.
        openWater((mouth.x+lipTarget.x)*.5,(mouth.y+lipTarget.y)*.5,(mouth.z+lipTarget.z)*.5,.006,.012)){
       beginGrip(e,lipTarget);e.hunterLength=a.body;a.held=true;a.heldAge=0;
-      const stamp=now();run.readyAt=stamp+580;run.queued={id:e.id,time:stamp};
+      const stamp=now();run.readyAt=stamp+580;run.queued={id:e.id,time:stamp,peer:!e.npc};
       schedule(run,0);
-    }else if(a.age>=STRIKE_TIME){rejectStrike(run,"Добыча увернулась. Подплыви ближе");}
+    }else if(a.age>=STRIKE_TIME){rejectStrike(run,e.npc?"Добыча увернулась. Подплыви ближе":"Не достал до рыбы");}
   }
   function capture(entry,gain){
     const run=visiting,a=run.attack;
@@ -568,9 +649,9 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     caught.push(entry);
   }
   function poseMeal(e,a,t,dt,committed){
-    const root=e.actor.root,hunter=readActor?.()?.root;
+    const root=e.actor.root,hunter=e.hunter?.actor?.root??readActor?.()?.root;
     if(!hunter)return;
-    readMouth(mouth);
+    if(e.hunter&&readPeerMouth)readPeerMouth(e.hunter,mouth);else readMouth(mouth);
     hunterAxis.set(0,0,1).applyQuaternion(hunter.quaternion);
     const shown=committed?a+Math.min(.18,e.heldAge):a;
     const lock=easeFeed(0,.16,shown),feed=committed?easeFeed(.421,.735,a):0;
@@ -584,7 +665,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     root.quaternion.copy(e.tilt).slerp(curl,lock);
     const joint=mix(e.attach,-.57*L,feed);
     preyAxis.set(0,0,joint).applyQuaternion(root.quaternion);
-    const gape=jaw();
+    const gape=e.hunter?swallowGape(a):jaw();
     // Bite point remains between the two lips as the lower jaw moves.
     const dip=clamp(.087*(e.hunterLength??.45)*gape,.0017,.092);
     lipPoint.copy(mouth).add(bone.set(0,-dip,.009).applyQuaternion(hunter.quaternion));
@@ -599,19 +680,64 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
   }
   function animateCatch(dt,t){
     for(let i=caught.length-1;i>=0;i--){
-      const e=caught[i],h=readActor?.()?.root;
+      const e=caught[i],h=e.hunter?e.hunter.actor?.root:readActor?.()?.root;
       e.age+=dt;
       if(e.age>=RELEASE_AT||!h?.visible){
-        if(e.gain>0)onCatch(e.gain);
-        retire(e);caught.splice(i,1);continue;
+        if(e.npc){
+          if(e.gain>0)onCatch(e.gain);
+          retire(e);
+        }else{
+          if(!e.hunter)onPlayerHit(e.result,e.nick,true,null);
+          e.actor.showUntilMouth?.();e.actor.root.visible=false;
+          e.inMeal=false;e.hiddenByMeal=true;e.hunter=null;e.result=null;
+          if(e.left)retire(e,false);
+        }
+        caught.splice(i,1);continue;
       }
       poseMeal(e,e.age,t,dt,true);
+    }
+  }
+  // A player is never pulled in on press or for a non-lethal response.
+  // Only a verified meal gets a borrowed visual pose, detached from its
+  // interpolation data until the tail clears the mouth.
+  function swallowPlayer(e,hunter,result){
+    const h=hunter?.actor?.root??readActor?.()?.root;
+    if(!e?.actor.root.visible||!h?.visible||e.inMeal||e.hiddenByMeal)return false;
+    if(hunter&&readPeerMouth)readPeerMouth(hunter,mouth);else readMouth(mouth);
+    const L=hunter?targetLength(hunter):strikeLength(visiting);
+    const d=mouth.distanceTo(strikePoint(e));
+    if(d>hitRadius(targetLength(e),L)+.18+.075*L)return false;
+    e.hunter=hunter;e.hunterLength=L;e.hunterSpecies=hunter?.species??visiting.me.species;
+    beginGrip(e,lipTarget,h);e.heldAge=0;e.age=0;e.gain=0;e.inMeal=true;e.result=result;
+    e.hp=0;e.deathAt=now();e.label.hidden=true;
+    if(hunter)hunter.biteAge=.025;
+    else {visiting.gapeAtAck=jaw();visiting.gulpAge=0;}
+    caught.push(e);
+    return true;
+  }
+  function acceptPlayerHit(hit){
+    const run=visiting,e=players.get(hit.target);
+    const renderMeal=hit.swallowed&&swallowPlayer(e,null,hit);
+    if(e){
+      e.startle=.32;
+      if(hit.killed&&!renderMeal){
+        e.hp=0;e.deathAt=now();e.origin.copy(e.actor.root.position);e.tilt.copy(e.actor.root.quaternion);
+      }
+    }
+    rejectStrike(run,"",false);
+    if(!renderMeal)onPlayerHit(hit,e?.nick??"Игрок",false,e?.actor.root.position??null);
+  }
+  function joinObservedMeals(){
+    for(const e of players.values())if(e.pendingMeal){
+      const hunter=players.get(e.pendingMeal);
+      e.pendingMeal=null;
+      if(hunter)swallowPlayer(e,hunter,null);
     }
   }
   function selectTarget(pose,confirm=false){
     const stamp=now();
     const run=visiting;
-    if(!run||run.losses)return null;
+    if(!run||run.losses||healthOf(run.me)===0)return null;
     from.set(pose.x,pose.y,pose.z);
     const a=pose.lookYaw??pose.yaw,b=pose.lookPitch??pose.pitch;
     aim.set(Math.sin(a)*Math.cos(b),Math.sin(b),Math.cos(a)*Math.cos(b));
@@ -619,13 +745,19 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     readMouth(mouth);
     const nose=mouth.distanceTo(from);
     let best=null,score=Infinity;
-    for(const entry of prey.values()){
-      if(!entry.clear)continue;
+    for(const group of collections)for(const entry of group.values()){
+      const npc=entry.npc;
+      if(!entry.clear||(!npc&&(!avatarId(entry.id)||!(entry.hp>0)||entry.safeUntil>stamp||
+        run.protectedUntil>stamp||entry.inMeal||entry.actor.root.position.y>-.08)))continue;
       delta.copy(entry.actor.root.position).sub(from);
       const distance=delta.length(),front=aim.dot(delta)/Math.max(.001,distance);
+      // Deliberately aim at a player: a nearby friend outside the reticle
+      // cone is never auto-picked in place of the shoal.
+      if(!npc&&front<(distance<.5?.68:.83))continue;
       const limit=eel||!onStrikeStep?run.me.reach:
         Math.min(run.me.reach,nose+strokeReach(body)+.26*targetLength(entry)+.048);
       const inReach=distance<=limit&&(eel||front>-.06);
+      if(!npc&&!inReach)continue;
       if(eel&&inReach&&clearPulse){
         // Re-use very recent, stationary line-of-sight probes for the guide;
         // gameplay always re-checks the exact path on the actual keypress.
@@ -640,7 +772,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       entry.distance=distance;entry.inReach=inReach;
       // In reach beats far away. Prefer the reticle, with a small sticky
       // margin so equally near members of a shoal don't flicker on aim.
-      const cost=(inReach?0:1000)+distance*(1.25-.64*front)*(entry===focused?.9:1);
+      const cost=(inReach?0:1000)+distance*(1.25-.64*front)*(entry===focused?.9:1)*(npc?1:.68);
       if(cost<score){best=entry;score=cost;}
     }
     return best;
@@ -682,6 +814,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     projectedTags.length=tagBoxes.length=0;
     for(const entry of players.values()){
       const r=entry.actor.root;
+      if(entry.hp===0||!r.visible){entry.label.hidden=true;continue;}
       projected.copy(r.position);
       const d=camera.position.distanceTo(projected);
       projected.y+=.07+species[entry.species].length*r.scale.x/entry.base*.22;
@@ -740,7 +873,14 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
   function frame(dt,time){
     if(!visiting)return;
     const stamp=now();
-    for(const group of [players,prey])for(const entry of group.values())animateActor(entry,dt,time,stamp);
+    // Network motion follows elapsed presentation time, not the engine's
+    // 89ms physics cap. Catch-up after a stall is still spatially limited.
+    const motionDt=previousMotionFrame===null?dt:clamp((stamp-previousMotionFrame)*.001,.001,.19);
+    previousMotionFrame=stamp;
+    nightPacks.update(dt,time,camera.position);
+    const peerBlend=damp(11,motionDt);
+    for(const entry of players.values())animateActor(entry,dt,time,stamp,motionDt,peerBlend);
+    for(const entry of prey.values())animateActor(entry,dt,time,stamp,dt,peerBlend);
     if(!visiting.paused){
       visiting.gulpAge+=dt;visiting.releaseAge=Math.max(0,visiting.releaseAge-dt);
       animateCatch(dt,time);
@@ -750,7 +890,10 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
   }
   function ingest(run,result,action,pose=null,sentAt=null){
     const stamp=now(),me=result.me,old=run.me;
-    if(sentAt!==null)onClock?.(result.serverNow,sentAt,stamp);
+    if(sentAt!==null){
+      poseClock.observe(result.serverNow,sentAt,stamp);
+      onClock?.(result.serverNow,sentAt,stamp);
+    }
     if(action==="join"){
       run.visit=me.visit;run.seq=0;
       if(old){
@@ -764,11 +907,27 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       run.attack=null;run.releaseAge=run.releaseJaw=0;
     }
     run.me=me;run.losses=0;run.lastReply=stamp;
+    run.serverNow=Number.isSafeInteger(result.serverNow)?result.serverNow:0;
+    const hp=healthOf(me),h=hurtEvent(me.hurt);
+    run.protectedUntil=untilLocal(me.graceUntil,run.serverNow,stamp);
+    // The hurt timestamp gives the scheduled deadline while dead. The
+    // persistent me.respawnAt is the last actual birth and survives a lost ACK.
+    run.respawnAt=hp===0?untilLocal(h?.respawnAt,run.serverNow,stamp):0;
+    if(old&&hp>0&&Number.isSafeInteger(me.respawnAt)&&me.respawnAt>0&&me.respawnAt!==old.respawnAt)
+      me.respawned=true;
+    const fresh=h&&run.hurtKey!==hitKey(h)&&(hp===0||!run.serverNow||run.serverNow-h.at<2000);
+    if(fresh)run.hurtKey=hitKey(h);
+    if(hp===0){
+      run.attack=null;run.queued=null;run.gulpAge=2;run.releaseJaw=run.releaseAge=0;
+    }
+    if(hp!=null)onVitals(hp,me.maxHp,fresh?h:null,me.respawned===true);
+    const hit=action==="bite"?strikeAck(result.hit):null;
     run.online=Number.isSafeInteger(result.online)?Math.max(1,result.online):result.players.length+1;
-    if(action==="bite"&&Number.isFinite(result.gain)&&result.gain>0){
+    if(hit)acceptPlayerHit(hit);
+    else if(action==="bite"&&Number.isFinite(result.gain)&&result.gain>0){
       const eaten=prey.get(result.ate);
       capture(eaten,result.gain);
-    }else if(action==="bite")rejectStrike(run,"Добыча ускользнула");
+    }else if(action==="bite")rejectStrike(run,run.attack&&!run.attack.target.npc?"Игрок ушёл из-под укуса":"Добыча ускользнула");
     if(action==="join")warmNext(run);
     else if(old&&me.species!==old.species&&onStage){
       flow.end(run.change);
@@ -779,6 +938,8 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     if(old)onState(me,old,pose);
     syncActors(players,result.players,stamp,me);
     syncActors(prey,result.prey,stamp,me);
+    nightPacks.setSchools(result.piranhas);
+    joinObservedMeals();
     display.progress(me,run.online,false);
   }
   function schedule(run,delay){
@@ -796,7 +957,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     if(action!=="join"){
       const {x,y,z,yaw,pitch,speed}=pose;
       Object.assign(payload,{x,y,z,yaw:unit(yaw),pitch,speed:run.paused?0:speed,visit:run.visit,seq:++run.seq});
-      if(action==="bite")payload.preyId=queued.id;
+      if(action==="bite")payload[queued.peer?"target":"preyId"]=queued.id;
     }
     const ctrl=run.inFlight=new AbortController();
     run.claiming=action==="bite";
@@ -838,6 +999,12 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       flow.warm();
       const sentAt=now();
       const result=await request({a:"join",session},ctrl);
+      if(result.piranhas?.length)await nightPacks.prewarm(renderer,camera);
+      else if(!nightPacks.inspect().prepared){
+        const warm=()=>{if(visiting)nightPacks.prewarm(renderer,camera);};
+        if(globalThis.requestIdleCallback)globalThis.requestIdleCallback(warm,{timeout:1350});
+        else setTimeout(warm,350);
+      }
       if(ctrl!==pending||ctrl.signal.aborted){depart(session,result.me.visit);return false;}
       const run=visiting={session,seq:0,readyAt:0,losses:0,paused:false};
       display.active(true);
@@ -855,7 +1022,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }
   }
   function ready(run,stamp){
-    return !run.paused&&stamp>=run.readyAt&&!run.queued&&!run.attack&&!run.claiming&&
+    return healthOf(run.me)!==0&&!run.paused&&stamp>=run.readyAt&&!run.queued&&!run.attack&&!run.claiming&&
       run.gulpAge>=SWALLOW_TIME&&(!run.change||run.change.swapped);
   }
   function bite(){
@@ -866,10 +1033,10 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }
     const target=selectTarget(readPose(),true);
     if(!target?.inReach){ui.actionFeedback("Подплыви ближе к добыче",720);return;}
-    target.startle=.32;
+    if(target.npc)target.startle=.32;
     if(run.me.species===EEL||!onStrikeStep){
       run.readyAt=stamp+(run.me.species===EEL?2800:580);
-      run.queued={id:target.id,time:stamp};
+      run.queued={id:target.id,time:stamp,peer:!target.npc};
       schedule(run,0);
       if(run.me.species===EEL)return target.actor.root.position.clone();
     }else{
@@ -908,7 +1075,9 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     visiting=null;
     clearTimeout(run.timer);run.inFlight?.abort();run.moderating?.abort();cancelWarm(run);
     depart(run.session,run.visit);
-    removeAll();display.active(false);
+    nightPacks.setSchools([]);
+    nightPacks.update(.2,0);nightPacks.update(.2,0);
+    removeAll();poseClock.reset();display.active(false);
   }
   display.pending.addEventListener("cancel",()=>pending?.abort());
   function inspect(){
@@ -917,22 +1086,26 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const visible=group=>Array.from(group.values()).filter(e=>e.actor.root.visible).map(e=>{
       const {x,y,z}=e.actor.root.position;
       return {id:e.id,x,y,z,species:e.species,scale:e.scale,...(e.npc?{value:e.value}:{
-        nick:e.nick??e.label.textContent,rating:e.rating??null,role:e.role??"player"})};
+        nick:e.nick??e.label.textContent,rating:e.rating??null,role:e.role??"player",
+        hp:e.hp,maxHp:e.maxHp})};
     });
     const {xp,rating,level,species,scale,reach}=me;
-    return {online,xp,rating,level,species,scale,reach,seq,losses,paused,role:liveRole(),
-      players:visible(players),prey:visible(prey),targetId:focused?.id??null,
+    return {online,xp,rating,level,species,scale,reach,seq,losses,paused,role:liveRole(),piranhas:nightPacks.inspect(),
+      hp:healthOf(me),maxHp:me.maxHp??null,respawnIn:Math.max(0,(visiting.respawnAt-now())*.001),
+      players:visible(players),prey:visible(prey),targetId:focused?.id??null,targetIsPlayer:!!focused&&!focused.npc,
       canBite:ready(visiting,now())&&!losses&&!!focused&&focused.inReach,
       strike:visiting.attack?{age:visiting.attack.age,travel:visiting.attack.travel,
         held:visiting.attack.held,target:visiting.attack.target.id}:null,
-      meal:caught.map(e=>({age:e.age,scale:e.actor.root.scale.x,initialScale:e.size,id:e.id})),
+      meal:caught.map(e=>({age:e.age,scale:e.actor.root.scale.x,initialScale:e.size,id:e.id,player:!e.npc})),
       swallowing:caught.length,jaw:jaw(),nextReady:!!visiting.warm?.actor,
       transforming:visiting.change?{from:visiting.change.from,to:visiting.change.to,
         age:visiting.change.age,swapped:visiting.change.swapped}:null,
-      remoteFlows:Array.from(players.values()).filter(e=>e.change).length};
+      remoteFlows:Array.from(players.values()).filter(e=>e.change).length,networkMotion:poseClock.inspect()};
   }
   return {join,leave,bite,jaw,throat,strikeStep,setView,frame,inspect,moderate,
     get role(){return liveRole();},
+    get respawnIn(){return visiting?Math.max(0,(visiting.respawnAt-now())*.001):0;},
+    get protection(){return visiting?Math.max(0,(visiting.protectedUntil-now())*.001):0;},
     get scale(){
       const c=visiting?.change;
       return c&&!c.swapped?c.oldScale:visiting?.me.scale??1;

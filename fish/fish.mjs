@@ -1478,6 +1478,7 @@ varying vec3 vFishRig;
 varying vec3 vFishWorld;
 `;
 const fishColor=`
+if(dot(uMealPlane.xyz,uMealPlane.xyz)>.2&&dot(uMealPlane.xyz,vFishWorld)<uMealPlane.w)discard;
 float fishBody=1.-step(.45,abs(vFishRig.z-1.));
 float fishEye=1.-step(.45,abs(vFishRig.z-2.));
 float fishFlash=1.-step(.45,abs(vFishRig.z-3.));

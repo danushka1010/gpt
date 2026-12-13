@@ -1,4 +1,4 @@
-import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=34";
+import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=35";
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/room";
 const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, MAKO_TAG=0xf00000, WHALE_TAG=0xc00000, SAIL_TAG=0xb00000, ACTION_MASK=15;
@@ -133,100 +133,150 @@ function encode(x,clock,m=null){
     s:bound(x.speed*(fast?1/3.25:basic),0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex(tag|(Math.floor(clock)&(WRAP-1)&~ACTION_MASK)|actions),encodeMeta(x,m??{i:31,value:0,weather:0}),(x.species>=8?0:bound(x.species|0,0,7)&3),0,0,0]};
   return decode(v)?v:null;
 }
+// Monotone cubic tangents, shared by both adjacent segments. Choppy arrival
+// times never change these derivatives: samples live on the sender's clock.
+function monotoneTangent(left,right,lms,rms){
+  if(left*right<=0)return 0;
+  const w1=2*rms+lms,w2=rms+2*lms;
+  return (w1+w2)/(w1/left+w2/right);
+}
+const swimmerPace=m=>m.species===10?25.7:m.species===9?16.2:m.species===8?15.7:m.species===4?14.1:11.2;
 export class SwimmerTimeline {
-  constructor(){this.reset();}
-  reset(){this.samples=[];this.lastTick=-1;this.lastArrival=0;this.stream=0;this.offset=0;this.delay=150;this.cadence=150;this.jitter=0;this.lastDraw=null;this.playhead=NaN;this.display=null;this.duplicates=0;}
+  constructor(){
+    this.goal=[0,0,0];this.heading=[0,0,0];
+    this.reset();
+  }
+  reset(){
+    this.samples=[];this.lastTick=-1;this.lastArrival=0;this.stream=0;this.offset=0;
+    this.delay=118;this.cadence=155;this.jitter=0;this.lastDraw=null;this.playhead=NaN;
+    this.display=null;this.duplicates=0;
+  }
   push(s,at){
-    if(!s||!Array.isArray(s.p)||s.p.length!==3||!s.p.every((n,k)=>valid(n,k===1?-250:-POSITION_LIMIT,k===1?250:POSITION_LIMIT)))return false;
-    // A dead fish is hidden. Its successor starts a fresh track instead of
-    // being interpolated at high speed all the way back from the deep sea.
-    if(s.active&&!this.samples.at(-1)?.active&&this.samples.length)this.reset();
-    const last=this.samples.at(-1);
+    if(!s||!Number.isFinite(at)||!Number.isInteger(s.tick)||s.tick<0||s.tick>=WRAP||
+       ![s.yaw,s.pitch,s.speed].every(Number.isFinite)||!Array.isArray(s.p)||s.p.length!==3||
+       !s.p.every((n,k)=>valid(n,k===1?-250:-POSITION_LIMIT,k===1?250:POSITION_LIMIT)))return false;
+    let last=this.samples.at(-1);
     const delta=this.lastTick<0?0:((s.tick-this.lastTick+WRAP/2+WRAP)%WRAP)-WRAP/2;
     if(last&&delta<=0){this.duplicates++;return false;}
-    if(last&&delta>12000){this.stream=0;this.offset=at;this.samples.length=0;this.playhead=NaN;}
-    if(!last){this.stream=0;this.offset=at;}
-    else if(delta<=12000){
-      this.stream+=delta;
-      const gap=at-this.lastArrival;
-      const waiting=bound(Math.abs(gap-delta),0,480);
-      this.cadence=mix(this.cadence,bound(delta,80,620),.22);
-      this.jitter=mix(this.jitter,waiting,.22);
-      const buffer=bound(45+this.cadence*.70+this.jitter*.52,105,385);
-      this.delay=mix(this.delay,buffer,buffer>this.delay?.32:.19);
-      const adjustment=at-(this.stream+this.offset);
-      this.offset+=bound(adjustment*(adjustment<0?.24:.06),-52,17);
+    // An inactive avatar, or one already invisible for a long timeout, has
+    // no continuous trajectory to catch up to. Re-enter cleanly at its pose.
+    if(last&&(s.active&&!last.active||delta>12000||at-this.lastArrival>4800)){
+      this.reset();last=null;
     }
-    const t=this.samples.length?Math.max(this.samples.at(-1).t+1,this.stream+this.offset):at;
-    this.samples.push({...s,p:s.p.slice(),t});
-    if(this.samples.length>42)this.samples.shift();
+    if(!last){this.stream=0;this.offset=at;}
+    else{
+      this.stream+=delta;
+      const gap=Math.max(1,at-this.lastArrival);
+      this.cadence=mix(this.cadence,bound(delta,72,470),delta>this.cadence*1.55?.095:.22);
+      this.jitter=mix(this.jitter,bound(Math.abs(gap-delta)-9,0,290),.18);
+      // Slow and asymmetric PLL: a fast delivery reveals a smaller clock
+      // offset, but a one-off slow delivery doesn't move the whole stream.
+      const residual=at-(this.stream+this.offset);
+      this.offset+=residual<0?Math.max(-38,.29*residual):Math.min(gap*.0035,residual*.032);
+      const buffer=bound(25+this.cadence*.57+this.jitter*.68,80,295);
+      this.delay=mix(this.delay,buffer,buffer>this.delay?.30:.13);
+    }
+    let time=this.stream;
+    if(last?.active&&s.active&&delta<370&&s.speed>1&&Math.abs(last.speed-s.speed)<.065+s.speed*.026){
+      // Action flags quantize the sender clock in 16 ms steps. For an
+      // almost constant velocity, resolve some of that uncertainty from
+      // distance. Never move a timestamp by more than half a wire tick.
+      const travel=Math.hypot(s.p[0]-last.p[0],s.p[1]-last.p[1],s.p[2]-last.p[2]);
+      const duration=2000*travel/(last.speed+s.speed);
+      if(Math.abs(duration-delta)<17)time+=bound((last.t+duration-time)*.89,-7.5,7.5);
+    }
+    this.samples.push({...s,p:s.p.slice(),t:time});
+    if(this.samples.length>38)this.samples.shift();
     this.lastTick=s.tick;this.lastArrival=at;
     return true;
   }
   sample(now,dt){
-    const b=this.samples;
-    if(!b.length)return null;
-    const latest=b.at(-1);
-    const standard=latest.species===10?25.7:latest.species===9?16.2:latest.species===8?15.7:latest.species===4?14.1:11.2;
-    const pace=latest.extended?bound(latest.speed*1.11,standard,55):standard;
+    const b=this.samples,latest=b.at(-1);
+    if(!latest)return null;
     if(!latest.active)return {...latest,visible:false};
-    if(!this.display)this.display={p:b[0].p.slice(),yaw:b[0].yaw,pitch:b[0].pitch,speed:0};
-    const wantTime=now-this.delay;
-    // Game physics caps its dt to stay stable on weak GPUs. Network time
-    // cannot use that cap or the remote fish falls further behind each frame.
-    const ms=bound(this.lastDraw===null?dt*1000:now-this.lastDraw,.1,200);
+    const q=this.display??={p:b[0].p.slice(),yaw:b[0].yaw,pitch:b[0].pitch,speed:0,vx:0,vy:0,vz:0,turn:0};
+    const elapsedDraw=this.lastDraw===null?1000*dt:now-this.lastDraw;
+    const ms=bound(elapsedDraw,.1,250),seconds=ms*.001;
     this.lastDraw=now;
-    if(Number.isFinite(this.playhead)){
-      const advance=ms*bound(1+(wantTime-this.playhead-ms)/300,.40,1.90);
-      // After a tab stall use a fresh target, but still move the *fish*
-      // only by the limited world-space step below.
-      this.playhead=Math.max(wantTime-155,this.playhead+advance);
-    }else this.playhead=wantTime;
-    const drawTime=this.playhead;
-    let goal={...b[0],p:b[0].p.slice()};
-    let i=1;
-    while(i<b.length&&b[i].t<drawTime)i++;
-    if(i<b.length && drawTime>=b[i-1].t){
-      const a=b[i-1], z=b[i], d=Math.max(1,z.t-a.t), t=bound((drawTime-a.t)/d,0,1);
-      const prev=b[i-2]??a, next=b[i+1]??z;
-      const time0=Math.max(1,z.t-prev.t),time1=Math.max(1,next.t-a.t);
-      goal.p=a.p.map((v,j)=>{
-        const jump=z.p[j]-v;
-        const safeTangent=x=>jump===0||Math.sign(x)!==Math.sign(jump)?0:Math.sign(jump)*Math.min(Math.abs(x),2*Math.abs(jump));
-        const m=safeTangent((z.p[j]-prev.p[j])*d/time0), n=safeTangent((next.p[j]-a.p[j])*d/time1);
-        const t2=t*t,t3=t2*t;
-        return bound((2*t3-3*t2+1)*v+(t3-2*t2+t)*m+(-2*t3+3*t2)*z.p[j]+(t3-t2)*n,Math.min(v,z.p[j]),Math.max(v,z.p[j]));
-      });
-      goal.yaw=angleMix(a.yaw,z.yaw,t);goal.pitch=mix(a.pitch,z.pitch,t);goal.speed=mix(a.speed,z.speed,t);
-    } else if(i===b.length && drawTime>=latest.t){
-      goal={...latest,p:latest.p.slice()};
-      const a=b[b.length-2];
-      if(a){
-        const horizon=bound(this.cadence*.88,105,260);
-        const elapsed=bound(drawTime-latest.t,0,horizon);
-        const d=Math.max(58,latest.t-a.t),e=elapsed*(1-.42*elapsed/horizon);
-        const dv=latest.p.map((p,j)=>(p-a.p[j])*1000/d);
-        const scale=Math.min(1,(latest.extended?pace:latest.species===10?25.5:latest.species===9?19.8:latest.species===8?15.2:latest.species===4?14:12.2)/(Math.hypot(...dv)||1));
-        for(let j=0;j<3;j++)goal.p[j]+=dv[j]*scale*e/1000;
-        if(elapsed>=horizon)goal.speed*=Math.exp(-(drawTime-latest.t-horizon)/145);
+    const sourceNow=now-this.offset,want=sourceNow-this.delay;
+    if(!Number.isFinite(this.playhead))this.playhead=want;
+    else{
+      const diverge=want-(this.playhead+ms);
+      // No time reversals from bursty requests. On a sleeping/tabbed
+      // connection the position still catches up through the speed bound.
+      this.playhead=Math.max(want-170,this.playhead+ms*bound(1+diverge/215,.72,1.36));
+    }
+    const draw=this.playhead,goal=this.goal,motion=this.heading;
+    const standard=swimmerPace(latest),pace=latest.extended?bound(latest.speed*1.14,standard,55):standard;
+    let yaw=latest.yaw,pitch=latest.pitch,speed=latest.speed;
+    motion[0]=motion[1]=motion[2]=0;
+    let i=b.length-1;
+    while(i>0&&b[i-1].t>draw)i--;
+    if(draw<b[0].t){
+      for(let j=0;j<3;j++)goal[j]=b[0].p[j];
+      yaw=b[0].yaw;pitch=b[0].pitch;speed=b[0].speed;
+    }else if(draw<latest.t&&i>0){
+      const a=b[i-1],z=b[i],prev=b[i-2]??a,next=b[i+1]??z;
+      const d=Math.max(16,z.t-a.t),p=bound((draw-a.t)/d,0,1),p2=p*p,p3=p*p2;
+      const head=Math.max(16,a.t-prev.t),tail=Math.max(16,next.t-z.t);
+      for(let j=0;j<3;j++){
+        const start=a.p[j],end=z.p[j],v=(end-start)/d;
+        const v0=a===prev?v:monotoneTangent((start-prev.p[j])/head,v,head,d);
+        const v1=z===next?v:monotoneTangent(v,(next.p[j]-end)/tail,d,tail);
+        goal[j]=start+(-2*p3+3*p2)*(end-start)+(p3-2*p2+p)*v0*d+(p3-p2)*v1*d;
+        motion[j]=1000*((-6*p2+6*p)*(end-start)/d+(3*p2-4*p+1)*v0+(3*p2-2*p)*v1);
+      }
+      yaw=angleMix(a.yaw,z.yaw,p);pitch=mix(a.pitch,z.pitch,p);speed=mix(a.speed,z.speed,p);
+    }else{
+      for(let j=0;j<3;j++)goal[j]=latest.p[j];
+      const prev=b.at(-2);
+      if(prev){
+        const d=Math.max(48,latest.t-prev.t),ahead=draw-latest.t;
+        const coast=bound(this.cadence*.88,66,210),fade=bound(this.cadence*.84+60,125,280);
+        const e=bound((ahead-coast)/fade,0,1),e2=e*e,e3=e2*e;
+        // Integral of a smoothstep fade. Constant close prediction avoids
+        // slowing down every frame during ordinary 150–300 ms packet gaps.
+        const travel=Math.min(ahead,coast)+fade*(e-e3+.5*e3*e),rest=1-3*e2+2*e3;
+        let vx=(latest.p[0]-prev.p[0])*1000/d,vy=(latest.p[1]-prev.p[1])*1000/d,vz=(latest.p[2]-prev.p[2])*1000/d;
+        let cap=pace+.55;
+        if(latest.speed<.1&&prev.speed<.12)cap=.21;
+        const shrink=Math.min(1,cap/(Math.hypot(vx,vy,vz)||1));
+        vx*=shrink;vy*=shrink;vz*=shrink;
+        yaw+=bound(unitAngle(latest.yaw-prev.yaw)*Math.min(1.32,travel/d),-.41,.41);
+        pitch=bound(pitch+bound((latest.pitch-prev.pitch)*Math.min(1.15,travel/d),-.23,.23),-Math.PI/2,Math.PI/2);
+        // Small turn prediction avoids both an angular freeze on the last
+        // packet and wildly extrapolated turns through the terrain.
+        const half=.5*unitAngle(yaw-latest.yaw),c=Math.cos(half),s=Math.sin(half);
+        const dx=vx*c+vz*s,dz=vz*c-vx*s;
+        goal[0]+=dx*travel*.001;goal[1]+=vy*travel*.001;goal[2]+=dz*travel*.001;
+        motion[0]=dx*rest;motion[1]=vy*rest;motion[2]=dz*rest;
+        speed*=rest;
       }
     }
-    const q=this.display;
-    const dx=goal.p.map((v,j)=>v-q.p[j]), d=Math.hypot(...dx);
-    // Hard bound applies after initial fade-in even after long losses:
-    // never assign a live actor a received position directly.
-    const seconds=ms*.001, smoothing=1-Math.exp(-seconds*25);
-    const ordinary=pace;
-    const catchup=bound((d-ordinary*.16)*1.65,0,6.4);
-    const maxStep=(ordinary+catchup)*seconds;
-    const share=Math.min(smoothing,maxStep/(d||1));
-    q.p=q.p.map((v,j)=>v+dx[j]*share);
-    const maxTurn=7.35*seconds;
-    q.yaw+=bound(unitAngle(goal.yaw-q.yaw)*smoothing,-maxTurn,maxTurn);
-    q.pitch+=bound((goal.pitch-q.pitch)*smoothing,-maxTurn*.8,maxTurn*.8);
-    q.speed=mix(q.speed,goal.speed,smoothing);
-    while(b.length>4&&b[2].t<drawTime-500)b.shift();
-    return {...q,p:q.p.slice(),species:latest.species,visible:now-this.lastArrival<4800};
+    let dx=goal[0]-q.p[0],dy=goal[1]-q.p[1],dz=goal[2]-q.p[2];
+    const travelSpeed=Math.hypot(...motion);
+    if(travelSpeed>.95){
+      // Recover from a small prediction error without a backwards snap
+      // while fresh position samples still agree the swimmer goes forward.
+      const project=(dx*motion[0]+dy*motion[1]+dz*motion[2])/travelSpeed;
+      if(project<0&&project>-Math.min(1.8,.24+.11*pace)&&latest.speed>.65){
+        const gently=.81*project/travelSpeed;
+        dx-=motion[0]*gently;dy-=motion[1]*gently;dz-=motion[2]*gently;
+      }
+    }
+    const d=Math.hypot(dx,dy,dz),smoothing=1-Math.exp(-seconds*(19+Math.min(10,this.jitter*.19)));
+    const correction=bound((d-pace*.115)*1.74,0,7.1),share=Math.min(smoothing,(pace+correction)*seconds/(d||1));
+    q.p[0]+=dx*share;q.p[1]+=dy*share;q.p[2]+=dz*share;
+    const stepX=dx*share/seconds,stepY=dy*share/seconds,stepZ=dz*share/seconds;
+    const deriv=1-Math.exp(-seconds*13);
+    q.vx=mix(q.vx,stepX,deriv);q.vy=mix(q.vy,stepY,deriv);q.vz=mix(q.vz,stepZ,deriv);
+    const maxTurn=7.35*seconds,yawStep=bound(unitAngle(yaw-q.yaw)*smoothing,-maxTurn,maxTurn);
+    q.yaw+=yawStep;q.turn=mix(q.turn,yawStep/seconds,deriv);
+    q.pitch+=bound((pitch-q.pitch)*smoothing,-maxTurn*.8,maxTurn*.8);
+    q.speed=mix(q.speed,speed,smoothing);
+    q.species=latest.species;q.visible=now-this.lastArrival<4800;
+    while(b.length>4&&b[2].t<draw-480)b.shift();
+    return q;
   }
 }
 
@@ -310,7 +360,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   let adminOut=null,adminSerial=0,lastAdmin=-1,powersOut=null,powersSerial=0,lastPowers=-1;
   let grant=false,leased=false,grantSent=0,grantEpoch=0;
   let guestWeatherOut=null,guestWeatherSeq=0,lastGuestWeather=-1,metaFrame=0;
-  let roomZero=0,worldOffset=null,lastWorldStamp=-1,unwrapped=0;
+  let roomZero=0,worldOffset=null,worldTarget=null,worldRead=0,lastWorldStamp=-1,unwrapped=0;
   let siteOut=null,siteIn=null,siteAck=0,siteSeq=0;
   let hide=freshHide();
   const ecologyOut=[],seenEcology=new Map();
@@ -326,7 +376,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     lastTick="";remoteWeather=-1;incoming.reset();lifeFrame=0;lifeKey="";woundDue=false;adminOut=null;lastAdmin=-1;powersOut=null;lastPowers=-1;
     const hadAdmin=grant||leased;
     grant=leased=false;grantSent=metaFrame=grantEpoch=0;guestWeatherOut=null;lastGuestWeather=-1;
-    ecologyOut.length=0;seenEcology.clear();worldOffset=null;lastWorldStamp=-1;unwrapped=0;
+    ecologyOut.length=0;seenEcology.clear();worldOffset=worldTarget=null;worldRead=0;lastWorldStamp=-1;unwrapped=0;
     if(hadAdmin)onAdminAccess(false);
     if(remoteNick){remoteNick="";onProfile("");}
   }
@@ -449,13 +499,19 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     }
     lastWorldStamp=stamp;
     const guess=unwrapped+72-now;
-    if(worldOffset===null)worldOffset=guess;
-    else worldOffset+=bound((guess-worldOffset)*.17,-28,28);
+    if(worldOffset===null){worldOffset=worldTarget=guess;worldRead=now;}
+    else worldTarget+=bound((guess-worldTarget)*.17,-28,28);
   }
   function worldTime(){
     if(!room)return null;
-    if(role==="host")return Math.max(0,performance.now()-roomZero)*.001;
-    return worldOffset===null?null:Math.max(0,performance.now()+worldOffset)*.001;
+    const now=performance.now();
+    if(role==="host")return Math.max(0,now-roomZero)*.001;
+    if(worldOffset===null)return null;
+    // A new packet may move the time estimate, not the water in one frame.
+    // This bound also makes the visible clock monotone through RTT spikes.
+    const dt=Math.max(0,now-worldRead);worldRead=now;
+    worldOffset+=bound((worldTarget-worldOffset)*(1-Math.exp(-dt*.0058)),-.135*dt,.135*dt);
+    return Math.max(0,now+worldOffset)*.001;
   }
   function hideSupported(){return !!(room&&linked&&hide.supported);}
   function hideRound(cfg){
@@ -522,7 +578,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
       // A waiting host polls slowly. Its first cached pose may be nearly
       // a second old. This is our first known post-connection clock sample.
       if(!hide.supported&&role==="guest"&&lastWorldStamp===a.tick)
-        worldOffset=Math.max(worldOffset,unwrapped+72-now);
+        worldTarget=Math.max(worldTarget,unwrapped+72-now);
       if(!hide.supported){hide.supported=true;onHideSupport(true);}
       return;
     }
@@ -688,7 +744,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
           if(role==="guest"&&a.meta&&a.meta.weather!==remoteWeather){
             remoteWeather=a.meta.weather;onWeather(remoteWeather);
           }
-          onRemote(a,performance.now());
+          onRemote(a,now);
           readHide(a,now);
           readSite(a.meta);
           if((role==="guest"||role==="host"&&grant)&&a.meta?.i===28){
@@ -717,7 +773,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
       // Keep one request in flight. RTT counts as part of the poll period;
       // do not spend another full period waiting after a slow response.
       const rtt=performance.now()-started;
-      timerFor(id,connected?(outbound?.active?bound(155-rtt,56,132):180):920);
+      timerFor(id,connected?(outbound?.active?bound(148-rtt,26,125):180):920);
     }catch(e){
       if(id!==serial)return;
       if(e.code==="closed"||e.code==="version"||++fails>=5){fail(messages[e.code]||"Связь с комнатой прервалась.");return;}

@@ -2595,6 +2595,11 @@ function roamingShoals(T,scene,floor,canSwim,quake){
   school.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(school);
   return (camera,t,low,dt,swimmer,otherSwimmer,vision=0)=>{
+    // The public world draws its own server-owned fish and already
+    // rejected every member of this local school at the end of the loop.
+    if(school.userData.suspendPublic){
+      school.visible=false;school.count=0;return;
+    }
     let n=0;
     const cam=camera.position,p=swimmer?.position,proj=camera.projectionMatrix?.elements;
     const room=otherSwimmer!==undefined,q=otherSwimmer?.position;

@@ -1,4 +1,4 @@
-import {fishRigScale} from "./fish.mjs?v=33";
+import {fishRigScale} from "./fish.mjs?v=35";
 // Solid core in local metres [forward +Z, coral radius, floor clearance,
 // lateral offset, up]. This is a movement envelope, NOT bite or camera range.
 // Keep the head and trunk; the animated tail, fins, ray wings, sail and bill
@@ -53,13 +53,20 @@ export function makeContacts(T,reef){
   const skin=hull(),trial=hull(),wall={nx:0,nz:0,contact:false,hold:0,tx:0,tz:0,ax:0,az:0,speed:0,x:0,z:0};
   let origin,posedType=-1,posedYaw=0,posedPitch=0,posedRoll=0,posedGrowth=1;
   let stepLimit=.13,normalRadius=.104;
+  // The bisection and tangent search can re-check the same original hull
+  // point many times. Its clearance is constant at a given pose and origin.
+  const escapeCache=new Uint8Array(Math.max(...profiles.map(parts=>parts.length)));
+  let escapeX=NaN,escapeY=0,escapeZ=0;
+  function expireEscape(){escapeX=NaN;}
   function axes(yaw,pitch,roll){
     const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     const sr=Math.sin(roll),cr=Math.cos(roll);
     f.set(sy*cp,sp,cy*cp);r.set(cy*cr-sy*sp*sr,cp*sr,-sy*cr-cy*sp*sr);
   }
   function pose(type,yaw,pitch,roll=0,growth=1){
+    if(type===posedType&&yaw===posedYaw&&pitch===posedPitch&&roll===posedRoll&&growth===posedGrowth)return;
     posedType=type;posedYaw=yaw;posedPitch=pitch;posedRoll=roll;posedGrowth=growth;
+    expireEscape();
     // Preserve contact through narrow branch tips even when a minnow
     // travels several body lengths in a frame. A fixed 13 cm chord could
     // jump a whole coral, and a wide normal probe would see both banks.
@@ -73,7 +80,7 @@ export function makeContacts(T,reef){
   // player never own the local movement budget, even at spawn or mid-leap.
   // Keep the legacy hooks for clients with an older cached main module:
   // accept every dynamic step and leave network interpolation untouched.
-  function begin(p){origin=p;}
+  function begin(p){origin=p;expireEscape();}
   function fraction(){return 1;}
   function finish(){}
   // All checks use the same floor triangles, arch, wreck and coral lookup
@@ -83,8 +90,16 @@ export function makeContacts(T,reef){
     for(let i=0;i<h.n;i++){
       const s=h.parts[i],pad=s.w,gap=s.h;
       if(!reef.canSwim(x+s.x,y+s.y,z+s.z,pad,gap)){
-        const old=skin.parts[i];
-        if(reef.canSwim(origin.x+old.x,origin.y+old.y,origin.z+old.z,pad,gap))return s;
+        if(origin.x!==escapeX||origin.y!==escapeY||origin.z!==escapeZ){
+          escapeX=origin.x;escapeY=origin.y;escapeZ=origin.z;escapeCache.fill(0);
+        }
+        let state=escapeCache[i];
+        if(!state){
+          const old=skin.parts[i];
+          state=reef.canSwim(escapeX+old.x,escapeY+old.y,escapeZ+old.z,pad,gap)?2:1;
+          escapeCache[i]=state;
+        }
+        if(state===2)return s;
       }
     }
     return null;
