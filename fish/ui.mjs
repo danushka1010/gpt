@@ -1,4 +1,4 @@
-import {hideRules} from "./hide-game.mjs?v=26";
+import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=27";
 
 // These five hand-drawn profile plates follow the mesh order in fish.mjs.
 const species = [
@@ -257,8 +257,7 @@ export function createUI(callbacks={}) {
   let hideState={}, hideStamp="", blindTotal=18, hideError="";
   const seconds=value=>Math.max(0,Math.ceil(Number(value)||0));
   const clock=value=>Math.floor(seconds(value)/60)+":"+String(seconds(value)%60).padStart(2,"0");
-  const metres=value=>Number(value.toFixed(1)).toString().replace(".",",");
-  const square=value=>metres(value)+" × "+metres(value)+" м";
+  const diameter=value=>"Ø "+Math.round(value)+" м";
   function hidePreview(){
     const s=hideState;
     if(!s.connected)return;
@@ -284,7 +283,7 @@ export function createUI(callbacks={}) {
         const length=hideHider.value==="host"?s.selfLength:s.peerLength;
         if(Number.isFinite(length)){
           const rules=hideRules(length);
-          status="Поиск "+clock(rules.seekSeconds)+" · Первое сужение до "+square(rules.sizes[1]);
+          status="Поиск "+clock(rules.seekSeconds)+" · Первое сужение до "+diameter(rules.sizes[1]);
         }
       }
     }
@@ -311,13 +310,13 @@ export function createUI(callbacks={}) {
     hideState=s;
     if(!s.connected&&!s.active&&s.phase!=="end"&&!prev.connected&&!prev.active&&prev.phase!=="end")return;
     const stamp=[view,s.connected,s.supported,s.host,s.eligible,s.active,s.phase,s.role,s.remaining,
-      s.side,s.nextShrink,s.outside,s.damageRate,s.winner,s.reason,s.blind,s.hiderRole,
+      Math.round(s.side),s.nextShrink,s.outside,s.damageRate,s.winner,s.reason,s.blind,s.hiderRole,
       s.selfLength,s.peerLength,touchQuery.matches,s.peerName].join("|");
     if(hideStamp===stamp)return;
     hideStamp=stamp;
     const running=!!s.active, done=!running&&s.phase==="end", seeker=s.role==="seeker";
     const ready=s.phase==="ready", hiding=s.phase==="hide", blind=running&&(s.blind||seeker&&(ready||hiding));
-    const side=square(Number.isFinite(s.side)?s.side:60), time=clock(s.remaining);
+    const side=diameter(Number.isFinite(s.side)?s.side:HIDE_DIAMETER), time=clock(s.remaining);
     const bite=$("biteBtn"), tag=running&&seeker;
     if(running&&!prev.active){
       if(weatherDialog.open)weatherDialog.close();

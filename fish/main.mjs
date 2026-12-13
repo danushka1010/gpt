@@ -1,9 +1,9 @@
-import {hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=26";
+import {HIDE_DIAMETER,hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=27";
 import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=25";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=25";
-import {createUI} from "./ui.mjs?v=26";
+import {createUI} from "./ui.mjs?v=27";
 import {installOptics} from "./optics.mjs?v=25";
 import {makeSplashes} from "./splash.mjs?v=13";
 import {makeSediment} from "./sediment.mjs?v=10";
@@ -13,7 +13,7 @@ import {makePredator} from "./predator.mjs?v=25";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
 import {makeContacts} from "./contact.mjs?v=25";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=26";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=27";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");
@@ -213,7 +213,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=26"),import("./fish.mjs?v=25")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=27"),import("./fish.mjs?v=25")]);
   rigScale=fishRigScale;
   for(let i=0;i<SPECIES_COUNT;i++){
     const f=rigScale(i);
@@ -226,7 +226,10 @@ async function setup(){
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
   scene=new T.Scene();camera=new T.PerspectiveCamera(49,1,.08,310);
   reef=createReef(T,scene);
-  const contacts=makeContacts(T,reef),energy=makeEnergy();
+  const hideRockFree=(x,y,z,gap=.025)=>reef.hideRockTop(x,z,y-gap)+gap<y;
+  const roundSwimOpen=(x,y,z,pad,gap)=>reef.canSwim(x,y,z,pad,gap)&&
+    (!hideActive||hideRockFree(x,y,z,clamp((gap??.10)*.42,.012,.21)));
+  const contacts=makeContacts(T,{canSwim:roundSwimOpen}),energy=makeEnergy();
   installOptics(T,scene,reef);
   const barrel=makeGrowthBarrel(T,scene,reef),quake=makeQuake(T,scene,reef,{context:()=>audio,isAudible:()=>options.sound&&mode==="play"});
   let mutant=1,swimPower=1,selfPowers=neutralPowers(),noticedBarrel=false,noticedGrowth=false;
@@ -721,7 +724,7 @@ async function setup(){
   // Body sections check the rest of the fish against the physical geometry.
   const playerGap=clear=>clamp(clear*.45,.16*rigScale(options.fish),.48);
   const playerPad=clear=>clamp(clear*.10,.045*rigScale(options.fish),.105);
-  const playerOpen=(x,y,z,clear)=>reef.canSwim(x,y,z,playerPad(clear),playerGap(clear));
+  const playerOpen=(x,y,z,clear)=>roundSwimOpen(x,y,z,playerPad(clear),playerGap(clear));
   function strikeSolid(nx,nz,x,z,part){
     // Only a new encounter counts. Pressing against the same wall cannot
     // retrigger the brake or drain HP, even after the damage timer expires.
@@ -761,7 +764,7 @@ async function setup(){
     // Only dry ground is a shoreline limit. A metre of draw-ahead clearance
     // above the tide used to act like a wall even with water ahead.
     const swimOK=(x,z)=>reef.height(x,z)<level(x,z)-.035&&playerOpen(x,p.y,z,clear)&&
-      ((manualPassage&&clearArchLine(x,p.y,z,x-p.x,z-p.z))||contacts.clearStep(x,p.y,z));
+      ((!hideActive&&manualPassage&&clearArchLine(x,p.y,z,x-p.x,z-p.z))||contacts.clearStep(x,p.y,z));
     const was=Math.hypot(velocity.x,velocity.z);
     gliding=contacts.slide(velocity,steer,dt,swimOK,strikeSolid);
     const hit=gliding?contacts.wallNormal?.():null;
@@ -1159,7 +1162,7 @@ async function setup(){
   onIslets=site=>{
     if(!hideActive&&(inRoom||mode==="lobby")&&lobby.hasRoom())placeNearbyIslets(site,mode==="play",true);
   };
-  const hideArena=makeHideArena(T,scene,reef);
+  const hideArena=makeHideArena(T,scene);
   const tagSelf=v(),tagVector=v(),tagDirection=v();
   const hideSides=Object.freeze(["host","guest"]);
   let hideRound=null,hideSerial=0,hidePost=null,hideAimUntil=-Infinity,hideAimYaw=0,hideAimPitch=0;
@@ -1171,10 +1174,10 @@ async function setup(){
     for(let i=0;i<49;i++){
       const reach=i?2.55*Math.sqrt(i):0,angle=i*2.399963;
       const dx=reach*Math.sin(angle),dz=direction*9.25+reach*Math.cos(angle);
-      if(Math.max(Math.abs(dx),Math.abs(dz))>24)continue;
+      if(Math.hypot(dx,dz)>HIDE_DIAMETER*.40)continue;
       const x=cfg.x+dx,z=cfg.z+dz,sea=level(x,z),floor=reef.height(x,z);
       const y=Math.max(sea-4.3,floor+clear+1.28);
-      if(y<sea-.78&&isFree(x,y,z,clear))return {x,y,z,yaw:Math.atan2(cfg.x-x,cfg.z-z)};
+      if(y<sea-.78&&isFree(x,y,z,clear)&&hideRockFree(x,y,z,clear))return {x,y,z,yaw:Math.atan2(cfg.x-x,cfg.z-z)};
     }
     return null;
   }
@@ -1216,7 +1219,7 @@ async function setup(){
     const rules=hideRules(lengths[cfg.species]??lengths[options.fish]);
     hidePost=null;hideActive=hideLocked=true;
     hideRound={cfg,rules,hp:{host:100,guest:100},localRate:0,lastT:null,
-      state:{phase:"ready",remaining:Math.max(1,Math.ceil(cfg.startAt-(lobby.worldTime()??cfg.startAt))),size:60,nextShrink:null},
+      state:{phase:"ready",remaining:Math.max(1,Math.ceil(cfg.startAt-(lobby.worldTime()??cfg.startAt))),size:HIDE_DIAMETER,nextShrink:null},
       blind:netRole!==cfg.hider,tagAt:-Infinity,barrelVisible:barrel.root.visible};
     refreshVision();
     resetRoomEvent();quake.clear();apex.clear();sand.clear();splashes.clear?.();
@@ -1243,7 +1246,7 @@ async function setup(){
       cfg.x=Math.round(p.x+d*Math.sin(angle));cfg.z=Math.round(p.z+d*Math.cos(angle));
       if(hideSafeSeat(cfg,"host",options.fish)&&hideSafeSeat(cfg,"guest",remotePose.species)){viable=true;break;}
     }
-    if(!viable){ui.notify("Для поля 60×60 м нужен свободный участок воды",2450);return false;}
+    if(!viable){ui.notify("Для зоны диаметром 100 м нужен свободный участок воды",2450);return false;}
     const sent=lobby.hideRound?.(cfg);
     if(!sent){ui.notify("Не удалось запустить раунд. Попробуй ещё раз",2200);return false;}
     hideSerial=sent.roundId;
@@ -1258,7 +1261,7 @@ async function setup(){
     if(!Number.isFinite(now))return;
     const before=r.state.phase;
     const pending=now<r.cfg.startAt;
-    r.state=pending?{phase:"ready",remaining:Math.max(1,Math.ceil(r.cfg.startAt-now)),size:60,nextShrink:null}:hideSnapshot(r.rules,r.cfg.startAt,now);
+    r.state=pending?{phase:"ready",remaining:Math.max(1,Math.ceil(r.cfg.startAt-now)),size:HIDE_DIAMETER,nextShrink:null}:hideSnapshot(r.rules,r.cfg.startAt,now);
     const phase=r.state.phase;
     r.blind=netRole!==r.cfg.hider&&(phase==="hide"||pending);
     const locked=pending||r.blind||phase==="end"||r.hp[netRole]<=0;
@@ -1266,6 +1269,11 @@ async function setup(){
     hideLocked=locked;
     if(before!==phase){lastStats="";keys.clear();showHideStatus();}
     const elapsed=r.lastT===null?0:clamp(now-r.lastT,0,.26);r.lastT=now;
+    const rock=reef.hideRockTop(p.x,p.z,p.y);
+    if(rock>p.y+.012){
+      p.y=rock+.045;lastPosition.copy(p);
+      velocity.y=Math.max(0,velocity.y);stroke.y=Math.max(0,stroke.y);
+    }
     const signed=hideMargin(p.x,p.z,r.cfg.x,r.cfg.z,r.state.size);
     const prev=r.localRate??0;r.localRate=pending||phase==="end"?0:hideDamageRate(signed);
     if(r.localRate!==prev)showHideStatus();
@@ -1291,7 +1299,7 @@ async function setup(){
       }
     }
     if(r.hp[netRole]<=0)hideLocked=true;
-    hideArena.update(r.cfg.x,r.cfg.z,r.state.size,now,r.localRate>0);
+    hideArena.update(r.cfg.x,r.cfg.z,r.state.size,now);
   }
   function canHideTag(origin,yaw,angle,target){
     if(!hideRound||!Number.isFinite(yaw)||!Number.isFinite(angle))return false;
@@ -1305,7 +1313,7 @@ async function setup(){
     const steps=Math.max(2,Math.ceil(d/.19));
     for(let i=1;i<steps;i++){
       const f=i/steps;
-      if(!reef.canSwim(origin.x+tagVector.x*f,origin.y+tagVector.y*f,origin.z+tagVector.z*f,.03,.045))return false;
+      if(!roundSwimOpen(origin.x+tagVector.x*f,origin.y+tagVector.y*f,origin.z+tagVector.z*f,.03,.045))return false;
     }
     return true;
   }
@@ -1512,7 +1520,9 @@ async function setup(){
           p.x=tx;p.z=tz;gliding=false;
         }else {velocity.x*=.36;velocity.z*=.36;}
       }else moveHorizontal(dt,clearance);
-      p.y=ny;velocity.y=travel<1?-.1:velocity.y-10.1*dt;
+      if(hideActive&&!hideRockFree(p.x,ny,p.z,Math.min(.21,belly))){
+        p.copy(lastPosition);velocity.multiplyScalar(.40);velocity.y=0;airborne=false;
+      }else {p.y=ny;velocity.y=travel<1?-.1:velocity.y-10.1*dt;}
       velocity.x*=Math.exp(-.09*dt);velocity.z*=Math.exp(-.09*dt);
       const sea=level(p.x,p.z),terrain=reef.height(p.x,p.z);
       let stripBottom=-Infinity;
@@ -2072,6 +2082,7 @@ async function setup(){
         p.set(x,y,z);velocity.set(Math.sin(yaw)*1.2,-.5,Math.cos(yaw)*1.2);resetMotion();
         heading=cameraMouse.yaw=yaw;cameraMouse.pitch=0;airborne=airCrossed=true;grounded=onStrand=settlingDraft=false;strandFold=0;snapCamera=true;return true;
       },
+      rockTop:(x,z)=>reef.hideRockTop(x,z),
       sandAt:(x,z)=>({level:reef.height(x,z),sand:reef.sandAt(x,z)}),
       usableSand:(x,z)=>{const y=reef.height(x,z)+.89;return isFree(x,y,z)&&sand.canStir(x,y,z,1.6)?[x,y,z]:null;},
       reefHit:(origin,direction,reach)=>bites.pickReef(origin,direction,reach),

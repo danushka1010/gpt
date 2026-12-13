@@ -254,10 +254,10 @@ function sitePacket(x,z,yaw,seq){
 // cannot be admin commands; 40960+ is above all islet ACKs. Slot 30:
 // 57344+ is past islet #7. Guest receipts and tags occupy the gap between
 // self powers and grants in 31. The relay and regular pose cadence stay put.
-const HIDE_PARITY=8192,HIDE_RESULT=12288,HIDE_HELLO=0x3f1a,HIDE_ECHO=0x3f1b,
+const HIDE_PARITY=8192,HIDE_RESULT=12288,HIDE_HELLO=0x3f1c,HIDE_ECHO=0x3f1d,
       HIDE_WORD=40960,HIDE_TAIL=57344,HIDE_ACK=5120,HIDE_DONE=5632,HIDE_MISSING=5888,HIDE_TAG=6144;
 const HIDE_WINNERS=["seeker","hider","none"],HIDE_REASONS=["tag","timeout","cancel","left","zone"];
-const hideChecksum=w=>crc16(encoder.encode(w.slice(0,7).join("/")))&32767;
+const hideChecksum=w=>crc16(encoder.encode("round-ring/"+w.slice(0,7).join("/")))&32767;
 const hideReceipt=(id,digest)=>HIDE_ACK+id+((digest&1)<<8);
 function hidePacket(cfg,now){
   const {roundId,hider,species,x,z,startAt}=cfg??{};

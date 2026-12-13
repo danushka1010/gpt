@@ -1352,6 +1352,54 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
     return cells.get(id);
   }
   const obstacles=new Map(),corals=new Map(),coralUnit=2.5,coralStride=2097152;
+  // Rubble was decorative in free swim. For hide-and-seek index the same
+  // triangles that are drawn, rather than adding oversized invisible spheres.
+  const rocksByCell=new Map(),rockCell=2;
+  const rockKey=(i,j)=>i+j*4194304;
+  function installHideRocks(batch){
+    const handles=[];
+    for(const r of batch.hideRocks??[]){
+      r.lod=(batch.coralLOD??={reveal:4});
+      for(let j=Math.floor(r.z0/rockCell);j<=Math.floor(r.z1/rockCell);j++){
+        for(let i=Math.floor(r.x0/rockCell);i<=Math.floor(r.x1/rockCell);i++){
+          const k=rockKey(i,j);let set=rocksByCell.get(k);
+          if(!set)rocksByCell.set(k,set=new Set());
+          set.add(r);handles.push([k,r]);
+        }
+      }
+    }
+    return handles;
+  }
+  function hideRockTop(x,z,atY=-Infinity){
+    const rocks=rocksByCell.get(rockKey(Math.floor(x/rockCell),Math.floor(z/rockCell)));
+    let top=-Infinity;
+    if(rocks)for(const r of rocks){
+      if(r.lod.reveal<=r.band+.35||atY>r.y1||x<r.x0||x>r.x1||z<r.z0||z>r.z1)continue;
+      const b=r.faces;
+      for(let i=0;i<b.length;i+=11){
+        const dx=x-b[i],dz=z-b[i+1];
+        if(Math.abs(dx)>b[i+9]||Math.abs(dz)>b[i+10])continue;
+        const u=dx*b[i+3]+dz*b[i+4],v=dx*b[i+5]+dz*b[i+6];
+        if(u>=-1e-6&&v>=-1e-6&&u+v<=1.000001)top=Math.max(top,b[i+2]+u*b[i+7]+v*b[i+8]);
+      }
+    }
+    return top;
+  }
+  function captureHideRock(batch,from,start){
+    const p=batch.p,ind=batch.i,faces=[];
+    let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity,y1=-Infinity;
+    for(let i=start*3;i<p.length;i+=3){
+      x0=Math.min(x0,p[i]);x1=Math.max(x1,p[i]);z0=Math.min(z0,p[i+2]);z1=Math.max(z1,p[i+2]);y1=Math.max(y1,p[i+1]);
+    }
+    for(let i=from;i<ind.length;i+=3){
+      const a=ind[i]*3,b=ind[i+1]*3,c=ind[i+2]*3;
+      const ux=p[b]-p[a],uz=p[b+2]-p[a+2],vx=p[c]-p[a],vz=p[c+2]-p[a+2],d=ux*vz-uz*vx;
+      if(Math.abs(d)<1e-9)continue;
+      faces.push(p[a],p[a+2],p[a+1],vz/d,-vx/d,-uz/d,ux/d,p[b+1]-p[a+1],p[c+1]-p[a+1],
+        Math.max(Math.abs(ux),Math.abs(vx)),Math.max(Math.abs(uz),Math.abs(vz)));
+    }
+    (batch.hideRocks??=[]).push({x0,x1,z0,z1,y1,faces:new Float64Array(faces),band:batch.layers.indexOf(ind)});
+  }
   const coralKey=(x,z)=>x+z*coralStride;
   // The swimmer already has multiple body probes. Keep only the inner, rigid
   // tissue of each branch. Soft rims, tapered tips and gaps are not walls.
@@ -1818,7 +1866,8 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
       }
     }
   }
-  function rubble(b,x,y,z,r,h,tall=false){
+  function rubble(b,x,y,z,r,h,tall=false,hideContact=false){
+    const from=b.i.length,start=b.p.length/3;
     const ink=pick(rocks),phase=angle(),m=tall?11:7,lean=rand(-.22,.19)*r,tilt=rand(-.24,.16)*r;
     let prev;
     for(const [ty,k] of (tall?[[-.25,1.12],[.09,.94],[.53,.76],[.82,.6],[.97,.55],[1,.32]]:[[-.65,.81],[.17,1],[.65,.76],[.92,.41]])){
@@ -1834,6 +1883,7 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
       prev=start;
     }
     b.cap(prev,b.add(x+lean,y+h,z+tilt,0,1,0,ink,.82,1,.91),m);
+    if(hideContact)captureHideRock(b,from,start);
     return [x+lean,y+h-.05,z+tilt];
   }
   function habitat(cx,cz){
@@ -1862,7 +1912,7 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
         // Rocks are mostly embedded; only the taller mineral stacks are solid.
         if(r<.32||k===0){
           const rad=s*rand(.44,1.25),h=Math.min(-1.65-y,rad*rand(.32,.68));
-          const top=rubble(b,x,y-.11,z,rad,h);
+          const top=rubble(b,x,y-.11,z,rad,h,false,true);
           if(k===0&&h>.25){
             if(copper||rand()<.31)gorgonia(b,...top,s*rand(.83,1.98));
             else if(rand()<.48)plates(b,...top,s*1.28);
@@ -2085,6 +2135,10 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
   let lastX=NaN,lastZ=NaN,lastLeadX=0,lastLeadZ=0,lastQuality=null;
   function releaseLife(t){
     removeCoral(t.coral);t.coral=null;
+    for(const [k,r] of t.hideRocks??[]){
+      const set=rocksByCell.get(k);set?.delete(r);if(set?.size===0)rocksByCell.delete(k);
+    }
+    t.hideRocks=null;
     if(t.life){scene.remove(t.life);t.life.geometry.dispose();t.life=null;}
     t.planted=false;
   }
@@ -2147,6 +2201,7 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
     t.planted=true;
     if(b){
       t.coral=installCoral(b,true);
+      t.hideRocks=installHideRocks(b);
       t.life=b.build(T,mat);t.life.geometry.boundingSphere.radius+=1.3;
       kelp.attach(t.life,b.weeds);
       t.life.name='Сады · '+region(t.x,t.z);
@@ -2191,7 +2246,7 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
     [-16.3,-6.8,-18.7,'Янтарная отмель'],
     [0,-9.1,29.5,'Бирюзовый пролив']
   ].map(([x,y,z,label])=>({x,y:Math.max(y,height(x,z)+1.6),z,label}));
-  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setQuakeStrength,beach,
+  return {height,sandAt,canSwim,coralBlocked,hideRockTop,sites,details,terrainTiles,stream,bubbles,refuges,setQuakeStrength,beach,
     setRoomShoal:(pair)=>{roomShoal=pair;},menuShoals:(cam,t,low,dt)=>shoalUpdate(cam,t,low,dt,null)};
 }
 
@@ -2661,7 +2716,7 @@ export function createReef(THREE,scene){
   const mat=new T.ShaderMaterial({vertexShader:reefVertex,fragmentShader:reefFragment,side:T.DoubleSide,uniforms});
   mat.defaultAttributeValues.frondBend=[0,0,0];
   const kelp=makeKelpBrush(T),tests=makeTestIslets(T,scene,mat,shore,placed);
-  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal,menuShoals,setQuakeStrength,beach}=buildWorld(T,scene,sun,mat,kelp,tests);
+  const {height,sandAt,canSwim,coralBlocked,hideRockTop,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal,menuShoals,setQuakeStrength,beach}=buildWorld(T,scene,sun,mat,kelp,tests);
   const dust=plankton(T,scene,uniforms,height,bubbles);
   function setLowQuality(low){
     uniforms.uLow.value=!!low;
@@ -2703,7 +2758,7 @@ export function createReef(THREE,scene){
       m.visible=sphere.center.distanceToSquared(camera.position)<(sphere.radius+reach)**2;
     }
   }
-  const api={height,sandAt,canSwim,coralBlocked,update,sites,setSwimmer,setRoomShoal,setLowQuality,region:tests.zone,zoneAt:tests.zone,
+  const api={height,sandAt,canSwim,coralBlocked,hideRockTop,update,sites,setSwimmer,setRoomShoal,setLowQuality,region:tests.zone,zoneAt:tests.zone,
     pressBeach:beach.press,beachDelta:beach.delta,clearBeach:beach.clear,
     setFishVision,setQuakeStrength,get fishVision(){return fishVision;},get visionStrength(){return uniforms.uVision.value;},
     animateLobbyFauna:(dt,t,camera)=>menuShoals(camera,t,uniforms.uLow.value,dt),
