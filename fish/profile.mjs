@@ -1,4 +1,4 @@
-import {makeLeaderCards,mountBonusFrames} from "./leader-cards.mjs?v=47";
+import {makeLeaderCards,mountBonusFrames} from "./leader-cards.mjs?v=50";
 import {createFriendsPane} from "./friends.mjs?v=45";
 import {createPlayerCard,normalizePlayerCard,earnedReefThemes,isReefCardSpecies,REEF_CARD_THEMES,reefSpeciesName} from "./player-card.mjs?v=46";
 import { REEF_BUILD } from "./build.mjs?v=44";
@@ -137,7 +137,7 @@ export function createReefProfile({
   const identityStatus = $("identityStatus");
   const fisherOption = titleMenu.querySelector('option[value="fisher"]'), titleUnlock = $("titleUnlock");
   const friendsTab=$("friendsTab"),tabs = [accountTab, leadersTab, friendsTab];
-  const board = $("leadersPane"), metrics = [$("leadersXp"), $("leadersTime")];
+  const board = $("leadersPane"), metrics = [$("leadersXp"), $("leadersTime"), $("leadersKills")];
   let token = readToken(), user = null, mode = document.body.dataset.view;
   let register = false, busy = false, restoring = false, launching = false;
   let playing = false, away = false, pulseTimer = 0, boardRequest = 0;
@@ -447,10 +447,15 @@ export function createReefProfile({
     identity.append(icon,text);cell.append(identity);
   }
   function renderBoard(data, metric) {
-    const xp = metric === "xp", field = xp ? "xp" : "playMs";
-    const score = row => xp ? experience(row.xp) : duration(row.playMs);
-    const valid = row => row && typeof row.nick === "string" &&
-      Number.isSafeInteger(row[field]) && row[field] >= 0;
+    const xp = metric === "xp", kills=metric === "kills";
+    const value=row=>kills?(row?.fishKills??row?.stats?.fishKills):xp?row?.xp:row?.playMs;
+    const score = row => {
+      if(xp)return experience(value(row));
+      if(!kills)return duration(value(row));
+      const badge=document.createElement("span");badge.className="acct-score";
+      badge.textContent=integer.format(value(row));return badge;
+    };
+    const valid = row => row && typeof row.nick === "string" && validKillCount(value(row));
     // Never display a stale time-only API result as an empty XP leaderboard.
     if (!Array.isArray(data.rows) || !data.rows.every(valid) || (data.self && !valid(data.self))) {
       throw new Error("service");
@@ -461,7 +466,7 @@ export function createReefProfile({
     if (!mine.hidden) {
       const place = own.rank ? "Твоё место: " + integer.format(own.rank) : "Пока без места";
       mine.replaceChildren(place + " ", score(own));
-      if (!xp && user && own.nick === user.nick && own.playMs > user.playMs) {
+      if (metric==="time" && user && own.nick === user.nick && own.playMs > user.playMs) {
         user.playMs = own.playMs;
         paintMember();
       }
@@ -481,6 +486,7 @@ export function createReefProfile({
     $("leaderScroll").scrollTop = 0;
     message(leadersStatus, rows.length ? "" : xp
       ? "Список пока пуст. Поймай рыбу в «Эволюции», чтобы заработать XP."
+      : kills ? "Список пока пуст. Победи рыбу в «Эволюции», чтобы попасть сюда."
       : "Список пока пуст. Сыграй с профилем, чтобы попасть сюда.");
   }
   function selectMetric(button) {
@@ -491,11 +497,12 @@ export function createReefProfile({
     board.style.minHeight = Math.min(board.clientHeight, dialog.clientHeight - board.offsetTop) + "px";
     board.dataset.metric = metric;
     for (const item of metrics) item.setAttribute("aria-pressed", String(item === button));
-    const xp = metric === "xp";
-    $("leaderTitle").textContent = xp ? "Топ-100 по опыту в «Эволюции»" : "Топ-100 по времени в игре";
-    $("leaderValue").textContent = xp ? "Опыт" : "В игре";
+    const xp = metric === "xp", kills=metric === "kills";
+    $("leaderTitle").textContent = xp ? "Топ-100 по опыту в «Эволюции»" : kills ? "Топ-100 по убийствам в «Эволюции»" : "Топ-100 по времени в игре";
+    $("leaderValue").textContent = xp ? "Опыт" : kills ? "Убийства" : "В игре";
     $("leaderNote").textContent = xp
       ? "Учитывается весь накопленный опыт, а не только XP текущего уровня."
+      : kills ? "Считаются дикие рыбы и победы над игроками в «Эволюции»."
       : "Засчитывается игра во всех режимах после входа в профиль. Пауза и время в меню не учитываются.";
     loadLeaders(true);
   }

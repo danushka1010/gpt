@@ -104,7 +104,7 @@ function scenery(theme) {
   return result;
 }
 function eligible(row,rank,metric) {
-  const score=metric==="xp"?row.xp:row.playMs;
+  const score=metric==="kills"?(row.fishKills??row.stats?.fishKills):metric==="xp"?row.xp:row.playMs;
   if(!medals[rank]||!validCount(score)||score===0)return 0;
   if(row.stats&&(!Array.isArray(row.stats.frames)||!row.stats.frames.includes(rank)))return 0;
   return rank;
@@ -173,7 +173,7 @@ export function makeLeaderCards({account, duration, titles}) {
     '<span class="lb-ranking"></span><button type="button" class="lb-close" aria-label="Закрыть карточку игрока" autofocus><svg class="icon"><use href="#close"/></svg></button>'+
     '</div><div class="lb-main"><div class="lb-port"></div><div class="lb-byline"><h2 id="lbPlayerName" dir="auto"></h2><span class="lb-title"></span><p class="lb-fish"></p></div></div></header>'+
     '<div class="lb-info"><dl class="lb-stats"></dl><div class="lb-frames"><h3>Открытые рамки</h3><span class="lb-tally"></span></div>'+
-    '<div class="lb-prizes"></div><p class="lb-note">Рамка в таблице показывает текущее место по опыту или времени. В «Эволюции» учтены победы в PvP и дикие рыбы, пойманные с этого обновления.</p></div>';
+    '<div class="lb-prizes"></div><p class="lb-note">Рамка в таблице показывает текущее место в выбранном рейтинге. В «Эволюции» учтены победы в PvP и дикие рыбы, пойманные с этого обновления.</p></div>';
   account.append(panel);
   const find=s=>panel.querySelector(s);
   const close=()=>{if(panel.open)panel.close();};
@@ -188,7 +188,7 @@ export function makeLeaderCards({account, duration, titles}) {
     if(panel.open||!account.open)return;
     panel.dataset.cardTheme=theme;
     panel.style.setProperty("--lb-art",scenery(theme));
-    find(".lb-ranking").textContent=rank+" место · "+(metric==="xp"?"По XP":"По времени");
+    find(".lb-ranking").textContent=rank+" место · "+(metric==="xp"?"По XP":metric==="kills"?"По убийствам":"По времени");
     find(".lb-port").replaceChildren(buildAvatar(row.card?.avatar,eligible(row,rank,metric)));
     find("#lbPlayerName").textContent=row.nick;
     const title=Object.hasOwn(titles,row.title)?titles[row.title]:"";

@@ -186,7 +186,7 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 #reefAccount #enterEvolution { justify-content:flex-start; }
 .acct-heading { display:flex; justify-content:space-between; align-items:center; }
 .acct-metrics {
-  display:grid; grid-template-columns:1fr 1fr; gap:4px; margin:16px 0 12px;
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin:16px 0 12px;
   padding:4px; border:1px solid #a7e3d542; border-radius:14px; background:#0018248a;
 }
 .acct-metrics button {
@@ -439,3 +439,13 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 #accountCombat dl>div+div{border-inline-start:1px solid #a5dbd333;padding-inline-start:10px}
 #accountCombat dt{font-size:11px;color:#bad6d9;line-height:1.2}
 #accountCombat dd{font-size:clamp(18px,4vw,24px);font-weight:640;line-height:1.1;color:#f7e1a6;font-variant-numeric:tabular-nums;margin:0}
+
+#leadersPane[data-metric=kills] .acct-table :is(th,td):last-child{width:100px}
+@media(max-width:450px){
+  #leadersPane[data-metric=kills] .acct-table :is(th,td):last-child{width:79px}
+  .acct-metrics button{font-size:clamp(10px,2.85vw,13px);gap:3px;white-space:nowrap}
+  .acct-metrics .icon{width:13px;height:13px}
+}
+@media(max-width:365px){
+  .acct-metrics .icon{display:none}
+}
