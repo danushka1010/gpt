@@ -1,8 +1,10 @@
-import {cleanNickname} from "./net.mjs?v=39";
+import {cleanNickname} from "./net.mjs?v=40";
 
 const peerId=id=>typeof id==="string"&&/^[0-9a-f]{16}$/.test(id);
 const decimals=new Intl.NumberFormat("ru-RU");
 const errors={
+  auth:"Текущий пароль не подошёл. Введи пароль от игрового профиля.",
+  invalid:"Не удалось подтвердить игрока. Открой список снова.",
   player_left:"Игрок уже покинул общий океан.",
   forbidden:"Сервер не подтвердил право на это действие.",
   rate:"Слишком много действий подряд. Подожди немного.",
@@ -32,13 +34,15 @@ export function makePublicMod({available,read,send,willOpen,afterClose}){
     #evoAdmin .mod-kicker{font-size:11px;font-weight:750;letter-spacing:.15em;text-transform:uppercase;color:#ffdb92}
     #evoAdmin .mod-close{align-self:flex-start;border-radius:50%;width:34px;height:34px;padding:0;font-size:20px;flex:none}
     #evoAdmin label{display:block;color:#d3eced;font-size:13px;font-weight:650;margin:16px 0 6px}
-    #evoAdmin select{appearance:auto;box-sizing:border-box;width:100%;min-height:44px;color:#e8fffb;
+    #evoAdmin select{appearance:auto}
+    #evoAdmin :is(select,input[type=password]){box-sizing:border-box;width:100%;min-height:44px;color:#e8fffb;
       background:#05212e;border:1px solid #a1ded94d;border-radius:10px;padding:8px 10px;font:inherit;font-size:14px}
     #evoAdmin button{min-height:38px;padding:8px 12px;border-radius:10px;color:#ecfffb;background:#bcefe713;
       border:1px solid #bcefe744;font:inherit;font-size:13px;font-weight:620;cursor:pointer}
     #evoAdmin button:not(:disabled):hover{background:#c0fff022}
     #evoAdmin button:disabled{opacity:.49;cursor:default}
-    #evoAdmin :is(button,select):focus-visible{outline:2px solid #ffda91;outline-offset:3px}
+    #evoAdmin :is(button,select,input):focus-visible{outline:2px solid #ffda91;outline-offset:3px}
+    #evoAdmin input[aria-invalid=true]{border-color:#ffa97a}
     #evoAdmin .mod-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:14px}
     #evoAdmin .mod-confirm{margin-top:12px;background:#ffb16011;border:1px solid #ffca8254;border-radius:12px;padding:10px 12px}
     #evoAdmin .mod-confirm b{color:#fff4d7;overflow-wrap:anywhere}
@@ -62,13 +66,16 @@ export function makePublicMod({available,read,send,willOpen,afterClose}){
     <label for="evoAdminPlayer">Игроки поблизости</label>
     <select id="evoAdminPlayer"></select>
     <div class="mod-actions"><button type="button" data-prepare disabled>Убрать на 60 секунд…</button></div>
-    <section class="mod-confirm" data-confirm-box hidden aria-label="Подтверждение">
-      <p>Убрать <b data-target></b> из общего океана на 60 секунд?</p>
+    <form class="mod-confirm" data-confirm-box hidden method="post" novalidate aria-label="Подтверждение">
+      <p id="evoModTask">Убрать <b data-target></b> из общего океана на 60 секунд?</p>
+      <label for="evoModPassword">Текущий пароль от игры</label>
+      <input id="evoModPassword" type="password" autocomplete="off" spellcheck="false" maxlength="256"
+        required aria-describedby="evoModTask evoAdminStatus">
       <div class="mod-actions">
         <button type="button" data-cancel>Отмена</button>
-        <button class="mod-danger" type="button" data-confirm>Подтвердить</button>
+        <button class="mod-danger" type="submit" data-confirm disabled>Подтвердить</button>
       </div>
-    </section>
+    </form>
     <p id="evoAdminStatus" role="status" aria-live="polite"></p>`;
   document.body.append(dlg);
 
@@ -83,7 +90,10 @@ export function makePublicMod({available,read,send,willOpen,afterClose}){
   const $=q=>dlg.querySelector(q);
   const closeBtn=$("[data-close]"),select=$("#evoAdminPlayer"),prepare=$("[data-prepare]");
   const box=$("[data-confirm-box]"),targetText=$("[data-target]"),confirm=$("[data-confirm]"),cancel=$("[data-cancel]"),status=$("#evoAdminStatus");
+  const secret=$("#evoModPassword");
   let peers=new Map(),signature="",target=null,pending=false,generation=0,timer=0,suppressFocus=false;
+  function clearSecret(){secret.value="";secret.removeAttribute("aria-invalid");}
+  const entered=()=>{const n=[...secret.value].length;return n>=8&&n<=128&&Boolean(secret.value.trim());};
   const writeStatus=(value,warning=false)=>{
     if(status.textContent!==value)status.textContent=value;
     status.toggleAttribute("data-error",warning);
@@ -92,13 +102,15 @@ export function makePublicMod({available,read,send,willOpen,afterClose}){
     box.hidden=!target;
     select.disabled=pending||!!target||!peers.size;
     prepare.disabled=pending||!!target||!peers.has(select.value);
-    confirm.disabled=pending||!target;
+    confirm.disabled=pending||!target||!entered();
+    secret.readOnly=pending;
     cancel.disabled=pending;
     dlg.toggleAttribute("aria-busy",pending);
   }
   function dismiss(restoreFocus=true){
     if(!dlg.open)return false;
     suppressFocus=!restoreFocus;
+    clearSecret();
     clearInterval(timer);timer=0;
     dlg.close();
     return true;
@@ -122,13 +134,13 @@ export function makePublicMod({available,read,send,willOpen,afterClose}){
       const placeholder=new Option(peers.size?"Выбери игрока":"Нет игроков поблизости","");
       select.replaceChildren(placeholder,...rows.map(([id,nick,rating])=>new Option(nick+(rating==null?"":" · "+decimals.format(rating)+" MMR"),id)));
       select.value=peers.has(previous)?previous:"";
-      if(target&&!pending&&!peers.has(target.id)){target=null;writeStatus(errors.player_left,true);}
+      if(target&&!pending&&!peers.has(target.id)){target=null;clearSecret();writeStatus(errors.player_left,true);}
     }
     controls();
   }
   function open(){
     if(dlg.open||!sync()||read()?.role!=="admin")return false;
-    generation++;suppressFocus=false;target=null;signature="";select.value="";
+    generation++;suppressFocus=false;target=null;signature="";select.value="";clearSecret();
     writeStatus(pending?"Отправлено. Ждём ответ сервера…":"");
     try{dlg.showModal();}catch{return false;}
     refresh();
@@ -142,45 +154,56 @@ export function makePublicMod({available,read,send,willOpen,afterClose}){
     target=peers.get(select.value)??null;
     if(!target)return;
     targetText.textContent=target.nick;
+    clearSecret();
     writeStatus("");
     controls();
-    cancel.focus({preventScroll:true});
+    secret.focus({preventScroll:true});
   }
-  async function commit(){
-    refresh();
+  async function commit(event){
+    event.preventDefault();refresh();
     if(!dlg.open||pending||!target||!peers.has(target.id)||read()?.role!=="admin")return;
-    const locked=target,g= generation;
+    if(!entered()){clearSecret();writeStatus("Введи текущий пароль от игры.",true);secret.focus();return;}
+    const locked=target,g=generation;
     pending=true;controls();writeStatus("Отправлено. Ждём ответ сервера…");
+    let request;
+    try{request=send(locked.id,secret.value);}catch{}
+    clearSecret();
     let result;
-    try{result=await send(locked.id);}catch{result={error:"network"};}
+    try{result=await request;}catch{result={error:"network"};}
     pending=false;target=null;
     if(!dlg.open)return;
     refresh();
-    if(g!==generation){
-      writeStatus("");return;
-    }
+    if(g!==generation){writeStatus("");return;}
     if(result?.ok){
       writeStatus("Игрок «"+locked.nick+"» удалён из общего океана на 60 секунд.");
       select.value="";
     }else{
       const reason=result?.error;
       writeStatus(Object.hasOwn(errors,reason)?errors[reason]:errors.network,true);
+      if(reason==="auth"&&peers.has(locked.id)){
+        target=locked;
+        secret.setAttribute("aria-invalid","true");
+      }
     }
     controls();
-    closeBtn.focus({preventScroll:true});
+    (target?secret:closeBtn).focus({preventScroll:true});
   }
   launcher.addEventListener("click",open);
   closeBtn.addEventListener("click",()=>dismiss());
   dlg.addEventListener("cancel",event=>{event.preventDefault();dismiss();});
   dlg.addEventListener("close",()=>{
     if(dlg.open)return; // A very quick reopen replaces the old focus event.
-    clearInterval(timer);timer=0;target=null;signature="";peers.clear();
+    clearInterval(timer);timer=0;target=null;signature="";peers.clear();clearSecret();
     afterClose?.(!suppressFocus);suppressFocus=false;
   });
   select.addEventListener("change",()=>{controls();writeStatus("");});
   prepare.addEventListener("click",stage);
-  cancel.addEventListener("click",()=>{target=null;controls();prepare.focus({preventScroll:true});});
-  confirm.addEventListener("click",commit);
+  cancel.addEventListener("click",()=>{target=null;clearSecret();writeStatus("");controls();prepare.focus({preventScroll:true});});
+  secret.addEventListener("input",()=>{secret.removeAttribute("aria-invalid");writeStatus("");controls();});
+  const discard=()=>{clearSecret();controls();};
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)discard();});
+  globalThis.addEventListener?.("pagehide",discard);
+  box.addEventListener("submit",commit);
 
   return {open,close:dismiss,sync,shown:()=>dlg.open};
 }

@@ -119,13 +119,13 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 #reefAccount .acct-note { margin:8px 0 0; font-size:14px; line-height:1.48; color:#cae5e6; }
 #authForm { display:grid; gap:15px; margin-top:22px; }
 #authForm label { display:block; margin-bottom:7px; font-size:14px; font-weight:600; color:#ecfaf7; }
-#authForm .acct-field input {
+:is(#authForm,#securityForm) .acct-field input {
   display:block; width:100%; height:45px; padding:0 13px; color:#f4ffff;
   background:#0018249e; border:1px solid #b8e1ed5c; border-radius:10px;
   font-size:16px; line-height:1.4; box-shadow:inset 0 2px 4px #0001;
 }
-#authForm .acct-field input:focus { outline:none; border-color:#95e4d5; box-shadow:0 0 0 3px #9fe7d419; }
-#authForm .acct-field input[aria-invalid=true] { border-color:#ffb696; }
+:is(#authForm,#securityForm) .acct-field input:focus { outline:none; border-color:#95e4d5; box-shadow:0 0 0 3px #9fe7d419; }
+:is(#authForm,#securityForm) .acct-field input[aria-invalid=true] { border-color:#ffb696; }
 #authForm small { display:block; margin-top:5px; font-size:12px; line-height:1.38; color:#b0d0d5; }
 #authForm .acct-pass { position:relative; }
 #authForm #accountPassword { padding-right:48px; }
@@ -252,7 +252,7 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
   #reefAccount [role=tabpanel] { padding-block:17px 12px; }
   #reefAccount h2 { font-size:31px; }
   #authForm { margin-top:15px; gap:12px; }
-  #authForm .acct-field input { height:42px; }
+  :is(#authForm,#securityForm) .acct-field input { height:42px; }
   #reefAccount .acct-foot { margin-top:6px; padding-top:7px; }
   #reefAccount .acct-link { margin-top:4px; }
 }
@@ -275,7 +275,7 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
   #myPlace { margin-top:8px; padding:7px 10px; }
   #authForm { gap:9px; margin-top:11px; }
   #authForm label { margin-bottom:4px; }
-  #authForm .acct-field input { height:39px; }
+  :is(#authForm,#securityForm) .acct-field input { height:39px; }
   #authForm small { margin-top:3px; }
   #authForm .action { height:44px; }
   #reefAccount:has(#accountNickField:not([hidden])) .acct-foot { display:none; }
@@ -315,13 +315,23 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 #reefAccount .acct-title-entry .tool:disabled {
   border-color:#a7d5da62; color:#bdd8d9; background:#061e27b9; opacity:.75;
 }
-#adminClaim {
-  margin-top:12px; padding:9px 0 0; border-top:1px solid #a7d5da32;
+#reefAccount .acct-security { margin-top:10px; }
+#accountSecurity summary {
+  cursor:pointer; padding:4px 0; color:#caf0e9; font-size:14px; font-weight:650;
 }
-#adminClaim summary { cursor:pointer; padding:4px 0; color:#b5eedf; font-size:13px; }
-#adminClaim summary::marker { color:#85b8be; }
-#adminClaimForm { margin-top:8px; }
-#adminClaimCode[aria-invalid=true] { border-color:#ffb696; }
+#accountSecurity summary::marker { color:#85b8be; }
+#accountSecurity summary:focus-visible { outline:2px solid #abead9; outline-offset:3px; border-radius:3px; }
+#securityForm { display:grid; gap:10px; margin-top:10px; }
+#securityForm label { margin-bottom:5px; }
+#securityForm small { display:block; margin-top:4px; color:#b0d0d5; font-size:12px; line-height:1.35; }
+#reefAccount #saveGamePassword {
+  justify-self:start; min-width:0; width:auto; height:41px; border-radius:9px; padding:0 12px;
+  font-size:13px; color:#092937; font-weight:700; background:#c2eadc; border-color:#d8f5eb;
+}
+#reefAccount #saveGamePassword:not(:disabled):hover { background:#d8f5eb; }
+#reefAccount #saveGamePassword:disabled { opacity:.62; }
+#securityStatus { margin:8px 0 0; font-size:13px; color:#b5eedf; line-height:1.4; }
+#securityStatus:empty { display:none; }
 #identityStatus { margin:8px 0 0; font-size:13px; color:#b5eedf; line-height:1.4; }
 #identityStatus:empty { display:none; }
 @media(max-width:380px) {

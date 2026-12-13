@@ -2,13 +2,16 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://stone-cradle-lobbies.zestytern16384.chatgpt.site; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; frame-src 'none'; form-action 'none'">
+
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#063543">
 <meta name="description" content="Расти от кузовка до китовой акулы в общем океане. Исследуй риф в одиночку или пригласи друга по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./style.css?v=38">
-<link rel="stylesheet" href="./profile.css?v=34">
+<link rel="stylesheet" href="./profile.css?v=40">
 <link rel="stylesheet" href="./exit-countdown.css?v=33">
 </head>
 <body data-view="loading">
@@ -309,7 +312,7 @@
               </svg>
             </button>
           </div>
-          <small id="accountPasswordHint" hidden>8–128 символов. Не используй пароль от других сайтов.</small>
+          <small id="accountPasswordHint" hidden>12–128 символов. Придумай длинный пароль, который не используешь на других сайтах.</small>
         </div>
         <button id="authSubmit" class="action primary" type="submit"><span>Войти</span><svg class="icon" aria-hidden="true"><use href="#next"/></svg></button>
       </form>
@@ -350,19 +353,29 @@
             <button id="saveAccountTitle" type="submit" class="tool" disabled>Сохранить</button>
           </div>
         </form>
-        <details id="adminClaim">
-          <summary>Есть код администратора?</summary>
-          <form id="adminClaimForm" method="post" novalidate>
-            <label for="adminClaimCode">Одноразовый код</label>
-            <p id="adminClaimHelp" class="acct-note">Активируй код в профиле, которому нужны права. Никому его не пересылай.</p>
-            <div class="acct-title-entry">
-              <input id="adminClaimCode" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="26" aria-describedby="adminClaimHelp identityStatus">
-              <button id="adminClaimSubmit" type="submit" class="tool">Активировать</button>
-            </div>
-          </form>
-        </details>
         <p id="identityStatus" role="status" aria-live="polite" aria-atomic="true"></p>
       </section>
+      <details class="acct-identity-choices acct-security" id="accountSecurity">
+        <summary>Изменить пароль</summary>
+        <p class="acct-note" id="securityHelp">После смены пароля на других устройствах нужно будет войти заново.</p>
+        <form id="securityForm" method="post" novalidate>
+          <div class="acct-field">
+            <label for="oldGamePassword">Текущий пароль</label>
+            <input id="oldGamePassword" type="password" autocomplete="current-password" maxlength="256" required aria-describedby="securityStatus">
+          </div>
+          <div class="acct-field">
+            <label for="newGamePassword">Новый пароль</label>
+            <input id="newGamePassword" type="password" autocomplete="new-password" maxlength="256" required aria-describedby="newPasswordHelp securityStatus">
+            <small id="newPasswordHelp">12–128 символов. Не используй пароль от других сайтов.</small>
+          </div>
+          <div class="acct-field">
+            <label for="repeatGamePassword">Повтори новый пароль</label>
+            <input id="repeatGamePassword" type="password" autocomplete="new-password" maxlength="256" required aria-describedby="securityStatus">
+          </div>
+          <button id="saveGamePassword" type="submit" class="tool">Сменить пароль</button>
+        </form>
+        <p id="securityStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+      </details>
       <button type="button" id="logoutBtn" class="acct-link">Выйти из профиля</button>
     </div>
     <div id="authRestore" hidden>
@@ -548,7 +561,7 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./update.mjs?v=39"></script>
-<script type="module" src="./main.mjs?v=39"></script>
+<script type="module" src="./update.mjs?v=40"></script>
+<script type="module" src="./main.mjs?v=40"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@ import {avatarId,healthOf,strikeAck,hurtEvent,untilLocal,TRUNK_WIDTH,hitRadius,h
 import {EEL,PIRANHA,piranhaSnap,STRIKE_TIME,RELEASE_AT,SWALLOW_TIME,strokeReach,preyRadius,strikeGape,swallowGape,throatPose,easeFeed,
         wildContactReach,WILD_CONTACT_AGE,WILD_MEMORY_AGE,WILD_MEMORY_EDGE} from "./feed-animation.mjs?v=38";
 import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=38";
-import {REEF_BUILD} from "./build.mjs?v=39";
+import {REEF_BUILD} from "./build.mjs?v=40";
 import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=38";
 
 import {recentNpcHurt,makeNpcFxLedger} from "./npc-damage-fx.mjs?v=39";
@@ -44,7 +44,7 @@ async function request(data,controller){
     if(!response.ok||result?.error){
       if(data.a==="moderate"){
         const reason=result?.error;
-        throw Error(["forbidden","moderated","player_left","rate","session","version"].includes(reason)?reason:
+        throw Error(["auth","invalid","forbidden","moderated","player_left","rate","session","version"].includes(reason)?reason:
           response.status===401?"session":response.status===403?"forbidden":response.status===429?"rate":"network");
       }
       if(response.status===401||response.status===403)throw Error("session");
@@ -1169,10 +1169,10 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }catch(e){
       if(visiting!==run)return;
       const code=e?.message;
-      if(["session","version","full","replaced","moderated"].includes(code)){onDisconnect(code);return;}
+      if(["session","version","full","replaced","moderated"].includes(code)){onDisconnect(code,run.session);return;}
       if(code==="rejoin"&&!run.rejoin)run.rejoin=true;
       else if(++run.losses>=6||stamp-run.lastReply>32000){
-        onDisconnect("network");return;
+        onDisconnect("network",run.session);return;
       }
       run.queued=null;
       if(run.attack)rejectStrike(run,"",false);
@@ -1264,16 +1264,18 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
   function liveRole(){
     return visiting?.me.role==="admin"&&!visiting.losses&&now()-visiting.lastReply<6000?"admin":"player";
   }
-  async function moderate(target){
+  async function moderate(target,password){
     const run=visiting;
     // The roster and role are taken from the current authenticated snapshot.
     // Server verifies both again; the client cannot assign any privileges.
     if(!run||liveRole()!=="admin")return {error:"forbidden"};
     if(run.moderating)return {error:"rate"};
+    const length=typeof password==="string"?[...password].length:0;
+    if(length<8||length>128||!password.trim())return {error:"auth"};
     const entry=typeof target==="string"&&/^[0-9a-f]{16}$/.test(target)?players.get(target):null;
     if(!entry?.actor.root.visible||entry.role==="admin")return {error:"player_left"};
     const ctrl=run.moderating=new AbortController();
-    try{return await request({a:"moderate",session:run.session,target},ctrl);}
+    try{return await request({a:"moderate",session:run.session,visit:run.visit,target,password},ctrl);}
     catch(err){return {error:err.message};}
     finally{if(run.moderating===ctrl)run.moderating=null;}
   }

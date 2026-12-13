@@ -3,10 +3,10 @@ import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=39";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=39";
-import {createUI} from "./ui.mjs?v=39";
-import {createReefProfile} from "./profile.mjs?v=39";
-import {makeEvolution} from "./evolution.mjs?v=39";
-import {makePublicMod} from "./admin.mjs?v=39";
+import {createUI} from "./ui.mjs?v=40";
+import {createReefProfile} from "./profile.mjs?v=40";
+import {makeEvolution} from "./evolution.mjs?v=40";
+import {makePublicMod} from "./admin.mjs?v=40";
 import {installOptics} from "./optics.mjs?v=34";
 import {makePublicDayCycle} from "./daynight.mjs?v=34";
 import {makeSplashes} from "./splash.mjs?v=13";
@@ -19,7 +19,7 @@ import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
 import {HIDE_HP,maxHealthFor,healthFraction,wireHealth,transferHealth} from "./health.mjs?v=37";
 import {makeContacts} from "./contact.mjs?v=39";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=39";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=40";
 import {makeExitCountdown} from "./exit-countdown.mjs?v=33";
 
 import {createNpcDamageTag} from "./npc-damage-fx.mjs?v=39";
@@ -1706,9 +1706,9 @@ async function setup(){
       bites.impactFish(spot,heading,clamp(.39*lengths[options.fish]*mutant,.20,1.15));
       splashSound(.27);
     },
-    onDisconnect:reason=>{
+    onDisconnect:(reason,connectedSession)=>{
       goHome();
-      if(reason==="session"){profile.expired?.();return;}
+      if(reason==="session"){profile.expired?.(connectedSession);return;}
       if(reason==="moderated"){ui.notify("Доступ к общему океану приостановлен на 60 секунд. XP сохранён.",6200);return;}
       ui.notify(({version:"Вышла новая версия. Обнови страницу.",full:"Сейчас океан заполнен. Зайди чуть позже.",
         replaced:"Этот профиль вошёл в океан в другой вкладке."})[reason]||"Связь с океаном прервалась. Подтверждённый прогресс сохранён.",4500);
@@ -1716,7 +1716,7 @@ async function setup(){
   });
   publicMod=makePublicMod({
     available:()=>inEvolution&&mode==="play"&&evolution.role==="admin",
-    read:()=>evolution.inspect(),send:id=>evolution.moderate(id),
+    read:()=>evolution.inspect(),send:(id,password)=>evolution.moderate(id,password),
     willOpen:()=>{
       keys.clear();drag=null;captureHint(false);
       if(document.pointerLockElement===canvas){
@@ -2429,7 +2429,8 @@ async function setup(){
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();evolution.leave();profile.setView("fatal");fail("Потеряна связь с видеокартой. Обнови страницу, чтобы вернуться на риф.",e);});
   addEventListener("keydown",e=>{
     if(publicMod?.shown()){
-      if((e.code==="Escape"||e.code==="KeyY")&&!e.repeat){e.preventDefault();publicMod.close();}
+      const typing=e.target?.matches?.("input,textarea");
+      if((e.code==="Escape"||e.code==="KeyY"&&!typing)&&!e.repeat){e.preventDefault();publicMod.close();}
       return;
     }
     if(e.code==="Escape"&&!e.repeat&&ui.weatherOpen()){e.preventDefault();ui.toggleWeather(weather);return;}

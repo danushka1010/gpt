@@ -1,4 +1,4 @@
-import { REEF_BUILD } from "./build.mjs?v=39";
+import { REEF_BUILD } from "./build.mjs?v=40";
 
 // The version of the running game, not the bookmark's ?v=, determines compatibility.
 const root = new URL("./", import.meta.url);
