@@ -1,4 +1,4 @@
-import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=38";
+import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=39";
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/room";
 const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, MAKO_TAG=0xf00000, WHALE_TAG=0xc00000, SAIL_TAG=0xb00000, ACTION_MASK=15;

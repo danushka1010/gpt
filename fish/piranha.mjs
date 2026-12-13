@@ -694,7 +694,7 @@ export function createPiranhaNight(T,scene,{maxSchools=24,close=6.0,visibility=6
   const state=new Map(),visible=[],dummy=new T.Object3D(),root=new T.Group();
   root.name='Ночные стаи краснобрюхих пираний';scene.add(root);
   dummy.rotation.order='YXZ';
-  let batches=null,promise=null,dead=false,drawHi=0,drawLo=0,activePacks=0,swarmPeak=0,localClock=0;
+  let batches=null,promise=null,dead=false,drawHi=0,drawLo=0,activePacks=0,swarmPeak=0,localClock=0,confirmedStrikes=0;
   function ensure(){
     if(dead||batches)return batches;
     const {lib,release}=lease(T);
@@ -748,6 +748,13 @@ export function createPiranhaNight(T,scene,{maxSchools=24,close=6.0,visibility=6
       }
     }
   }
+  function confirmStrike(id,point){
+    const pack=state.get(id);
+    if(!pack||!point||![point.x,point.y,point.z].every(Number.isFinite))return false;
+    pack.strike={x:point.x,z:point.z,at:localClock};
+    confirmedStrikes++;
+    return true;
+  }
   function update(dt,t,eye){
     if(dead)return;
     dt=clamp(Number.isFinite(dt)?dt:0,0,.2);
@@ -774,14 +781,18 @@ export function createPiranhaNight(T,scene,{maxSchools=24,close=6.0,visibility=6
     const shortTime=t%120,settle=t%450;let probesLeft=12;
     for(const p of visible){
       const a=p.a,sn=sin(a),cs=cos(a),vx=p.swarm;
+      const hit=p.strike,hitAge=hit?localClock-hit.at:Infinity;
+      if(hitAge>.56)p.strike=null;
       for(let i=0;i<p.n;i++){
         const q=p.member[i];
         // Staggered ranks shear on turns. Looking along the water column
         // reveals separate, slower dorsal and caudal rhythms.
         const slow=t*.91*q.freq+q.lag,needle=t*(.72+.13*q.freq)+q.lag*.34;
         const cyc=needle-floorFast(needle);
-        const attack=ease(.42,.8,vx);
-        const jolt=(ease(.06,.20,cyc)-ease(.20,.43,cyc))*attack;
+        const beat=hitAge-.042*i;
+        const commit=i<4&&beat>=0&&beat<.28?ease(0,.054,beat)*(1-ease(.09,.27,beat)):0;
+        const attack=max(ease(.42,.8,vx),commit*.83);
+        const jolt=max((ease(.06,.20,cyc)-ease(.20,.43,cyc))*attack,commit);
         const snap=max(ease(.13,.205,cyc)-ease(.232,.34,cyc),0)*attack;
         const ahead=mix(1.04,.82,attack)*q.z+.14*sin(slow*1.3)+.24*jolt;
         const side=q.x*(1-.22*attack)+.14*sin(slow)+q.lane*.085*jolt;
@@ -820,13 +831,14 @@ export function createPiranhaNight(T,scene,{maxSchools=24,close=6.0,visibility=6
         if(c>=group.capacity)continue;
         if(d<.24)alpha*=ease(.08,.24,d);
         const yaw=a+.19*sin(slow+.3)*(.47+.53*vx);
-        const aim=p.target&&attack>.35?atan2(p.target.x-x,p.target.z-z):yaw;
+        const mark=commit>.05?hit:p.target;
+        const aim=mark&&attack>.35?atan2(mark.x-x,mark.z-z):yaw;
         const follow=atan2(sin(aim-yaw),cos(aim-yaw))*attack*(.18+.35*jolt);
         dummy.position.set(x,y,z);dummy.rotation.set(p.pitch*(-1)+.087*cos(1.39*slow)-.109*jolt,yaw+follow,.104*sin(slow)+q.lane*.09*attack);
         dummy.scale.setScalar(q.size);dummy.updateMatrix();
         group.mesh.setMatrixAt(c,dummy.matrix);
         const phase=t*TAU*q.freq*(1.43+2.76*q.age)+q.lag+q.freq*2.8*attack*sin(shortTime*.91+q.lag);
-        group.values.setXYZW(c,phase%TAU,max(snap,.68*p.snap*attack),alpha,q.colour);
+        group.values.setXYZW(c,phase%TAU,max(snap,.68*p.snap*attack,commit),alpha,q.colour);
         if(detailed)drawHi++;else drawLo++;
       }
     }
@@ -836,8 +848,8 @@ export function createPiranhaNight(T,scene,{maxSchools=24,close=6.0,visibility=6
     }
   }
   return {
-    root,setSchools,update,prewarm,
-    inspect:()=>({schools:activePacks,near:drawHi,far:drawLo,peck:swarmPeak,prepared:!!batches}),
+    root,setSchools,update,prewarm,confirmStrike,
+    inspect:()=>({schools:activePacks,near:drawHi,far:drawLo,peck:swarmPeak,strikes:confirmedStrikes,prepared:!!batches}),
     dispose(){
       if(dead)return;dead=true;state.clear();visible.length=0;
       if(batches){batches.hi.dispose();batches.lo.dispose();batches.release();batches=null;}

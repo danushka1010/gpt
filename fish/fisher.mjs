@@ -1,4 +1,4 @@
-import {fishRigScale} from "./fish.mjs?v=37";
+import {fishRigScale} from "./fish.mjs?v=39";
 // V19 · Working skiff and an overloaded deck. All dimensions are in metres. Boat-local +X is the bow,
 // +Z faces the fish. Only instantiated for this lobby event, then reused.
 const {PI, sin, cos, min, max, sqrt, abs, exp, atan2}=Math;

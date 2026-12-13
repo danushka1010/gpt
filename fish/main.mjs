@@ -1,12 +1,12 @@
 import {HIDE_DIAMETER,hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=28";
 import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
-import {makeSharkPack} from "./shark_pack.mjs?v=37";
-import {makeFisher,breaksSkiff} from "./fisher.mjs?v=37";
-import {createUI} from "./ui.mjs?v=38";
-import {createReefProfile} from "./profile.mjs?v=38";
-import {makeEvolution} from "./evolution.mjs?v=38";
-import {makePublicMod} from "./admin.mjs?v=38";
+import {makeSharkPack} from "./shark_pack.mjs?v=39";
+import {makeFisher,breaksSkiff} from "./fisher.mjs?v=39";
+import {createUI} from "./ui.mjs?v=39";
+import {createReefProfile} from "./profile.mjs?v=39";
+import {makeEvolution} from "./evolution.mjs?v=39";
+import {makePublicMod} from "./admin.mjs?v=39";
 import {installOptics} from "./optics.mjs?v=34";
 import {makePublicDayCycle} from "./daynight.mjs?v=34";
 import {makeSplashes} from "./splash.mjs?v=13";
@@ -18,9 +18,11 @@ import {makePredator} from "./predator.mjs?v=36";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
 import {HIDE_HP,maxHealthFor,healthFraction,wireHealth,transferHealth} from "./health.mjs?v=37";
-import {makeContacts} from "./contact.mjs?v=37";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=38";
+import {makeContacts} from "./contact.mjs?v=39";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=39";
 import {makeExitCountdown} from "./exit-countdown.mjs?v=33";
+
+import {createNpcDamageTag} from "./npc-damage-fx.mjs?v=39";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");
@@ -254,7 +256,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=35"),import("./fish.mjs?v=37")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=35"),import("./fish.mjs?v=39")]);
   rigScale=fishRigScale;
   for(let i=0;i<SPECIES_COUNT;i++){
     const f=rigScale(i);
@@ -312,6 +314,7 @@ async function setup(){
     applyPersonal(values);actorStatus();return true;
   };
   const splashes=makeSplashes(T,scene,reef),sand=makeSediment(T,scene,reef),bites=makeBites(T,scene,reef);
+  const npcDamage=createNpcDamageTag();
   const electric=makeDischarge(T,scene,{sound:()=>options.sound&&mode==="play"?audio:null,listener:()=>camera,limit:bites.pulseLimit});
   if(!scene.background)scene.background=new T.Color(0x195263);
   const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -1578,7 +1581,7 @@ async function setup(){
     const was=health;
     publicMaxHP=max;health=hp;
     if(respawned||was<=0&&hp>0){
-      publicSwallowed=false;impactBruise=bruiseUntil=0;fish.root.visible=true;
+      publicSwallowed=false;impactBruise=bruiseUntil=0;npcDamage.clear();fish.root.visible=true;
       return;
     }
     if(hp===0&&was>0){
@@ -1591,8 +1594,8 @@ async function setup(){
     if(hurt){
       damageTaken+=hurt.damage;lastHurt=tick;
       if(hp>0&&mode==="play"){
-        ui.actionFeedback("Тебя укусили · −"+hurt.damage+" HP",780,true);
-        splashSound(.27);
+        if(!npcDamage.show(hurt))ui.actionFeedback("Тебя укусили · −"+hurt.damage+" HP",780,true);
+        if(hurt.kind!=="shock")splashSound(.27);
       }
     }
     if(was!==hp)actorStatus();
@@ -1654,6 +1657,25 @@ async function setup(){
     readMouth:visibleMouth,onStrikeStep:swimIntoBite,
     readPeerMouth:(entry,out)=>mouthOn(out,entry.species,entry.actor.root),
     onVitals:publicVitals,
+    onNpcHit:(hurt,source,target)=>{
+      if(!inEvolution||mode!=="play"||!target||camera.position.distanceToSquared(target)>25**2)return;
+      const origin=hurt.origin,root=source?.actor?.root;
+      if(hurt.kind==="shock"){
+        // Anchor the electric field to the visible eel when its smoothed
+        // position still corresponds to the server's actual strike.
+        const anchor=root?.visible&&(!origin||root.position.distanceToSquared(origin)<1.7**2)?root:null;
+        const at=anchor?.position??origin;
+        if(!at)return;
+        const deltaX=target.x-at.x,deltaZ=target.z-at.z;
+        const yaw=anchor?.rotation.y??origin?.yaw??Math.atan2(deltaX,deltaZ);
+        const tilt=anchor?-anchor.rotation.x:origin?.pitch??0;
+        const volume=clamp(1-p.distanceTo(at)/14,0,.64);
+        electric.fire(at,source?.scale??.74,yaw,tilt,tick,target,volume,anchor);
+      }else if(target.y<level(target.x,target.z)){
+        const yaw=origin?Math.atan2(target.x-origin.x,target.z-origin.z):heading;
+        bites.impactFish(target,yaw,hurt.kind==="piranhas"?.18:.26);
+      }
+    },
     onPlayerHit:(hit,nick,swallowed,point)=>{
       if(!hit)return;
       damageDealt+=hit.damage;
@@ -1743,6 +1765,7 @@ async function setup(){
   };
   goHome=()=>{
     if(inEvolution){
+      npcDamage.clear();
       evolution.leave();inEvolution=false;publicMaxHP=0;publicSwallowed=false;impactBruise=bruiseUntil=0;schoolRoot.visible=true;
       if(nearShoal)nearShoal.userData.suspendPublic=false;
       dayCycle.leave();
