@@ -1,0 +1,125 @@
+/* One small illustrated panorama per palette spans all three table cells. */
+#reefAccount #leadersPane .acct-table {border-spacing:0 6px}
+#reefAccount #leaderScroll {margin-top:6px;scroll-padding-block-start:44px}
+#reefAccount #leaderScroll thead {z-index:2}
+#reefAccount #leadersPane .acct-table :is(td,th):first-child {width:40px;text-align:center}
+#reefAccount #leadersPane .acct-table :is(td,th):last-child {width:96px;padding-right:10px}
+#reefAccount #leaderRows tr[data-card-style]{
+  background:var(--lb-art) 50% 50% / 100% 100% no-repeat,var(--rpc-deep);
+  clip-path:inset(0 round 12px);
+}
+#reefAccount #leaderRows tr[data-card-style] > td{
+  padding-block:12px;color:#f2fafd;
+  background:transparent;border-block:1px solid rgb(var(--rpc-tint) / .22);
+  text-shadow:0 1px 4px #00111def;
+}
+#reefAccount #leaderRows tr[data-card-style] > td:first-child{
+  padding-inline:6px 1px;border-left:1px solid rgb(var(--rpc-tint) / .25);border-radius:12px 0 0 12px;
+  box-shadow:none;text-shadow:none;
+}
+#reefAccount #leaderRows tr[data-card-style] > td:last-child {
+  border-right:1px solid rgb(var(--rpc-tint) / .25);border-radius:0 12px 12px 0;
+}
+#reefAccount #leaderRows tr[data-me] > td {border-color:var(--rpc-accent)}
+#reefAccount #leaderRows tr[data-me] > td:first-child {box-shadow:inset 3px 0 var(--rpc-accent)}
+#reefAccount #leaderRows .leader-nick{color:#fff;font-weight:650}
+#reefAccount #leaderRows .leader-favorite{color:#d8e7ea}
+#reefAccount #leaderRows .leader-profile-tag{background:#09192896;color:var(--rpc-accent)}
+#reefAccount #leaderRows .leader-identity{gap:11px}
+#reefAccount #leaderRows :is(time,.acct-score){
+  display:inline-block;padding:5px 7px;max-width:100%;border-radius:7px;
+  font-size:13px;line-height:1.16;overflow-wrap:anywhere;white-space:normal;
+  background:#02162299;border:1px solid #e0fffa27;font-variant-numeric:tabular-nums;
+}
+#reefAccount #leaderRows .acct-score small{color:var(--rpc-accent)}
+#reefAccount #leaderRows tr .lb-portrait,#reefAccount #reefLeaderCard .lb-portrait{
+  position:relative;display:grid;place-items:center;
+  width:46px;height:46px;flex:0 0 46px;
+  border-radius:50%;color:var(--rpc-accent);background:radial-gradient(ellipse at 33% 12%,var(--rpc-deep),#011a27 85%);
+  border:1px solid rgb(var(--rpc-tint) / .65);box-shadow:0 3px 9px #00132087,inset 0 0 0 3px #05151f55;
+}
+#reefAccount #leaderRows .lb-portrait:focus-visible{outline-offset:5px}
+#reefAccount .lb-portrait[data-medal]{background-clip:padding-box}
+#reefAccount #leaderRows .lb-portrait > svg:not(.lb-bezel),#reefAccount #reefLeaderCard .lb-portrait > svg:not(.lb-bezel){
+  width:80%;height:73%;filter:drop-shadow(0 2px 2px #00162299)
+}
+#reefAccount #leaderRows .lb-portrait > .lb-bezel,#reefAccount #reefLeaderCard .lb-portrait > .lb-bezel{
+  position:absolute;width:137%;height:137%;left:-18.5%;top:-21.3%;
+  filter:drop-shadow(0 1px 1px #0009);pointer-events:none;
+}
+@media(hover:hover){
+  #reefAccount #leaderRows .lb-portrait:hover{transform:scale(1.06)}
+}
+#reefAccount #reefLeaderCard{
+  width:min(398px,94vw);margin:auto;inset:0;padding:0;
+  border:1px solid rgb(var(--rpc-tint) / .43);border-radius:22px;
+  box-shadow:0 16px 80px #000e1acc;
+  color:#f0fafc;background:#061e2b;overscroll-behavior:contain;
+  max-height:calc(100dvh - max(14px,env(safe-area-inset-top)) - max(14px,env(safe-area-inset-bottom)));
+  scrollbar-width:thin;scrollbar-color:rgb(var(--rpc-tint) / .5) transparent;
+}
+#reefLeaderCard::backdrop{background:#001320ae;backdrop-filter:blur(3px)}
+#reefLeaderCard .lb-cover{
+  padding:10px 13px 19px 20px;background:linear-gradient(0deg,#061e2bbc,transparent 77%),var(--lb-art) center/100% 100% no-repeat,var(--rpc-deep);
+  border-bottom:1px solid rgb(var(--rpc-tint) / .2);
+}
+#reefLeaderCard .lb-head,#reefLeaderCard .lb-frames{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#reefLeaderCard .lb-close{
+  border:1px solid #d7ffff6e;background:#04182980;border-radius:50%;width:39px;height:39px;
+}
+#reefLeaderCard .lb-close .icon{width:18px;height:18px}
+#reefLeaderCard .lb-ranking{
+  border:1px solid rgb(var(--rpc-tint) / .4);border-radius:999px;padding:5px 10px;background:#03152494;
+  color:var(--rpc-accent);font:650 12px/1.12 system-ui,sans-serif;
+}
+#reefLeaderCard .lb-main{display:flex;align-items:center;gap:20px;padding:15px 0 0 7px}
+#reefAccount #reefLeaderCard .lb-portrait{width:78px;height:78px}
+#reefLeaderCard .lb-byline{min-width:0;color:#f6ffff;text-shadow:0 1px 5px #001421}
+#reefAccount #reefLeaderCard #lbPlayerName{
+  overflow-wrap:anywhere;margin:0 0 4px;font:650 clamp(20px,6vw,26px)/1.13 system-ui,sans-serif;
+}
+#reefLeaderCard .lb-title{
+  display:inline-block;color:var(--rpc-accent);padding:2px 6px;
+  border-radius:6px;border:1px solid rgb(var(--rpc-tint) / .32);
+  background:#021b2ab5;font-weight:620;font-size:11px;
+}
+#reefLeaderCard .lb-fish{margin:6px 0 0;color:#e3eff2;font-size:12px}
+#reefLeaderCard .lb-info{padding:4px 20px 17px}
+#reefLeaderCard .lb-stats{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;font-size:14px}
+#reefLeaderCard .lb-stats :is(dt,dd){padding:11px 0;border-bottom:1px solid #b7dee31c}
+#reefLeaderCard .lb-stats dt{color:#bfd9e1}
+#reefLeaderCard .lb-stats dd{text-align:right;font-weight:620;font-variant-numeric:tabular-nums}
+#reefLeaderCard .lb-stats dd:last-child{color:var(--rpc-accent)}
+#reefLeaderCard .lb-frames{margin:13px 0 9px;font-size:13px}
+#reefLeaderCard .lb-frames h3{font-size:14px;font-weight:620;margin:0}
+#reefLeaderCard .lb-tally{color:var(--rpc-accent);font-weight:620}
+#reefLeaderCard .lb-prizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#reefLeaderCard .lb-prizes > div{
+  display:grid;justify-items:center;gap:5px;border-radius:12px;padding:7px 3px 9px;
+  border:1px solid rgb(var(--rpc-tint) / .4);font-size:11px;
+  background:radial-gradient(ellipse at 44% 10%,var(--rpc-deep),#071f2a);
+}
+#reefLeaderCard .lb-prizes > [data-locked]{color:#9fb6bf;background:#031a26;border-color:#789da42e}
+#reefLeaderCard .lb-prizes > [data-locked] .lb-bezel{filter:grayscale(1);opacity:.38}
+#reefLeaderCard .lb-prizes .lb-bezel{width:50px;height:50px}
+#reefLeaderCard .lb-note{margin-top:12px;color:#aecbd3;font-size:11px;line-height:1.4}
+@media(max-width:450px){
+  #reefAccount #leaderRows .leader-identity{gap:8px}
+  #reefAccount #leaderRows tr .lb-portrait{width:43px;height:43px;flex-basis:43px}
+  #reefAccount #leadersPane .acct-table :is(td,th):first-child{width:35px}
+  #reefAccount #leadersPane .acct-table :is(td,th):last-child{width:79px;padding-inline:0 5px}
+  #reefAccount #leaderRows :is(time,.acct-score){font-size:12px;padding:4px}
+  #reefAccount #leaderRows .leader-name-group{font-size:14px}
+  #reefAccount #leaderRows .leader-favorite{font-size:11px}
+  #reefAccount #leaderRows tr[data-card-style] > td:first-child{padding-left:4px}
+}
+@media(max-width:365px){
+  #reefLeaderCard .lb-cover{padding-left:12px}
+  #reefLeaderCard .lb-info{padding-inline:12px}
+  #reefAccount #reefLeaderCard .lb-portrait{width:61px;height:61px}
+  #reefLeaderCard .lb-prizes > div{font-size:10px}
+  #reefAccount #leaderRows .leader-name-group{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  #reefAccount #leaderRows .lb-portrait{transition:none}
+}

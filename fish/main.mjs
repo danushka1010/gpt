@@ -1,12 +1,12 @@
 import {mobileDevice,createMobileRenderBudget} from "./mobile-render.mjs?v=45";
-import {createServerRoster} from "./server-roster.mjs?v=44";
+import {createServerRoster} from "./server-roster.mjs?v=46";
 import {HIDE_DIAMETER,hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=28";
 import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=45";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=45";
-import {createUI} from "./ui.mjs?v=45";
-import {createReefProfile} from "./profile.mjs?v=45";
+import {createUI} from "./ui.mjs?v=46";
+import {createReefProfile} from "./profile.mjs?v=46";
 import {makeEvolution} from "./evolution.mjs?v=44";
 import {makePublicMod} from "./admin.mjs?v=45";
 import {installOptics} from "./optics.mjs?v=44";
@@ -216,10 +216,13 @@ async function acceptLobbyInvite({code}={}){
 const profile=createReefProfile({
   onPrepareLobbyInvite:prepareLobbyInvite,onAcceptLobbyInvite:acceptLobbyInvite,canAcceptLobbyInvite,
   onLobbyInviteSent:()=>{if(mode==="title"&&lobby.inviteSeat())switchView("lobby");},
+  onThemeUnlock:names=>ui.notify((names.length===1?"Открыта тема: ":"Открыты темы: ")+names.join(", "),3400),
   onEvolution:token=>joinEvolution(token),
   onLogout:()=>{if(inEvolution)goHome();else evolution?.leave();}
 });
+let makeCatalogModel;
 const ui=createUI({
+  makeCatalogModel:(id,compact)=>makeCatalogModel?.(id,compact),
   onStart:()=>{if(mode==="title"&&!evolution?.busy)start(false);},
   onOpenLobby:()=>{if(mode==="title"&&!evolution?.busy)switchView("lobby");},
   onSpecies:(i)=>{if(!evolution?.busy)selectFish(i);},
@@ -293,6 +296,7 @@ async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
   const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=35"),import("./fish.mjs?v=45")]);
   rigScale=fishRigScale;
+  makeCatalogModel=(id,compact)=>(compact?makeSchoolFish:makeFish)(T,id);
   for(let i=0;i<SPECIES_COUNT;i++){
     const f=rigScale(i);
     SWIM[i][5]*=f;SWIM[i][6]*=f;BITERS[i][0]*=f;BITERS[i][1]*=f;
@@ -1624,8 +1628,8 @@ async function setup(){
     cameraMouse.pitch=pitch;cameraMouse.length=CHASE[options.fish];snapCamera=true;
     mutant=me.scale;fish.root.scale.setScalar(fish.baseScale*mutant);
   }
-  function updateAccount({xp,rating,level,species,scale,levelXp,nextXp}){
-    profile.updateEvolution?.({xp,rating,level,species,scale,levelXp,nextXp});
+  function updateAccount({xp,rating,level,species,scale,levelXp,nextXp,unlockedThemes}){
+    profile.updateEvolution?.({xp,rating,level,species,scale,levelXp,nextXp,unlockedThemes});
   }
   function publicStage(me,prepared){
     if(!inEvolution||me.species===options.fish){prepared?.dispose?.();return;}
@@ -1667,7 +1671,7 @@ async function setup(){
   }
   function publicSnapshot(me,old,sent){
     if(!inEvolution)return;
-    if(me.xp!==old.xp||me.level!==old.level)updateAccount(me);
+    if(me.xp!==old.xp||me.level!==old.level||JSON.stringify(me.unlockedThemes)!==JSON.stringify(old.unlockedThemes))updateAccount(me);
     if(me.respawned===true||old.hp===0&&me.hp>0){
       // The one-shot respawn flag may be in a packet that timed out.
       // Seeing authoritative HP return is also sufficient to reseat the fish.
@@ -2600,8 +2604,10 @@ async function setup(){
       renderer.setPixelRatio(mobileRendering.pixelRatio(devicePixelRatio,options.economy,
         Math.max(300,innerWidth),Math.max(260,innerHeight)));
     }
+    if(mode==="title"&&ui.fishCatalogOpen())return;
     if(mode==="lobby"){
       if(roomLive)lobby.pose({p:fishStage.toArray(),yaw:0,pitch:0,speed:0,species:options.fish,active:false,growth:1,powers:selfPowers});
+      if(ui.fishCatalogOpen())return; // Network stays active behind the catalogue.
       // Hold the camera and water phase: animate fish, not menu parallax.
       // Cap idle redraws without making the model or the network stand still.
       const delta=previous?(now-previous)*.001:.03;

@@ -188,3 +188,13 @@
    gallery cell while the other lanes are empty. */
 #fishCatalog .fc-grid.fc-one{grid-template-columns:minmax(0,1fr);width:min(100%,285px);margin-inline:auto}
 #fishCatalog .fc-grid.fc-one .fc-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* 3D fish use the real rig, presented over the existing underwater plates. */
+#fishCatalog .fc-model{
+  display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;
+  filter:drop-shadow(0 6px 6px #00141e9e);
+}
+#fishCatalog [data-model-ready]>.fc-art .fc-model,#fishCatalog .fc-mini[data-model-ready] .fc-model{display:block}
+#fishCatalog [data-model-ready]>.fc-art .fc-drawing,#fishCatalog .fc-mini[data-model-ready] svg{visibility:hidden}
+#fishCatalog .fc-mini{position:relative;overflow:hidden}
+#fishCatalog .fc-mini .fc-model{filter:none}

@@ -1,5 +1,6 @@
 // The display selection and the catalog draft are separate: only Apply changes
-// the 3D fish, options storage, or private-lobby pose. No WebGL scenes per card.
+// the 3D fish, options storage, or private-lobby pose.
+import {mountCatalogModels} from "./catalog-models.mjs?v=46";
 const number = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
 const value = n => Number.isFinite(n) ? number.format(n) : "—";
 const normalize = text => String(text).toLocaleLowerCase("ru-RU").replaceAll("ё","е").trim();
@@ -38,7 +39,7 @@ function portrait(source,prefix){
   return clone;
 }
 
-export function createFishCatalog({trigger,plates,species,traits,canOpen,selected,onChoose}){
+export function createFishCatalog({trigger,plates,species,traits,canOpen,selected,onChoose,makeModel}){
   const dialog=document.createElement("dialog");
   dialog.id="fishCatalog";
   dialog.setAttribute("aria-labelledby","fishCatalogTitle");
@@ -57,7 +58,7 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
       '</div>'+
       '<div class="fc-scroll"><div class="fc-grid" role="radiogroup" aria-label="Доступные виды"></div>'+
         '<div class="fc-empty" hidden>'+svg("fish")+'<p>Такая рыба не нашлась</p><button type="button">Очистить поиск</button></div></div>'+
-      '<footer class="fc-footer"><div class="fc-current"><span class="fc-mini"></span><div><span>ТВОЙ ВЫБОР</span><strong aria-live="polite"></strong></div></div>'+
+      '<footer class="fc-footer"><div class="fc-current"><span class="fc-mini"><canvas class="fc-model" aria-hidden="true"></canvas></span><div><span>ТВОЙ ВЫБОР</span><strong aria-live="polite"></strong></div></div>'+
         '<div class="fc-actions"><button class="fc-back" type="button">Назад</button><button class="fc-apply" type="button">Подтвердить '+check+'</button></div>'+
       '</footer>'+
     '</div>';
@@ -66,6 +67,7 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
     title=$("#fishCatalogTitle"),search=$("#fishCatalogSearch"),grid=$(".fc-grid"),counter=$(".fc-count"),
     empty=$(".fc-empty"),scroll=$(".fc-scroll"),apply=$(".fc-apply"),current=$(".fc-current strong"),
     mini=$(".fc-mini");
+  const models=mountCatalogModels({dialog,scroll,makeModel});
   const cards=[];
   let draft=-1, stats=[];
   const parts=["вид","вида","видов"];
@@ -91,6 +93,8 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
       }
       const drawing=portrait(plates.children[i]?.querySelector("svg"),"fc-plate-"+i);
       if(drawing){drawing.classList.add("fc-drawing");find(".fc-art").append(drawing);}
+      const layer=document.createElement("canvas");
+      layer.className="fc-model";layer.setAttribute("aria-hidden","true");find(".fc-art").append(layer);
       const nameEl=find(".fc-fish-name");nameEl.id="fc-name-"+i;nameEl.textContent=name;
       find(".fc-latin").textContent=latin;
       const traitEl=find(".fc-trait");traitEl.id="fc-trait-"+i;traitEl.textContent=traits[i]||"";
@@ -133,13 +137,15 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
     });
     current.textContent=species[i][0];
     const drawing=portrait(plates.children[i]?.querySelector("svg"),"fc-selection");
-    mini.replaceChildren(...(drawing?[drawing]:[]));
+    mini.querySelector("svg")?.remove();
+    if(drawing)mini.prepend(drawing);
+    models.syncMini();
   }
   function open(){
     if(dialog.open||!canOpen()||document.querySelector("dialog[open]"))return false;
     buildCards();
     search.value="";filter();setDraft(cards[selected()]?selected():0);
-    dialog.showModal();
+    dialog.showModal();models.start();
     // Focus the heading rather than the filter: browsing doesn't summon a
     // phone keyboard or jump straight to a card far down the scrolling list.
     title.focus({preventScroll:true});
@@ -147,7 +153,7 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
   }
   function close(restore=true){
     if(!dialog.open)return;
-    dialog.close();
+    models.stop();dialog.close();
     if(restore&&canOpen())trigger.focus({preventScroll:true});
   }
   function choose(){

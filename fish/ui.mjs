@@ -1,6 +1,6 @@
 import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=44";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
-import {createFishCatalog,formatFishStats} from "./fish-catalog.mjs?v=44";
+import {createFishCatalog,formatFishStats} from "./fish-catalog.mjs?v=46";
 import {bindTouchAction} from "./touch-controls.mjs?v=45";
 
 // Hand-drawn profile plates follow the mesh order in fish.mjs.
@@ -520,7 +520,7 @@ export function createUI(callbacks={}) {
   }
   const fishCatalog=createFishCatalog({
     trigger:$("chooseFish"),plates:$("fishTabs"),species,traits,
-    canOpen:()=>view==="title"||view==="lobby",selected:()=>active,onChoose:choose
+    canOpen:()=>view==="title"||view==="lobby",selected:()=>active,onChoose:choose,makeModel:(id,compact)=>callbacks.makeCatalogModel?.(id,compact)
   });
   function setLobby({state="idle",code="",text="",role=""}={}){
     phase=state;
@@ -717,5 +717,5 @@ export function createUI(callbacks={}) {
   });
 
   setLobby();setSpecies(7);setView("title");
-  return {actionFeedback,xpReward,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setIslandAccess,setPowers,setAdminEvents,setHideAndSeek,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
+  return {actionFeedback,xpReward,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setIslandAccess,setPowers,setAdminEvents,setHideAndSeek,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,fishCatalogOpen:()=>fishCatalog.open,notify,fatal};
 }

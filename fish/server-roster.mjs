@@ -1,7 +1,7 @@
 // A public-ocean roster, not the vicinity snapshot or private-room users.
 // Called only for an active, authenticated visitor from the pause screen.
 const TITLES=Object.freeze({creator:"Создатель",admin:"Админ",developer:"Разработчик",player:"Игрок",fisher:"Рыбак"});
-import {REEF_CARD_THEMES,reefSpeciesBadge} from "./player-card.mjs?v=44";
+import {REEF_CARD_THEMES,reefSpeciesBadge} from "./player-card.mjs?v=46";
 const countText=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:0});
 const number=n=>Number.isSafeInteger(n)&&n>=0?n:null;
 const count=n=>n==null?"—":countText.format(n);

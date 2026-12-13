@@ -6,15 +6,20 @@ const names = Object.freeze([
   "Парусник","Электрический угорь","Краснобрюхая пиранья","Рыба-ёж"
 ]);
 export const REEF_CARD_THEMES = Object.freeze({
-  lagoon:Object.freeze({label:"Лагуна",color:"#8eebd9"}),
-  coral:Object.freeze({label:"Коралл",color:"#ffb098"}),
-  violet:Object.freeze({label:"Сумерки",color:"#d1b8ff"}),
-  gold:Object.freeze({label:"Янтарь",color:"#f9d58c"}),
-  abyss:Object.freeze({label:"Бездна",color:"#a6c8ff"}),
-  kelp:Object.freeze({label:"Заросли",color:"#bde9a7"}),
-  pearl:Object.freeze({label:"Жемчуг",color:"#e1f0f4"}),
-  sunset:Object.freeze({label:"Закат",color:"#ffcbac"})
+  lagoon:Object.freeze({label:"Лагуна",hint:"Стартовая тема",color:"#8eebd9"}),
+  coral:Object.freeze({label:"Коралл",hint:"Набери 30 XP в «Эволюции»",color:"#ffb098"}),
+  violet:Object.freeze({label:"Сумерки",hint:"Застань ночь в «Эволюции»",color:"#d1b8ff"}),
+  gold:Object.freeze({label:"Янтарь",hint:"Набери 800 XP в «Эволюции»",color:"#f9d58c"}),
+  abyss:Object.freeze({label:"Бездна",hint:"Нырни на 15 м в «Эволюции»",color:"#a6c8ff"}),
+  kelp:Object.freeze({label:"Заросли",hint:"Проведи 5 минут в игре",color:"#bde9a7"}),
+  pearl:Object.freeze({label:"Жемчуг",hint:"Встреть рассвет в «Эволюции»",color:"#e1f0f4"}),
+  sunset:Object.freeze({label:"Закат",hint:"Встреть закат в «Эволюции»",color:"#ffcbac"})
 });
+export function earnedReefThemes(value) {
+  const list = Array.isArray(value) ? value : [];
+  return ["lagoon",...Object.keys(REEF_CARD_THEMES).filter(key=>key!=="lagoon"&&list.includes(key))];
+}
+const lock = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="7" width="8" height="6" rx="1.4"/><path d="M5.7 7V5a2.3 2.3 0 0 1 4.6 0v2"/></svg>';
 const number = new Intl.NumberFormat("ru-RU");
 export const isReefCardSpecies = value => Number.isInteger(value) && value >= 0 && value < FISH_COUNT;
 const fishIndex = (value, fallback = FALLBACK_FISH) => isReefCardSpecies(value) ? value : isReefCardSpecies(fallback) ? fallback : FALLBACK_FISH;
@@ -116,7 +121,7 @@ export function createPlayerCard({host, before, onSave} = {}) {
           '<button type="button" data-target="favorite" aria-pressed="false">Любимая рыба</button>' +
         '</div>' +
         '<fieldset class="rpc-species"><legend class="rpc-legend">Выбери рыбу для аватара</legend><div class="rpc-species-grid"></div></fieldset>' +
-        '<fieldset class="rpc-theme"><legend class="rpc-legend">Тема карточки</legend><div class="rpc-theme-grid"></div></fieldset>' +
+        '<fieldset class="rpc-theme"><legend class="rpc-legend">Тема карточки <span class="rpc-theme-count"></span></legend><div class="rpc-theme-grid"></div></fieldset>' +
         '<div class="rpc-actions"><button class="rpc-revert" type="button">Отменить</button>' +
            '<button class="rpc-save tool" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Сохранить</button></div>' +
         '<p class="rpc-status" role="status" aria-live="polite" aria-atomic="true"></p>' +
@@ -132,7 +137,7 @@ export function createPlayerCard({host, before, onSave} = {}) {
   const targetButtons = Array.from(shell.querySelectorAll("[data-target]"));
   const fishInputs = [], themeInputs = [];
   let profileId = "", nick = "", saved = normalizePlayerCard(null), draft = {...saved};
-  let target = "avatar", disabled = false, pending = false, generation = 0, paintedArt = -1, hasFavorite = false;
+  let target = "avatar", disabled = false, pending = false, generation = 0, paintedArt = -1, hasFavorite = false, unlocked = new Set(["lagoon"]);
 
   function radio(host, group, value, name, art, swatch = "") {
     const label = document.createElement("label"), input = document.createElement("input");
@@ -154,9 +159,20 @@ export function createPlayerCard({host, before, onSave} = {}) {
     label.append(thumb,caption); host.append(label);
     return input;
   }
-  for (const [theme,{label,color}] of Object.entries(REEF_CARD_THEMES)) {
+  for (const [theme,{label,color,hint}] of Object.entries(REEF_CARD_THEMES)) {
     const input = radio(themeGrid,"theme",theme,label,null,color);
     input.onchange = () => { if (input.checked) change("theme",theme); };
+    const option=input.parentElement;
+    const requirement=document.createElement("span");
+    requirement.className="rpc-theme-hint";
+    requirement.textContent=hint;
+    requirement.id=uid+"-theme-"+theme;
+    input.setAttribute("aria-describedby",requirement.id);
+    const symbol=document.createElement("span");
+    symbol.className="rpc-lock";symbol.innerHTML=lock;
+    option.querySelector(".rpc-choice-thumb").append(symbol);
+    option.append(requirement);
+    option.title=hint;
     themeInputs.push(input);
   }
   function prepareFish() {
@@ -196,10 +212,18 @@ export function createPlayerCard({host, before, onSave} = {}) {
     fishGroup.querySelector("legend").textContent = target === "avatar"
       ? "Выбери рыбу для аватара" : "Выбери любимую рыбу";
     for (const input of fishInputs) input.checked = Number(input.value) === draft[target];
-    for (const input of themeInputs) input.checked = input.value === draft.theme;
+    child(".rpc-theme-count").textContent = unlocked.size + " из " + themeInputs.length + " открыто";
+    for (const input of themeInputs) {
+      const locked=!unlocked.has(input.value);
+      input.disabled=locked;
+      input.checked=input.value===draft.theme&&!locked;
+      input.parentElement.toggleAttribute("data-locked",locked);
+      input.parentElement.querySelector(".rpc-theme-hint").textContent=locked
+        ? REEF_CARD_THEMES[input.value].hint : input.value==="lagoon" ? "Стартовая тема" : "Открыто";
+    }
   }
   function change(field,value) {
-    if (disabled || pending || !profileId) return;
+    if (disabled || pending || !profileId || (field === "theme" && !unlocked.has(value))) return;
     draft = {...draft,[field]:value};
     speak(); render();
   }
@@ -219,7 +243,7 @@ export function createPlayerCard({host, before, onSave} = {}) {
   revert.onclick = () => { resetDraft(); targetButtons[0].focus(); };
   form.addEventListener("submit",async event => {
     event.preventDefault();
-    if (disabled || pending || !profileId || sameChoice(saved,draft)) return;
+    if (disabled || pending || !profileId || sameChoice(saved,draft) || !unlocked.has(draft.theme)) return;
     const attempted = {avatar:draft.avatar,favorite:draft.favorite,theme:draft.theme};
     const currentGeneration = generation;
     pending = true; speak("Сохраняем оформление…"); render();
@@ -236,6 +260,7 @@ export function createPlayerCard({host, before, onSave} = {}) {
       const code = error?.message;
       const warning = code === "offline" ? "Нет связи с сервером. Изменения пока не сохранены."
         : code === "rate" ? "Слишком много изменений. Попробуй чуть позже."
+        : code === "theme_locked" ? "Эта тема ещё закрыта. Условие указано на карточке."
         : code === "version" ? "Обнови страницу, чтобы сохранить оформление."
         : "Не удалось сохранить оформление. Попробуй ещё раз.";
       speak(warning,true);
@@ -252,12 +277,15 @@ export function createPlayerCard({host, before, onSave} = {}) {
       profileId = id; target = "avatar"; shell.open = false;
       speak();
     }
+    unlocked = new Set(earnedReefThemes(next?.unlockedThemes));
     nick = typeof next?.nick === "string" ? next.nick : "";
     if (next?.card || accountChanged) {
       saved = normalizePlayerCard(next?.card,next?.evolution?.species);
+      if (!unlocked.has(saved.theme)) saved.theme = "lagoon";
       hasFavorite = isReefCardSpecies(next?.card?.favorite);
     }
     if (accountChanged || !wasEdited) draft = {...saved};
+    else if (!unlocked.has(draft.theme)) draft.theme = saved.theme;
     if (!profileId) {
       portrait.replaceChildren();
       child(".rpc-name").textContent = statement.textContent = kills.textContent = "";

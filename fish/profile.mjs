@@ -1,5 +1,6 @@
+import {makeLeaderCards} from "./leader-cards.mjs?v=46";
 import {createFriendsPane} from "./friends.mjs?v=45";
-import {createPlayerCard,normalizePlayerCard,isReefCardSpecies,reefSpeciesBadge,reefSpeciesName} from "./player-card.mjs?v=44";
+import {createPlayerCard,normalizePlayerCard,earnedReefThemes,isReefCardSpecies,REEF_CARD_THEMES,reefSpeciesName} from "./player-card.mjs?v=46";
 import { REEF_BUILD } from "./build.mjs?v=44";
 
 // The account service owns identity, play time and progression. The page only
@@ -121,7 +122,7 @@ function paintFish(index) {
 }
 
 export function createReefProfile({
-  onEvolution,onLogout,onPrepareLobbyInvite,onLobbyInviteSent,onAcceptLobbyInvite,canAcceptLobbyInvite
+  onThemeUnlock,onEvolution,onLogout,onPrepareLobbyInvite,onLobbyInviteSent,onAcceptLobbyInvite,canAcceptLobbyInvite
 } = {}) {
   const dialog = $("reefAccount"), accountTab = $("accountTab"), leadersTab = $("leadersTab");
   const form = $("authForm"), login = $("accountLogin"), nick = $("accountNick"), password = $("accountPassword");
@@ -241,10 +242,22 @@ export function createReefProfile({
     for (const input of securityFields) input.readOnly = value;
     identityControls();
   }
+  function themeNews(before, after) {
+    if (!Array.isArray(before)) return;
+    const opened=after.filter(theme=>!before.includes(theme));
+    if(opened.length)onThemeUnlock?.(opened.map(theme=>REEF_CARD_THEMES[theme].label));
+  }
   function updateEvolution(data) {
     if (!user || !data || !Number.isFinite(data.xp)) return;
     if (user.evolution && data.xp < user.evolution.xp) return;
-    user.evolution = { ...data };
+    const before=user.unlockedThemes;
+    if(Array.isArray(data.unlockedThemes)){
+      const next=earnedReefThemes([...(before??[]),...data.unlockedThemes]);
+      user.unlockedThemes=next;
+      themeNews(before,next);
+    }
+    const {unlockedThemes, ...progress}=data;
+    user.evolution = { ...progress };
     if (dialog.open) paintMember();
   }
   function paintMember() {
@@ -299,13 +312,17 @@ export function createReefProfile({
     const playMs = Math.max(previous?.playMs || 0, next.playMs);
     user = { id: next.id, nick: next.nick, playMs,
       role, title: typeof title === "string" && canUseTitle(title,role,playMs) ? title : "" };
-    if (readIdentity&&next.card&&typeof next.card==="object")user.card=next.card;
+    const before=previous?.unlockedThemes;
+    user.unlockedThemes=earnedReefThemes([...(before??[]),...(Array.isArray(next.unlockedThemes)?next.unlockedThemes:[])]);
+    const newlyUnlocked=Boolean(before&&user.unlockedThemes.some(theme=>!before.includes(theme)));
+    if ((readIdentity||newlyUnlocked)&&next.card&&typeof next.card==="object")user.card=next.card;
     else if(previous?.card)user.card={...previous.card,
       kills:Math.max(Number(previous.card.kills)||0,Number(next.card?.kills)||0)};
     if (previous?.evolution) user.evolution = previous.evolution;
     if (next.evolution) updateEvolution(next.evolution);
     paintState();
     syncTime();
+    themeNews(before,user.unlockedThemes);
     return true;
   }
   function clearSession() {
@@ -392,25 +409,13 @@ export function createReefProfile({
   window.addEventListener("pagehide", () => { away = true; clearPassword(); clearSecurity(); syncTime(); });
   window.addEventListener("pageshow", () => { away = false; syncTime(); });
 
-  function leaderIdentity(row,cell,tr) {
-    const {theme}=normalizePlayerCard(row.card);
+  const leaderCards=makeLeaderCards({account:dialog,duration,titles:TITLE_LABELS});
+  function leaderIdentity(row,cell,tr,rank,metric) {
     const identity=document.createElement("div"), text=document.createElement("div");
-    const icon=document.createElement("span"), nick=document.createElement("span");
-    identity.className="leader-identity"; text.className="leader-name-group";
-    icon.className="leader-avatar"; nick.className="leader-nick";
-    nick.textContent=row.nick; nick.dir="auto";
-    const avatar=row.card?.avatar;
-    if(isReefCardSpecies(avatar)){
-      icon.append(reefSpeciesBadge(avatar));
-      icon.title="Аватар: "+reefSpeciesName(avatar);
-      icon.setAttribute("role","img"); icon.setAttribute("aria-label",icon.title);
-      tr.dataset.cardStyle=theme;
-    }else{
-      const ns="http://www.w3.org/2000/svg";
-      const svg=document.createElementNS(ns,"svg"), use=document.createElementNS(ns,"use");
-      svg.setAttribute("class","icon");use.setAttribute("href","#fish");svg.append(use);icon.append(svg);
-      icon.setAttribute("aria-hidden","true");
-    }
+    const icon=leaderCards.add(row,tr,rank,metric), nick=document.createElement("span");
+    identity.className="leader-identity";text.className="leader-name-group";
+    nick.className="leader-nick";
+    nick.textContent=row.nick;nick.dir="auto";
     const nameLine=document.createElement("div");
     nameLine.className="leader-name-line";nameLine.append(nick);
     if(typeof row.title==="string"&&Object.hasOwn(TITLE_LABELS,row.title)){
@@ -455,7 +460,7 @@ export function createReefProfile({
       const tr = document.createElement("tr"), num = document.createElement("span");
       num.textContent = String(index + 1);
       tr.insertCell().append(num);
-      leaderIdentity(row,tr.insertCell(),tr);
+      leaderIdentity(row,tr.insertCell(),tr,index+1,metric);
       tr.insertCell().append(score(row));
       if (row.nick === own?.nick) tr.setAttribute("data-me", "");
       list.append(tr);
@@ -528,6 +533,15 @@ export function createReefProfile({
       paintState();
     }
   }
+  let freshProfileAt=-Infinity;
+  function refreshProfile(){
+    const key=token, initial=user, now=performance.now();
+    if(!key||!initial||busy||now-freshProfileAt<4500)return;
+    freshProfileAt=now;
+    request({a:"me", session:key}).then(data=>{
+      if(token===key&&user===initial&&!busy&&dialog.open&&mode==="title")setCurrent(data.profile);
+    }).catch(err=>{if(token===key&&user===initial&&err.message==="session")expired(key);});
+  }
   function open(tab = accountTab, forPlay = false) {
     if ((mode!=="title"&&(mode!=="lobby"||tab!==friendsTab))||launching) return;
     pendingPlay = forPlay;
@@ -535,6 +549,7 @@ export function createReefProfile({
     if (user && !busy) message(authStatus, lastHeartbeatError, !!lastHeartbeatError);
     if (!dialog.open) dialog.showModal();
     selectTab(tab);
+    if(tab===accountTab)refreshProfile();
     tab.focus({ preventScroll: true });
     if (tab === accountTab && !token && !busy && matchMedia("(pointer:fine)").matches) login.focus();
   }

@@ -253,3 +253,15 @@
   #reefAccount .rpc-theme-grid label:has(input:checked) {border:2px solid Highlight}
   #reefAccount .rpc-theme-grid label:has(input:checked) .rpc-choice-thumb::after {border-color:Highlight}
 }
+
+/* Achievements preview: readable requirements even when the swatch is locked. */
+#reefAccount .rpc-theme-count{color:#9ab9c3;margin-inline-start:8px;font-size:10px}
+#reefAccount .rpc-theme-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#reefAccount .rpc-theme-grid label{grid-template-rows:23px auto auto;gap:3px;min-height:66px;padding:4px 6px}
+#reefAccount .rpc-theme-grid .rpc-choice-name{font-size:12px;color:#e6f2f4}
+#reefAccount .rpc-theme-hint{text-align:center;color:#b1d3da;font:500 10px/1.22 system-ui,sans-serif;padding-bottom:1px}
+#reefAccount .rpc-theme-grid label[data-locked]:has(input:disabled){opacity:1;cursor:default;border-color:#6595a145}
+#reefAccount .rpc-theme-grid label[data-locked] .rpc-choice-thumb{filter:saturate(.58)}
+#reefAccount .rpc-lock{display:none;position:absolute;right:9px;top:8px;color:#e4f4f6}
+#reefAccount .rpc-lock svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.4}
+#reefAccount [data-locked] .rpc-lock{display:block}
