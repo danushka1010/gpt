@@ -7,14 +7,14 @@ import {makeSailfish} from "./sailfish.mjs?v=25";
 import {makeWhaleShark} from "./whale.mjs?v=25";
 
 export const FISH_SPECIES = Object.freeze([
-  {id:0, name:'Рыба-клоун',     color:'#ff7622', length:.15, latin:'Amphiprion ocellaris'},
-  {id:1, name:'Голубой хирург', color:'#3586ff', length:.35, latin:'Paracanthurus hepatus'},
-  {id:2, name:'Крылатка',        color:'#c55c38', length:.42, latin:'Pterois volitans'},
-  {id:3, name:'Мавританский идол', color:'#ffcc32', length:.28, latin:'Zanclus cornutus'},
+  {id:0, name:'Рыба-клоун',     color:'#ff7622', length:.35, latin:'Amphiprion ocellaris'},
+  {id:1, name:'Голубой хирург', color:'#3586ff', length:.55, latin:'Paracanthurus hepatus'},
+  {id:2, name:'Крылатка',        color:'#c55c38', length:.62, latin:'Pterois volitans'},
+  {id:3, name:'Мавританский идол', color:'#ffcc32', length:.48, latin:'Zanclus cornutus'},
   {id:4, name:'Рифовая акула', color:'#8fa7b2', length:3.51, latin:'Carcharhinus melanopterus'},
   {id:5, name:'Синепятнистый скат', color:'#39caff', length:2.51, latin:'Taeniura lymma'},
   {id:6, name:'Рыба-попугай', color:'#39dcaf', length:2.31, latin:'Scarus quoyi'},
-  {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:.15, latin:'Ostracion cubicus'},
+  {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:.35, latin:'Ostracion cubicus'},
   {id:8, name:'Акула-мако', color:'#538cc5', length:4.80, latin:'Isurus oxyrinchus'},
   {id:9, name:'Китовая акула', color:'#7aa6b0', length:10, latin:'Rhincodon typus'},
   {id:10, name:'Парусник', color:'#2fa8cf', length:3.20, latin:'Istiophorus platypterus'}
@@ -25,8 +25,8 @@ export const FISH_SPECIES = Object.freeze([
 // animation and rest-space wound coordinates in the original rig frame,
 // and put the metre conversion on each mesh, *not* on the actor's root:
 // network growth and the prey lifecycle both own the latter.
-// Small playable fish use fixed lengths for readability. Nominal
-// lengths for IDs 0, 1, 2, 3 and 7: 15, 35, 42, 28 and 15 cm.
+// These are unscaled geometry extents. Both LODs take their final length
+// from FISH_SPECIES; leave artist-authored proportions and animation intact.
 const heroExtent=[1.89553708,2.16132766,2.14700282,1.95374137,0,0,0,1.60323000];
 const schoolExtent=[1.88200003,2.15099996,2.13399994,1.94293892,0,0,0,1.59567577];
 export function fishRigScale(id,school=false){

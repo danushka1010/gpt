@@ -1,4 +1,4 @@
-import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=29";
+import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=30";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
 
 // These five hand-drawn profile plates follow the mesh order in fish.mjs.
@@ -153,7 +153,7 @@ export function createUI(callbacks={}) {
   // Store only fields actually edited, separately for each player. Network snapshots
   // can refresh the other values without fighting the sliders or changing the target.
   const drafts={self:{},peer:{}};
-  let awaitingPeerUntil=0;
+  let awaitingPeerUntil=0,canChangeSize=true;
   const factor=(value,max)=>Math.min(max,Math.max(1,Math.round((Number(value)||1)*10)/10));
   function writePowerRange(el,value){
     if(el.valueAsNumber!==value)el.value=String(value);
@@ -165,15 +165,18 @@ export function createUI(callbacks={}) {
   function paintPowers(message=""){
     const target=powerTarget.value;
     const values={...applied[target],...drafts[target]};
+    sizeInput.disabled=!canChangeSize;
     writePowerRange(sizeInput,values.size);
     writePowerRange(speedInput,values.speed);
     visionInput.checked=values.vision;
     setText("powerApply",target==="peer"?"Выдать":"Применить");
-    setText("powerStatus",message||(values.barrel?"Эффект бочки действует отдельно.":""));
+    setText("powerStatus",message||(!canChangeSize?"Размер меняет хозяин лобби или назначенный им админ.":values.barrel?"Эффект бочки действует отдельно.":""));
   }
-  function setPowers({self,peer,canGive=false,peerName=""}={}){
+  function setPowers({self,peer,canGive=false,canSize=true,peerName=""}={}){
     const choosePeer=Boolean(canGive&&peer),hideTarget=!choosePeer;
-    let changed=powerTarget.hidden!==hideTarget;
+    let changed=powerTarget.hidden!==hideTarget||canChangeSize!==canSize;
+    if(!canSize){delete drafts.self.size;delete drafts.peer.size;}
+    canChangeSize=canSize;
     if(changed){
       powerTarget.disabled=powerTarget.hidden=hideTarget;
       if(!choosePeer){powerTarget.value="self";drafts.peer={};awaitingPeerUntil=0;}
@@ -209,6 +212,7 @@ export function createUI(callbacks={}) {
     const target=powerTarget.value;
     if(target!=="self"&&(target!=="peer"||powerTarget.disabled))return;
     const chosen=reset?{...defaults}:{size:sizeInput.valueAsNumber,speed:speedInput.valueAsNumber,vision:visionInput.checked};
+    if(!canChangeSize)chosen.size=applied[target].size;
     if(!callbacks.onPowersApply||callbacks.onPowersApply(target,chosen)===false){
       paintPowers("Не удалось применить. Попробуй ещё раз.");
       return;

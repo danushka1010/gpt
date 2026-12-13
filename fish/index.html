@@ -7,7 +7,7 @@
 <meta name="description" content="Выбери рыбу и исследуй коралловую лагуну. Сыграй один или пригласи друга в свой риф по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=28">
+<link rel="stylesheet" href="./style.css?v=30">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -73,6 +73,10 @@
     </button>
     <button id="profileBtn" class="tool" type="button" aria-label="Изменить ник" title="Изменить ник"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.3"/><path d="M5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span id="menuNick">Ник</span></button>
     </div>
+    <div id="releaseNotice" role="status" aria-atomic="true" hidden>
+      <span id="releaseText"></span>
+      <a id="releaseLink">Обновить игру</a>
+    </div>
     <div class="right-tools">
       <button id="qualityBtn" class="tool" type="button" aria-label="Сменить качество графики"><svg class="icon"><use href="#quality"/></svg><span id="qualityLabel">Графика</span></button>
       <button id="soundBtn" class="tool round" type="button" aria-label="Звук" aria-pressed="true"><svg class="icon"><use id="soundGlyph" href="#sound-on"/></svg></button>
@@ -117,7 +121,7 @@
       <form id="joinForm" autocomplete="off">
         <label class="section-label" for="roomInput">Или введи код друга</label>
         <div class="code-entry">
-          <input id="roomInput" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" translate="no" placeholder="F29-XXXXXXXX" maxlength="24" inputmode="text" enterkeyhint="go">
+          <input id="roomInput" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" translate="no" placeholder="F30-XXXXXXXX" maxlength="24" inputmode="text" enterkeyhint="go">
           <button class="submit" type="submit" id="join" aria-label="Подключиться по коду"><svg class="icon"><use href="#next"/></svg></button>
         </div>
       </form>
@@ -192,7 +196,10 @@
     <div class="hud-tools">
       <span id="peer"></span>
       <button class="tool round" id="weatherBtn" type="button" aria-label="Способности и погода" title="Способности и погода (Y)" aria-keyshortcuts="Y" aria-haspopup="dialog" aria-controls="weatherDialog"><svg class="icon" aria-hidden="true"><use href="#settingsIcon"/></svg></button>
-      <button class="tool round" id="pauseBtn" type="button" aria-label="Пауза" title="Пауза (Esc)"><svg class="icon"><use href="#pauseIcon"/></svg></button>
+      <button class="tool round" id="pauseBtn" type="button" aria-label="Пауза" title="Пауза (Esc)">
+        <svg class="icon"><use href="#pauseIcon"/></svg>
+        <span id="releaseHint" hidden>Новая версия</span>
+      </button>
     </div>
     <div id="combatHud" hidden>
       <div class="health-tag"><span>Здоровье</span><b id="healthNumber">100</b></div>
@@ -378,6 +385,7 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./main.mjs?v=29"></script>
+<script type="module" src="./update.mjs?v=30"></script>
+<script type="module" src="./main.mjs?v=30"></script>
 </body>
 </html>

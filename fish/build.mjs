@@ -1,5 +1,5 @@
 // Increment for every shipped Reef build: this is the room version, not a URL cache key.
-export const REEF_BUILD=29;
+export const REEF_BUILD=30;
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 export const formatInvite=code=>"F"+REEF_BUILD+"-"+code;
 export const versionMessage="Версии игры не совпадают. Оба откройте свежую страницу (Ctrl+F5), затем создайте новое лобби.";

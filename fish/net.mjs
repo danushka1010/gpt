@@ -1,4 +1,4 @@
-import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=29";
+import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=30";
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/room";
 const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, MAKO_TAG=0xf00000, WHALE_TAG=0xc00000, SAIL_TAG=0xb00000, ACTION_MASK=15;
@@ -302,7 +302,7 @@ function freshHide(){
 }
 const messages={version:versionMessage,missing:"Комната не найдена. Проверьте код и оставьте вкладку хозяина открытой.",full:"В комнате уже два игрока.",busy:"Сервер занят. Попробуйте ещё раз.",closed:"Хозяин закрыл комнату. Создайте новую.",service:"Не удалось связаться с сервером лобби."};
 export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{},onAdmin=()=>{},onAdminAccess=()=>{},onEcology=()=>{},onPowers=()=>{},onIslets=()=>{},
-    onHideSupport=()=>{},onHideRound=()=>{},onHideEnd=()=>{},onHideTag=()=>{}}={}){
+    onSize=()=>{},onHideSupport=()=>{},onHideRound=()=>{},onHideEnd=()=>{},onHideTag=()=>{}}={}){
   let room=null, mode="idle", role="", linked=false, peerEpoch="", serial=0, timer=0, fails=0, lastTick="";
   let outbound=null, weather=0, remoteWeather=-1, nick="", chunks=profileChunks(""), chunkNo=0, remoteNick="";
   let lifeFrame=0,lifeKey="",woundDue=false;
@@ -345,7 +345,18 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   function grantAdmin(on){
     if(role!=="host"||!room||!linked)return false;
     if(!on){siteIn=null;siteAck=0;}
-    grant=!!on;grantEpoch=grantEpoch%2047+1;grantSent=0;onAdminAccess(grant);
+    const source=room,epoch=peerEpoch,allow=!!on;
+    if(!epoch)return false;
+    scaleOrder=scaleOrder.then(async()=>{
+      if(room!==source||peerEpoch!==epoch)return;
+      try{
+        const answer=await ask({...source,a:"scale_grant",epoch,allow});
+        if(answer.ok===true&&room===source&&peerEpoch===epoch){
+          if(!allow){siteIn=null;siteAck=0;}
+          grant=allow;grantEpoch=grantEpoch%2047+1;grantSent=0;onAdminAccess(grant);
+        }
+      }catch{}
+    }).catch(()=>{});
     return true;
   }
   function sendIslets(x,z,yaw){
@@ -416,6 +427,17 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     powersSerial=(powersSerial+1)&7;
     powersOut={value:POWER_GIVE+(powersSerial<<10)+bitsPowers(change),until:performance.now()+3600,next:0};
     return true;
+  }
+  let scaleOrder=Promise.resolve();
+  function authorizeScale(target,size){
+    if(!room||!(role==="host"||leased)||!["self","peer"].includes(target)||!Number.isFinite(size))return Promise.resolve(false);
+    const source=room;
+    const request=scaleOrder.then(async()=>{
+      if(room!==source)return false;
+      try{return (await ask({...source,a:"scale",target,size:Math.round(size*10)})).ok===true&&room===source;}catch{return false;}
+    });
+    scaleOrder=request.catch(()=>false);
+    return request;
   }
   function observeWorldClock(stamp,now){
     if(lastWorldStamp<0)unwrapped=stamp;
@@ -589,9 +611,6 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     }
     if(!m||m.i===26&&x.health===0&&metaFrame%2===0)m=hideNote(now)??m;
     if(!m&&(siteAck||siteOut&&!siteOut.done))m=siteNote();
-    if(!m&&metaFrame%5===0&&Number.isFinite(x.growth)){
-      m={i:31,value:GROWTH_NOTE+Math.round(1000*bound(x.growth-1,0,2))};
-    }
     if(!m&&metaFrame%7===0&&x.powers)m={i:31,value:POWER_STATE+bitsPowers(x.powers)};
     if(!m){const i=chunkNo++%chunks.length;m={i,value:chunks[i]};}
     return {p:encode(x,Math.max(0,performance.now()-roomZero),{...m,weather:role==="host"?weather:0}),e:[]};
@@ -642,15 +661,22 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
       fails=0;
       const connected=Boolean(v.connected);
       if(connected&&peerEpoch&&peerEpoch!==v.epoch){updatePresence(false);resetPeer();}
+      const confirmedSize=n=>Number.isInteger(n)&&n>=10&&n<=30?n/10:1;
+      const syncSize=()=>onSize(confirmedSize(v.scale?.self),connected?confirmedSize(v.scale?.peer):1);
       if(!connected){
         if(linked){resetPeer();peerEpoch="";}
-        updatePresence(false);
+        updatePresence(false);syncSize();
         if(role==="host"&&mode!=="waiting")tell("waiting","Друг покинул комнату. Код всё ещё действует.");
       }else{
         peerEpoch=v.epoch;
-        updatePresence(true);
+        updatePresence(true);syncSize();
         if(mode!=="connected")tell("connected","Друг подключился. Теперь можно нырять вместе.");
         const a=decode(v.frame?.p);
+        if(a){
+          a.growth=confirmedSize(v.scale?.peer);
+          if(a.powers)a.powers.size=a.growth;
+          if(Number.isInteger(v.peerSpecies)&&v.peerSpecies>=0&&v.peerSpecies<=10)a.species=v.peerSpecies;
+        }
         if(a&&(`${a.tick}/${a.active}`!==lastTick)){
           lastTick=`${a.tick}/${a.active}`;
           const now=performance.now();
@@ -700,7 +726,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   addEventListener("pagehide",()=>leave(false));
   return {create:()=>start("create"),join:v=>start("join",v),
     leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,nickname:setNickname,weather:setWeather,admin:sendAdmin,powers:sendPowers,
-    grantAdmin,worldTime,markEcology,islets:sendIslets,hideSupported,hideRound,hideEnd,hideTag,
+    grantAdmin,authorizeScale,worldTime,markEcology,islets:sendIslets,hideSupported,hideRound,hideEnd,hideTag,
     adminAllowed:()=>role==="host"||role==="guest"&&leased,granted:()=>role==="host"?grant:leased,
     pose:x=>{outbound=x;}};
 }

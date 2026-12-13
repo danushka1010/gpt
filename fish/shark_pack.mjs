@@ -1,6 +1,6 @@
 // A short, seeded lobby encounter. Both clients run the choreography against
 // their displayed fish. Only the target's game applies any damage.
-import {makeFish} from './fish.mjs?v=25';
+import {makeFish} from './fish.mjs?v=30';
 
 const {sin,cos,min,max,atan2,hypot,abs,PI,exp}=Math;
 const clamp=(x,l=0,h=1)=>max(l,min(h,x));
