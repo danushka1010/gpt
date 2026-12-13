@@ -1,0 +1,157 @@
+/* The pause menu keeps the existing game's actions and controls. */
+#serverRosterBtn.sr-trigger{gap:9px;justify-content:flex-start;text-align:left;--sr-button:#a6f3d9}
+#serverRosterBtn.sr-trigger>.sr-svg:first-child{width:27px;height:25px;flex:none;color:var(--sr-button)}
+#serverRosterBtn.sr-trigger>.sr-svg:last-child{width:16px;height:16px;margin-left:auto;color:#b6e8e0}
+#serverRosterBtn .sr-trigger-count{background:#5edbb134;color:#e0ffed;border:1px solid #a9ffd344;min-width:26px;padding:3px 7px;border-radius:30px;text-align:center;font-size:12px;font-weight:750;font-variant-numeric:tabular-nums}
+#serverRosterBtn .sr-trigger-count:not([hidden])+.sr-svg{margin-left:0}
+#serverRosterBtn .sr-trigger-count:not([hidden]){margin-left:auto}
+#serverRosterBtn.sr-trigger[hidden]{display:none}
+
+#serverRoster{--sr-panel:#081f2a;--sr-paper:#eafbf7;--sr-muted:#bdd6d7;--sr-dim:#9fbdbf;--sr-line:#9deed023;--sr-a:#a3ebd0;
+  position:fixed;inset:0;margin:auto;padding:0;width:min(914px,calc(100vw - 42px));
+  height:min(682px,calc(100dvh - 56px));max-width:none;max-height:none;
+  border:1px solid #b7f6e153;border-radius:25px;background:var(--sr-panel);color:var(--sr-paper);
+  box-shadow:0 40px 110px #001019a6,0 4px 15px #0005;overflow:hidden;text-shadow:none;text-align:left;
+  font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Arial,sans-serif;font-size:14px;line-height:1.34;
+  overscroll-behavior:contain;pointer-events:auto}
+#serverRoster::backdrop{background:linear-gradient(130deg,#00121cc7,#020e1ac0);backdrop-filter:blur(10px)}
+#serverRoster [hidden]{display:none !important}
+#serverRoster .sr-shell{width:100%;height:100%;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr)}
+#serverRoster .sr-head{
+  display:flex;align-items:center;justify-content:space-between;gap:20px;padding:23px 27px 19px;border-bottom:1px solid var(--sr-line);
+  background:
+    radial-gradient(ellipse 85% 240% at 120% 110%,#34705c52,transparent 61%),
+    repeating-radial-gradient(ellipse at 88% -40%,#a6ffce0c 0 1px,transparent 1px 18px),
+    linear-gradient(107deg,#103b44,#0b2938 82%);
+}
+#serverRoster .sr-eyebrow{margin:0 0 4px;color:#a4ecd2;font-size:10px;font-weight:750;letter-spacing:.17em}
+#serverRoster #srTitle{margin:0;font-size:clamp(25px,3.7vw,39px);font-family:"Lagoon",Georgia,"Times New Roman",serif;font-weight:500;letter-spacing:-.035em;line-height:1.04}
+#serverRoster .sr-head-tools{display:flex;align-items:center;gap:10px;flex:none}
+#serverRoster .sr-online{display:inline-flex;align-items:center;gap:5.5px;background:#102b31;border:1px solid #9bf9c735;border-radius:999px;color:#c8f8df;
+  width:max-content;max-width:100%;font-size:11.5px;font-weight:640;padding:4px 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#serverRoster .sr-online i{flex:none;width:6px;height:6px;border-radius:99px;background:#92eeb3;box-shadow:0 0 10px #85e7ad69}
+#serverRoster .sr-online b{font-size:13px}
+.sr-svg{width:21px;height:21px;display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
+#serverRoster button{pointer-events:auto}
+#serverRoster .sr-icon-button{display:inline-grid;place-items:center;width:39px;height:39px;border:1px solid #a2dec836;background:#092934;color:#d8f7ef;border-radius:10px;flex:none}
+#serverRoster .sr-return{display:inline-flex;width:auto;padding:0 10px;gap:4px;font-size:11px;font-weight:630;white-space:nowrap}
+#serverRoster .sr-return>.sr-svg{width:15px;height:15px}
+#serverRoster .sr-icon-button:hover{border-color:#aaecdc87;background:#225462}
+#serverRoster .sr-icon-button:disabled{cursor:wait;opacity:.6}
+#serverRoster :is(button,input):focus-visible{outline:2px solid #eaffae;outline-offset:2px}
+#serverRoster .sr-content{display:grid;grid-template-columns:minmax(265px, .90fr) minmax(340px, 1.10fr);min-height:0}
+#serverRoster .sr-players{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-height:0;padding:18px 17px 13px 22px;border-right:1px solid var(--sr-line)}
+#serverRoster .sr-nav{display:flex;align-items:stretch;gap:9px;margin-bottom:9px}
+#serverRoster .sr-search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border-radius:10px;
+  border:1px solid #b8efdc31;background:#061b24;padding:0 10px;color:#b9e5dc}
+#serverRoster .sr-search:focus-within{border-color:#a7ecd0}
+#serverRoster .sr-search input{min-width:0;width:100%;height:38px;border:0;outline:none;background:transparent;color:var(--sr-paper);font:inherit;user-select:text}
+#serverRoster .sr-search input::placeholder{color:#a2c3c4}
+#serverRoster .sr-search input:focus-visible{outline:none}
+#serverRoster .sr-live-text{font-size:13px;color:var(--sr-muted);min-height:0;padding-inline:2px;margin:0}
+#serverRoster .sr-live-text:not(:empty){margin:2px 0 8px}
+#serverRoster .sr-live-text[data-error]{color:#ffd6bd}
+#serverRoster .sr-scroll{min-height:0;overflow:auto;padding:2px 4px 2px 2px;overscroll-behavior:contain;scrollbar-gutter:stable}
+#serverRoster :is(.sr-scroll,.sr-card-column){scrollbar-color:#568a83 #09262d;scrollbar-width:thin}
+#serverRoster .sr-list{display:grid;gap:7px;padding:0;margin:0;list-style:none}
+#serverRoster .sr-person{
+  width:100%;display:grid;grid-template-columns:42px minmax(0,1fr) max-content 14px;gap:9px;align-items:center;text-align:left;
+  min-height:61px;padding:7px 9px 7px 7px;border:1px solid #abf7de1d;border-radius:13px;
+  color:var(--sr-paper);background:linear-gradient(119deg,#10313b,#0a2934);transition:background .16s,border-color .16s;
+}
+#serverRoster .sr-person:hover,#serverRoster .sr-person[aria-pressed="true"]{border-color:#8ddfc271;background:linear-gradient(115deg,#194944,#143846)}
+#serverRoster .sr-person[aria-pressed="true"]>.sr-svg{color:#b9f6cf}
+#serverRoster .sr-list-art{display:grid;place-items:center;width:42px;height:38px;border-radius:9px;border:1px solid var(--sr-edge);
+  color:var(--sr-accent);background:radial-gradient(closest-side,var(--sr-tint),#071e28);--sr-edge:#9af0d452;--sr-accent:#adf7d6;--sr-tint:#3a9a8272}
+#serverRoster .sr-person-text{display:grid;gap:3px;min-width:0}
+#serverRoster .sr-person-text strong{font-size:14px;font-weight:690;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#serverRoster .sr-person-text small{font-size:11px;color:#acd1cf;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#serverRoster .sr-person-level{font-size:11px;color:#c7e4df;white-space:nowrap;font-variant-numeric:tabular-nums}
+#serverRoster .sr-person>.sr-svg{width:14px;height:16px;color:#8ab3b7}
+#serverRoster .sr-foot{color:var(--sr-dim);font-size:11px;min-height:14px;margin:9px 5px 0;text-align:left;font-variant-numeric:tabular-nums}
+#serverRoster .sr-more{display:flex;width:100%;align-items:center;justify-content:center;gap:5px;min-height:40px;margin:9px 0 2px;
+  color:#bdf7df;border:1px solid #b4f9e352;border-radius:10px;background:#103039;font-weight:650}
+#serverRoster .sr-more:hover{background:#215449}
+#serverRoster .sr-more>.sr-svg{width:16px;rotate:90deg}
+#serverRoster .sr-list-empty{margin:8px 0 4px;color:var(--sr-muted);font-size:13px;padding:11px 9px;border-radius:11px;background:#13344096;overflow-wrap:break-word}
+#serverRoster .sr-card-column{min-width:0;min-height:0;padding:22px;overflow:auto;overscroll-behavior:contain;
+  background:radial-gradient(ellipse farthest-corner at 80% 10%,#1c554c32,transparent 79%)}
+#serverRoster .sr-welcome{height:100%;min-height:180px;display:grid;place-content:center;justify-items:center;text-align:center;color:var(--sr-muted);gap:8px;padding:15px}
+#serverRoster .sr-welcome-icon{display:grid;place-items:center;border:1px solid #9cf5d43a;border-radius:22px;color:#b6f9d9;background:#12534850;width:68px;height:62px;margin-bottom:7px}
+#serverRoster .sr-welcome-icon>.sr-svg{width:35px;height:34px}
+#serverRoster .sr-welcome h3{margin:0;font-size:22px;color:var(--sr-paper);letter-spacing:-.015em}
+#serverRoster .sr-welcome p{margin:0;max-width:240px;color:var(--sr-muted);font-size:13px}
+#serverRoster [data-theme=lagoon]{--sr-edge:#9af0d452;--sr-accent:#adf7d6;--sr-tint:#3a9a8277;--sr-wash:#2694843d}
+#serverRoster [data-theme=coral]{--sr-edge:#ffc5ab6a;--sr-accent:#ffd0b7;--sr-tint:#be5a5282;--sr-wash:#af4a4b65}
+#serverRoster [data-theme=violet]{--sr-edge:#d5c5ff72;--sr-accent:#e1cdff;--sr-tint:#6650a584;--sr-wash:#6945a456}
+#serverRoster [data-theme=gold]{--sr-edge:#f6d98b66;--sr-accent:#ffe19c;--sr-tint:#94763381;--sr-wash:#9b782f55}
+#serverRoster .sr-card{
+  --sr-pad:16px;min-width:0;display:grid;gap:13px;padding:var(--sr-pad);border:1px solid var(--sr-edge);border-radius:19px;
+  background:radial-gradient(ellipse 125% 68% at 95% -12%,var(--sr-wash),transparent 74%),linear-gradient(162deg,#113240,#091f2c);
+  box-shadow:inset 0 1px 0 #ffffff08;
+}
+#serverRoster .sr-card-head{min-width:0;display:flex;align-items:center;gap:14px}
+#serverRoster .sr-medallion{width:95px;height:76px;flex:none;border:1px solid var(--sr-edge);border-radius:16px;display:grid;place-items:center;
+  color:var(--sr-accent);background:repeating-radial-gradient(ellipse at 20% 100%,#e8ffe611 0 1px,transparent 1px 10px),radial-gradient(closest-side,var(--sr-tint),#09212c)}
+#serverRoster .sr-card-identity{min-width:0;padding:1px 0;align-self:center}
+#serverRoster #srCardName{margin:4px 0 5px;font-size:clamp(22px,3vw,32px);line-height:1.02;letter-spacing:-.025em;font-weight:690;
+  overflow-wrap:anywhere;text-wrap:pretty}
+#serverRoster .sr-card-identity .sr-online{font-size:10.5px;padding:3px 6px}
+#serverRoster .sr-role,#serverRoster .sr-me{display:inline-block;font-size:11px;font-weight:650;padding:3px 7px;border-radius:7px;
+  background:#bbe9e81b;color:#cff1e7;border:1px solid #a5edcb27;overflow-wrap:anywhere}
+#serverRoster .sr-role[data-role=admin]{background:#ffe39d1c;color:#ffebb6;border-color:#f7da8783}
+#serverRoster .sr-me{margin-left:5px;color:#c2f8de;background:#67bfa732;border-color:#a8f8cb51}
+#serverRoster .sr-favorite{display:grid;grid-template-columns:55px minmax(0,1fr) 18px;gap:9px;align-items:center;background:#081e2aa6;border:1px solid var(--sr-line);
+  border-radius:12px;min-height:62px;padding:7px;color:var(--sr-muted)}
+#serverRoster .sr-favorite-icon{width:55px;min-height:39px;display:grid;place-items:center;border-radius:8px;color:var(--sr-accent);background:#173540c2}
+#serverRoster .sr-favorite strong,#serverRoster .sr-favorite small,#serverRoster .sr-label{display:block}
+#serverRoster .sr-favorite strong{font-size:14px;color:var(--sr-paper);overflow-wrap:anywhere}
+#serverRoster .sr-favorite small{font-size:10px}
+#serverRoster .sr-label{font-size:10px;font-weight:680;letter-spacing:.06em;text-transform:uppercase}
+#serverRoster .sr-heart{color:var(--sr-accent);opacity:.83}
+#serverRoster .sr-heart>.sr-svg{width:16px;height:16px}
+#serverRoster .sr-stats{display:grid;min-width:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#serverRoster .sr-stat{min-width:0;display:grid;grid-template-columns:20px minmax(0,1fr);grid-auto-rows:min-content;column-gap:7px;padding:9px 7px 8px;
+  border:1px solid var(--sr-line);border-radius:10px;color:#c0dbd8;background:#081e2aa6;font-size:11.5px;font-weight:540}
+#serverRoster .sr-stat-icon{grid-row:1 / 3;align-self:start;display:grid;place-content:center;color:var(--sr-accent)}
+#serverRoster .sr-stat-icon>.sr-svg{width:16px;height:16px}
+#serverRoster .sr-stat strong{font-size:clamp(15px,2.2vw,22px);font-weight:700;color:var(--sr-paper);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#serverRoster .sr-stat small{grid-column:2;font-size:9px;color:var(--sr-dim);line-height:1.2;padding-top:2px}
+#serverRoster .sr-back{display:none}
+#serverRoster :is(.sr-medallion,.sr-favorite-icon,.sr-list-art)>svg{width:89%;height:85%;max-height:100%;object-fit:contain;pointer-events:none}
+#serverRoster .sr-visually-hidden{width:1px;height:1px;position:absolute;clip-path:inset(50%);white-space:nowrap;overflow:hidden}
+
+@media(max-width:680px){
+  #serverRoster{
+    width:min(calc(100vw - 20px),550px);height:min(calc(100dvh - 20px),740px);border-radius:18px;
+  }
+  #serverRoster .sr-head{gap:8px;padding:14px 12px 13px}
+  #serverRoster .sr-head-tools{gap:5px}
+  #serverRoster .sr-head .sr-online{gap:4px;font-size:10px;padding-inline:5px}
+  #serverRoster .sr-head .sr-online b{font-size:11px}
+  #serverRoster .sr-head .sr-icon-button{width:31px;height:31px;padding:0;justify-content:center}
+  #serverRoster .sr-return>span{display:none}
+  #serverRoster .sr-eyebrow{font-size:8.5px;letter-spacing:.11em}
+  #serverRoster #srTitle{font-size:clamp(21px,5.55vw,31px)}
+  #serverRoster .sr-content{display:block;min-height:0;overflow:hidden}
+  #serverRoster .sr-players,#serverRoster .sr-card-column{height:100%;border:0;padding:12px}
+  #serverRoster:not([data-card-open]) .sr-card-column,#serverRoster[data-card-open] .sr-players{display:none}
+  #serverRoster .sr-back{display:inline-flex;justify-content:flex-start;justify-self:start;gap:5px;color:#d1eee8;min-height:35px;
+    padding:4px 9px;border-radius:8px;background:#143c45;border:1px solid #c7ffe338}
+  #serverRoster .sr-back>.sr-svg{width:16px}
+  #serverRoster .sr-card{--sr-pad:11px}
+  #serverRoster .sr-stat strong{font-size:19px}
+}
+@media(max-width:365px){
+  #serverRoster .sr-head .sr-online span{display:none}
+  #serverRoster .sr-head .sr-online{padding-inline:5px}
+  #serverRoster .sr-person{grid-template-columns:38px minmax(0,1fr) max-content 10px;gap:5px}
+  #serverRoster .sr-list-art{width:38px}
+  #serverRoster .sr-medallion{width:80px;height:65px}
+}
+@media(max-height:480px){
+  #serverRoster{height:calc(100dvh - 18px)}
+  #serverRoster .sr-head{padding-block:11px}
+  #serverRoster .sr-card-column,#serverRoster .sr-players{padding-top:9px}
+  #serverRoster .sr-card{gap:8px}
+}

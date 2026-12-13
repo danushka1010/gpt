@@ -1,3 +1,5 @@
+import {SwimPlayhead,SwimSpring,coastDistance,coastSpeed,glideBetween} from "./swim-smoothing.mjs?v=42";
+
 // Public-world presentation only. Server timestamps are authoritative;
 // the camera still uses the local swimmer, and hits still use server poses.
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -29,7 +31,7 @@ export function makePoseClock(){
     lastAt=arrived;
   }
   const epoch=stamp=>offset===null?null:stamp+offset;
-  return {reset,observe,epoch,get delay(){
+  return {reset,observe,epoch,get rtt(){return latency;},get delay(){
     // Low delay on direct links. Leave a small cushion on asymmetric
     // links without adding a full extra polling period.
     return clamp(35+Math.max(0,latency-minRTT-25)*.30,35,78);
@@ -46,8 +48,11 @@ export class EvolutionTrack {
     this.frames=[];
     this.haveServer=false;
     this.cadence=250;
-    this.sampleGap=0;
+    this.jitter=0;
+    this.poseAge=0;
     this.lastReceive=stamp;
+    this.timeline=new SwimPlayhead();
+    this.spring=new SwimSpring();
     this.vx=this.vy=this.vz=this.vYaw=this.vPitch=this.curve=0;
     this.speed=0;
     this.push(row,stamp,yaw,pitch,clock);
@@ -61,14 +66,15 @@ export class EvolutionTrack {
       // clock from the other, including during a rolling deployment.
       this.frames.length=0;a=null;this.haveServer=packet!==null;
       this.vx=this.vy=this.vz=this.vYaw=this.vPitch=this.curve=0;
-      this.cadence=250;
+      this.cadence=250;this.jitter=0;this.poseAge=0;
+      this.timeline.reset();
     }
     const t=packet??stamp;
     if(a&&(t<=a.t||packet===null&&
       row.x===a.rawX&&row.y===a.rawY&&row.z===a.rawZ&&yaw===a.yaw&&pitch===a.pitch))return null;
     const b={x:row.x,y:row.y,z:row.z,rawX:row.x,rawY:row.y,rawZ:row.z,t,yaw,pitch};
-    let warp=false;
     const late=stamp-this.lastReceive;
+    if(packet!==null)this.poseAge=lerp(this.poseAge,clamp(clock.epoch(stamp)-packet,0,640),a ? .20 : 1);
     this.lastReceive=stamp;
     this.species=row.species;
     if(a){
@@ -92,7 +98,7 @@ export class EvolutionTrack {
       // still follows; only the authoritative health stream says respawn.
       if(raw*dt>Math.max(22,9+dt*(1.9*body+14))){
         this.frames.length=0;
-        this.vx=this.vy=this.vz=this.vYaw=this.vPitch=this.curve=0;warp=true;
+        this.vx=this.vy=this.vz=this.vYaw=this.vPitch=this.curve=0;
       }else if(span>1250||late>1525){
         // Don't invent a velocity from a straight chord across seconds of
         // unknown steering. Keep the displayed position; the next couple of
@@ -100,8 +106,9 @@ export class EvolutionTrack {
         this.frames.length=0;
         this.vx=this.vy=this.vz=this.vYaw=this.vPitch=this.curve=0;
       }else{
-        this.sampleGap=span;
-        this.cadence=lerp(this.cadence,clamp(span,130,520),.26);
+        const occasional=span>this.cadence*1.54;
+        this.cadence=lerp(this.cadence,clamp(span,140,570),occasional ? .105 : .25);
+        this.jitter=lerp(this.jitter,clamp(Math.abs(late-span)-10,0,440),.22);
         const cap=Math.min(1,(body*1.24+2.3)/(raw||1));
         let px=this.vx,pz=this.vz,dx=px*dt,dz=pz*dt;
         if(this.curve){
@@ -126,45 +133,47 @@ export class EvolutionTrack {
         this.vPitch=clamp((pitch-a.pitch)/span,-.0032,.0032);
       }
     }
+    b.vx=this.vx;b.vy=this.vy;b.vz=this.vz;
     this.frames.push(b);
-    if(this.frames.length>7)this.frames.shift();
-    return warp?b:null;
+    if(this.frames.length>8)this.frames.shift();
   }
   sample(stamp,clock,out){
     const rows=this.frames,last=rows.at(-1);
-    const t=this.haveServer?(clock.epoch(stamp)??last.t)-clock.delay:stamp-25;
+    // Keep under a normal 250 ms poll, adding a small cushion on jittery
+    // connections instead of injecting the measured delay into every pose.
+    const buffer=this.haveServer?clamp(26+.32*this.cadence+.32*this.poseAge+.33*this.jitter+
+      Math.max(0,clock.delay-35)*.44,92,260):88;
+    const timestamp=this.haveServer?(clock.epoch(stamp)??last.t):stamp;
+    const t=this.timeline.read(stamp,timestamp-buffer);
     if(t>=last.t){
-      // Extrapolate predictably over ordinary jitter; retire the predicted
-      // velocity with a continuous slope before reaching a hard cap.
-      const age=t-last.t,straight=clamp(148+this.cadence*.46,212,345);
-      const ease=clamp(age-straight,0,147);
-      const lead=(Math.min(age,straight)+ease*(1-.5*ease/147))*.001;
-      let dx=this.vx*lead,dz=this.vz*lead;
+      const ahead=t-last.t;
+      const coast=clamp(135+.47*this.cadence+.38*this.poseAge,235,560);
+      const fade=clamp(.56*this.cadence+98,200,350);
+      const lead=.001*coastDistance(ahead,coast,fade),rest=coastSpeed(ahead,coast,fade);
+      let dx=this.vx*lead,dz=this.vz*lead,vx=this.vx,vz=this.vz;
       if(this.curve){
-        const step=this.curve*lead,s=Math.sin(step),bend=1-Math.cos(step);
+        const step=this.curve*lead,s=Math.sin(step),c=Math.cos(step),bend=1-c;
         dx=(this.vx*s+this.vz*bend)/this.curve;dz=(this.vz*s-this.vx*bend)/this.curve;
+        vx=this.vx*c+this.vz*s;vz=this.vz*c-this.vx*s;
       }
       out.x=last.x+dx;out.y=last.y+this.vy*lead;out.z=last.z+dz;
-      const spin=Math.min(age,140),angular=spin*(1-.5*spin/140);
+      out.vx=vx*rest;out.vy=this.vy*rest;out.vz=vz*rest;
+      const angular=coastDistance(ahead,112,126);
       out.yaw=last.yaw+this.vYaw*angular;out.pitch=clamp(last.pitch+this.vPitch*angular,-1.57,1.57);
-      this.speed=Math.hypot(this.vx,this.vy,this.vz)*(1-ease/147);
-      return out;
+    }else{
+      let i=1;
+      while(i<rows.length&&rows[i].t<t)i++;
+      const a=rows[i-1],b=rows[i]??a;
+      const ms=Math.max(1,b.t-a.t),u=clamp((t-a.t)/ms,0,1);
+      glideBetween(a,b,ms*.001,u,out);
+      out.yaw=a.yaw+unit(b.yaw-a.yaw)*u;out.pitch=lerp(a.pitch,b.pitch,u);
     }
-    let i=1;
-    while(i<rows.length&&rows[i].t<t)i++;
-    const a=rows[i-1],b=rows[i]??a;
-    const u=clamp((t-a.t)/Math.max(1,b.t-a.t),0,1);
-    out.x=lerp(a.x,b.x,u);out.y=lerp(a.y,b.y,u);out.z=lerp(a.z,b.z,u);
-    out.yaw=a.yaw+unit(b.yaw-a.yaw)*u;out.pitch=lerp(a.pitch,b.pitch,u);
-    this.speed=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)*1000/Math.max(1,b.t-a.t);
+    this.speed=Math.hypot(out.vx,out.vy,out.vz);
     return out;
   }
-  follow(position,target,dt,weight){
-    const xx=target.x-position.x,yy=target.y-position.y,zz=target.z-position.z;
-    const square=xx*xx+yy*yy+zz*zz;
-    const speed=speedLimit[this.species]??16;
-    const limit=(speed*1.16+2.7)*Math.min(dt,.068);
-    const f=square*weight*weight>limit*limit?limit/Math.sqrt(square):weight;
-    position.set(position.x+xx*f,position.y+yy*f,position.z+zz*f);
+  follow(position,target,dt){
+    const speed=speedLimit[this.species]??16,m=this.spring;
+    m.propose(position,target,Math.min(dt,.068),18,speed*1.16+2.7);
+    position.set(position.x+m.dx,position.y+m.dy,position.z+m.dz);
   }
 }

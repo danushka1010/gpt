@@ -1,4 +1,5 @@
-import { REEF_BUILD } from "./build.mjs?v=40";
+import {createPlayerCard,normalizePlayerCard} from "./player-card.mjs?v=42";
+import { REEF_BUILD } from "./build.mjs?v=42";
 
 // The account service owns identity, play time and progression. The page only
 // retains an opaque session token for the current tab, never the password.
@@ -124,6 +125,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   const security = $("accountSecurity"), securityForm = $("securityForm"), securityStatus = $("securityStatus");
   const currentPassword = $("oldGamePassword"), newPassword = $("newGamePassword"), repeated = $("repeatGamePassword");
   const securityFields = [currentPassword, newPassword, repeated];
+  const cardEditor=createPlayerCard({host:$("authMember"),before:$("titleControl").closest("section"),onSave:savePlayerCard});
   const identityStatus = $("identityStatus");
   const tabs = [accountTab, leadersTab];
   const board = $("leadersPane"), metrics = [$("leadersXp"), $("leadersTime")];
@@ -200,6 +202,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     for (const input of [login, nick, password]) input.readOnly = value;
     $("enterEvolution").disabled = value || launching;
     $("evolutionBtn").disabled = value || launching;
+    cardEditor.setDisabled(value);
     securityForm.setAttribute("aria-busy", String(value && Boolean(rotatingFrom)));
     $("saveGamePassword").disabled = value;
     for (const input of securityFields) input.readOnly = value;
@@ -237,7 +240,9 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
         ? "Ешь добычу в общем океане. С опытом растёт твоя рыба и повышается рейтинг."
         : "Ты прошёл весь путь до китовой акулы. Продолжай охотиться, чтобы повышать рейтинг.";
     }
-    paintFish(levelAvailable ? evo.species : 7);
+    const look=normalizePlayerCard(user.card,levelAvailable?evo.species:7);
+    paintFish(look.avatar);
+    $("accountPortrait").parentElement.dataset.cardTheme=look.theme;
   }
   function paintState() {
     const waiting = token && !user;
@@ -245,6 +250,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     $("authRestore").hidden = !waiting;
     $("authMember").hidden = !user;
     $("retryAccount").hidden = $("forgetAccount").hidden = restoring;
+    cardEditor.setProfile(user);
     $("accountLabel").textContent = user?.nick || "Профиль";
     const label = user ? "Профиль: " + user.nick : "Профиль";
     $("accountBtn").setAttribute("aria-label", label);
@@ -258,6 +264,9 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     const title = readIdentity && Object.hasOwn(next,"title") ? next.title : previous?.title ?? "";
     user = { id: next.id, nick: next.nick, playMs: Math.max(previous?.playMs || 0, next.playMs),
       role, title: typeof title === "string" && canUseTitle(title,role) ? title : "" };
+    if (readIdentity&&next.card&&typeof next.card==="object")user.card=next.card;
+    else if(previous?.card)user.card={...previous.card,
+      kills:Math.max(Number(previous.card.kills)||0,Number(next.card?.kills)||0)};
     if (previous?.evolution) user.evolution = previous.evolution;
     if (next.evolution) updateEvolution(next.evolution);
     paintState();
@@ -275,6 +284,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     $("myPlace").replaceChildren();
     $("leaderRows").replaceChildren();
     delete $("accountPortrait").dataset.species;
+    delete $("accountPortrait").parentElement.dataset.cardTheme;
     $("accountName").textContent = "";
     paintState();
     if (wasSignedIn) onLogout?.();
@@ -529,6 +539,19 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     finally { setBusy(false); }
   });
   titleMenu.addEventListener("change",() => { message(identityStatus); identityControls(); });
+  async function savePlayerCard(fields){
+    if(busy||!user||!token||!dialog.open)throw Error("session");
+    const key=token;
+    setBusy(true);
+    try{
+      const data=await request({a:"setProfile",session:key,...fields});
+      if(token!==key||!data.profile?.card||!setCurrent(data.profile))throw Error("service");
+      return user.card;
+    }catch(error){
+      if(token===key&&error.message==="session")expired(key);
+      throw error;
+    }finally{setBusy(false);}
+  }
   async function saveTitle(value) {
     if (busy || !user || !token || !dialog.open) return;
     const key = token;
@@ -637,7 +660,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   dialog.addEventListener("close", () => {
     if (dialog.open) return; // A failed join can reopen the dialog in the same tick.
     boardRequest++;
-    form.reset(); clearPassword(); clearInvalid(); resetIdentityForm(); clearSecurity(true, true);
+    form.reset(); clearPassword(); clearInvalid(); resetIdentityForm(); clearSecurity(true, true); cardEditor.resetDraft();
     if (!busy && !token && authStatus.textContent !== errors.session) message(authStatus);
   });
   dialog.addEventListener("click", e => {

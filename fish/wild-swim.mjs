@@ -1,3 +1,5 @@
+import {SwimPlayhead,SwimSpring,coastDistance,coastSpeed,glideBetween} from "./swim-smoothing.mjs?v=42";
+
 // One consistent, continuous view of the server's wild swimmers. No mesh
 // interpolation, escape animation, or roster grace changes a combat result.
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -6,41 +8,27 @@ const turnAngle=n=>Math.atan2(Math.sin(n),Math.cos(n));
 const validEpoch=n=>Number.isSafeInteger(n)&&n>=946684800000&&n<8640000000000000;
 const nearNumber=(x,y)=>Number.isFinite(x)&&Math.abs(x-y)<15000;
 
-function derivative(a,b,axis,dt){
-  const d=b[axis]-a[axis],u=d/dt;
-  if(Math.abs(u)<.001)return 0;
-  // Constrain each Hermite tangent to the direction of the endpoint.
-  // At the crest of an orbit it cannot overshoot into nearby coral.
-  const t=axis==="x"?b.vx:axis==="y"?b.vy:b.vz;
-  return t*u>0?Math.sign(u)*Math.min(Math.abs(t),2*Math.abs(u)):0;
-}
-function interpolate(a,b,axis,dt,t,t2,t3){
-  const v="v"+axis,d=b[axis]-a[axis],u=d/dt;
-  const first=a[v]*u>0?Math.sign(u)*Math.min(Math.abs(a[v]),2*Math.abs(u)):0;
-  const second=derivative(a,b,axis,dt);
-  return (2*t3-3*t2+1)*a[axis]+(t3-2*t2+t)*first*dt+(-2*t3+3*t2)*b[axis]+(t3-t2)*second*dt;
-}
-const band=(age,full,max)=>{
-  const d=clamp(age-full,0,max-full);
-  return Math.min(age,full)+d*(1-.5*d/(max-full));
-};
-export const WILD_GRACE=1030;
+export const WILD_GRACE=1420;
 export const keepWildSlot=(entry,stamp,me)=>{
   const r=entry.actor.root.position;
-  return stamp-entry.wildSeen<WILD_GRACE&&((r.x-me.x)**2+(r.y-me.y)**2+(r.z-me.z)**2)<53**2;
+  return stamp-entry.wildSeen<WILD_GRACE&&((r.x-me.x)**2+(r.y-me.y)**2+(r.z-me.z)**2)<59**2;
 };
 
 export class WildSwimmer {
-  constructor(row,stamp,epoch,clock){this.frames=[];this.reset(row,stamp,epoch,clock);}
+  constructor(row,stamp,epoch,clock){
+    this.frames=[];this.timeline=new SwimPlayhead();this.spring=new SwimSpring();
+    this.reset(row,stamp,epoch,clock);
+  }
   reset(row,stamp,epoch,clock){
     this.frames.length=0;this.server=false;this.fear=this.chase=0;this.hurtAt=-Infinity;
     this.blocked=false;this.renderEpoch=null;
+    this.timeline.reset();this.spring.reset();
     this.push(row,stamp,epoch,clock);
   }
   push(row,stamp,epoch,clock){
     const serverNow=clock.epoch(stamp),rawStamp=validEpoch(row.poseAt)?row.poseAt:epoch;
     const timed=validEpoch(rawStamp)&&nearNumber(serverNow,rawStamp);
-    if(timed!==this.server){this.server=timed;this.frames.length=0;}
+    if(timed!==this.server){this.server=timed;this.frames.length=0;this.timeline.reset();}
     const at=timed?rawStamp:stamp;
     const past=this.frames.at(-1);
     if(past&&at<=past.at)return false;
@@ -64,52 +52,55 @@ export class WildSwimmer {
   sample(stamp,clock,out){
     const frames=this.frames,b=frames.at(-1),a=frames.at(-2);
     const epoch=this.server?(clock.epoch(stamp)??b.at):stamp;
-    // Small latency budget: follow the shared motion clock rather than
-    // assigning a new onset each time our HTTP response finally arrives.
-    const target=epoch-(this.server?clamp(clock.delay*.44,12,37):22);
-    let x=b.x,y=b.y,z=b.z,vx=b.vx,vy=b.vy,vz=b.vz,yaw=b.yaw,pitch=b.pitch,orbitAt=b.at;
+    // These paths carry analytic velocity, so a much smaller cushion than
+    // other players' steering suffices, even on a delayed room snapshot.
+    const target=this.timeline.read(stamp,epoch-(this.server?clamp(clock.delay*.57,22,55):32));
+    let yaw=b.yaw,pitch=b.pitch,orbitAt=b.at;
+    out.x=b.x;out.y=b.y;out.z=b.z;out.vx=b.vx;out.vy=b.vy;out.vz=b.vz;
     if(target<b.at&&frames.length>1){
       let i=1;
       while(i<frames.length-1&&frames[i].at<target)i++;
       const left=frames[i-1],right=frames[i],dt=Math.max(.025,(right.at-left.at)*.001);
-      const t=clamp((target-left.at)/Math.max(1,right.at-left.at),0,1),t2=t*t,t3=t2*t;
+      const t=clamp((target-left.at)/Math.max(1,right.at-left.at),0,1);
       orbitAt=mix(left.at,right.at,t);
-      x=interpolate(left,right,"x",dt,t,t2,t3);
-      y=interpolate(left,right,"y",dt,t,t2,t3);
-      z=interpolate(left,right,"z",dt,t,t2,t3);
-      vx=mix(left.vx,right.vx,t);vy=mix(left.vy,right.vy,t);vz=mix(left.vz,right.vz,t);
+      glideBetween(left,right,dt,t,out);
       yaw=left.yaw+turnAngle(right.yaw-left.yaw)*t;
       pitch=left.pitch!=null&&right.pitch!=null?mix(left.pitch,right.pitch,t):b.pitch;
-    }else if(target>b.at){
-      const age=(target-b.at)*.001,lead=band(age,.27,.6);
+    }else if(target>=b.at){
+      const age=(target-b.at)*.001;
+      // Quantized steering affects an aggressive fish more than a stable
+      // orbit. Keep prediction shorter for the former.
+      const slack=this.server?clamp(((clock.rtt??80)-170)*.001,0,.23):0;
+      const coast=b.behavior?.25:.41+slack,fade=b.behavior?.32:.47+slack*.45;
+      const lead=coastDistance(age,coast,fade),rest=coastSpeed(age,coast,fade);
       orbitAt=b.at+lead*1000;
       const dt=a?Math.max(.07,(b.at-a.at)*.001):1;
-      // A stable measured orbit bends through the interpolation period.
-      // Don't extend a short aggressive sprint past its last known course.
-      const curve=a&&!b.behavior&&dt<.75?(this.server?.75:.16):0;
-      const ax=curve*clamp((vx-(a?.vx??vx))/dt,-4,4),
-        ay=curve*clamp((vy-(a?.vy??vy))/dt,-2,2),
-        az=curve*clamp((vz-(a?.vz??vz))/dt,-4,4);
-      x+=(vx+ax*lead*.5)*lead;y+=(vy+ay*lead*.5)*lead;z+=(vz+az*lead*.5)*lead;
-      const decel=1-clamp((age-.27)/.33,0,1);
-      vx=(vx+ax*lead)*decel;vy=(vy+ay*lead)*decel;vz=(vz+az*lead)*decel;
+      const curve=a&&!b.behavior&&dt<.88?(this.server?.89:.16):0;
+      const ax=curve*clamp((b.vx-(a?.vx??b.vx))/dt,-4,4),
+        ay=curve*clamp((b.vy-(a?.vy??b.vy))/dt,-2,2),
+        az=curve*clamp((b.vz-(a?.vz??b.vz))/dt,-4,4);
+      out.x+=(b.vx+ax*lead*.5)*lead;out.y+=(b.vy+ay*lead*.5)*lead;out.z+=(b.vz+az*lead*.5)*lead;
+      out.vx=(b.vx+ax*lead)*rest;out.vy=(b.vy+ay*lead)*rest;out.vz=(b.vz+az*lead)*rest;
       const angular=a?clamp(turnAngle(b.yaw-a.yaw)/dt,-2.9,2.9):0;
-      yaw+=angular*band(age,.14,.39);
+      yaw+=angular*coastDistance(age,b.behavior?.11:.24,.23);
+    }else{
+      out.vx=out.vy=out.vz=0;
     }
-    out.x=x;out.y=y;out.z=z;out.vx=vx;out.vy=vy;out.vz=vz;
-    out.yaw=yaw;out.pitch=pitch??clamp(Math.atan2(vy,Math.max(.15,Math.hypot(vx,vz))),-.55,.55);
+    out.yaw=yaw;out.pitch=pitch??clamp(Math.atan2(out.vy,Math.max(.15,Math.hypot(out.vx,out.vz))),-.55,.55);
     out.behavior=b.behavior;out.epoch=this.server?orbitAt:null;
     return out;
   }
   follow(root,goal,dt,length,openWater){
-    const x=root.x,y=root.y,z=root.z;
-    let dx=goal.x-x,dy=goal.y-y,dz=goal.z-z;
-    const lengthStep=Math.hypot(dx,dy,dz);
-    if(lengthStep<.0002){this.blocked=false;this.renderEpoch=goal.epoch;return false;}
+    const x=root.x,y=root.y,z=root.z,m=this.spring;
     const pace=Math.min(9,1.65+Math.hypot(goal.vx,goal.vy,goal.vz)*1.36+(goal.behavior?1.2:0));
-    const a=Math.min(1-Math.exp(-dt*15),dt*pace/lengthStep);
-    dx*=a;dy*=a;dz*=a;
-    const probes=Math.max(1,Math.ceil(a*lengthStep/.17));
+    const step=m.propose(root,goal,dt,20,pace);
+    if(step<.00002){
+      this.blocked=false;
+      if(Math.hypot(goal.x-x,goal.y-y,goal.z-z)<.01)this.renderEpoch=goal.epoch;
+      return false;
+    }
+    let {dx,dy,dz}=m;
+    const probes=Math.max(1,Math.ceil(step/.17));
     const pad=clamp(.033+.016*length,.035,.12),draft=clamp(.046+length*.022,.053,.19);
     let f=0;
     for(let i=1;i<=probes;i++){
@@ -120,25 +111,27 @@ export class WildSwimmer {
     this.blocked=f<1;
     if(f>0){
       root.set(x+dx*f,y+dy*f,z+dz*f);
-      // Bite hints describe the actual interpolated picture, not a newer
-      // server pose that the swimmer has yet to reach. A clipped route
-      // cannot claim an ahead-of-render contact time.
-      this.renderEpoch=goal.epoch==null?null:
-        this.renderEpoch==null?goal.epoch:mix(this.renderEpoch,goal.epoch,a*f);
+      if(f<1)m.constrained(dx*f,dy*f,dz*f,dt);
+      // Bite hints still use the position actually drawn. Never advance our
+      // hint if geometry pinned the body to the other side of a rock.
+      const speed2=goal.vx**2+goal.vy**2+goal.vz**2;
+      const lag=(goal.vx*(goal.x-root.x)+goal.vy*(goal.y-root.y)+goal.vz*(goal.z-root.z))/Math.max(.05,speed2);
+      const confirmed=goal.epoch==null?null:goal.epoch-clamp(lag*1000,0,220);
+      this.renderEpoch=confirmed==null?null:this.renderEpoch==null?confirmed:mix(this.renderEpoch,confirmed,1-Math.exp(-dt*22));
       return true;
     }
-    // Don't hide/delete a body if its next control point is slightly behind
-    // a streamed rock; test tangential slip instead of waiting for the
-    // orbit to become visible on the opposite side.
+    // If the proposed course touches streamed rock, allow a tangential
+    // slip, but never teleport a body through to a newer sample.
     dx/=probes;dy/=probes;dz/=probes;
     if(Math.abs(dx)>Math.abs(dz)){
-      if(Math.abs(dz)>.0003&&openWater(x,y,z+dz,pad,draft)){root.z+=dz;return true;}
-      if(Math.abs(dx)>.0003&&openWater(x+dx,y,z,pad,draft)){root.x+=dx;return true;}
+      if(Math.abs(dz)>.0003&&openWater(x,y,z+dz,pad,draft)){root.z+=dz;m.constrained(0,0,dz,dt);return true;}
+      if(Math.abs(dx)>.0003&&openWater(x+dx,y,z,pad,draft)){root.x+=dx;m.constrained(dx,0,0,dt);return true;}
     }else{
-      if(Math.abs(dx)>.0003&&openWater(x+dx,y,z,pad,draft)){root.x+=dx;return true;}
-      if(Math.abs(dz)>.0003&&openWater(x,y,z+dz,pad,draft)){root.z+=dz;return true;}
+      if(Math.abs(dx)>.0003&&openWater(x+dx,y,z,pad,draft)){root.x+=dx;m.constrained(dx,0,0,dt);return true;}
+      if(Math.abs(dz)>.0003&&openWater(x,y,z+dz,pad,draft)){root.z+=dz;m.constrained(0,0,dz,dt);return true;}
     }
-    if(Math.abs(dy)>.0003&&openWater(x,y+dy,z,pad,draft)){root.y+=dy;return true;}
+    if(Math.abs(dy)>.0003&&openWater(x,y+dy,z,pad,draft)){root.y+=dy;m.constrained(0,dy,0,dt);return true;}
+    m.constrained(0,0,0,dt);
     return false;
   }
   posture(dt,stamp,goal,actualSpeed,out){

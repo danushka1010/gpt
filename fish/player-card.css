@@ -1,0 +1,153 @@
+/* Reef account card: four mineral/reef palettes, one visual hierarchy. */
+#reefAccount [data-card-theme="lagoon"] { --rpc-accent:#8eebd9; --rpc-tint:108 211 193; --rpc-deep:#123845; }
+#reefAccount [data-card-theme="coral"]  { --rpc-accent:#ffb098; --rpc-tint:247 139 117; --rpc-deep:#412a36; }
+#reefAccount [data-card-theme="violet"] { --rpc-accent:#d1b8ff; --rpc-tint:163 123 237; --rpc-deep:#352b53; }
+#reefAccount [data-card-theme="gold"]   { --rpc-accent:#f9d58c; --rpc-tint:236 188 94; --rpc-deep:#423a31; }
+
+#reefAccount .acct-identity[data-card-theme] #accountPortrait {
+  border-color:rgb(var(--rpc-tint) / .6);
+  background:radial-gradient(ellipse at 24% 12%,rgb(var(--rpc-tint) / .19),transparent 73%),
+    linear-gradient(142deg,var(--rpc-deep),#071d2a);
+  box-shadow:inset 0 1px 0 rgb(var(--rpc-tint) / .12);
+}
+#reefAccount .acct-identity[data-card-theme] #accountFish { color:var(--rpc-accent); }
+#reefAccount .reef-player-card[hidden] { display:none; }
+#reefAccount .reef-player-card {
+  margin-top:18px; overflow:hidden;
+  border:1px solid rgb(var(--rpc-tint) / .28); border-radius:15px;
+  background:linear-gradient(155deg,rgb(var(--rpc-tint) / .075),transparent 66%),#061f2d;
+}
+#reefAccount .rpc-summary {
+  min-height:63px; list-style:none; display:grid;
+  grid-template-columns:37px minmax(0,1fr) 19px; align-items:center;
+  gap:10px; cursor:pointer; padding:9px 11px;
+}
+#reefAccount .rpc-summary::-webkit-details-marker { display:none; }
+#reefAccount :is(.rpc-summary, .reef-player-card button, .rpc-choice-thumb):focus-visible {
+  outline:2px solid var(--rpc-accent); outline-offset:-3px;
+}
+#reefAccount .rpc-summary:hover { background-color:rgb(var(--rpc-tint) / .05); }
+#reefAccount .rpc-summary strong { display:block; color:#f5faf9; font-size:14px; line-height:1.2; font-weight:650; }
+#reefAccount .rpc-summary small { display:block; margin-top:3px; color:#b4d2db; font-size:11px; }
+#reefAccount .rpc-emblem {
+  height:37px; width:37px; display:grid; place-items:center;
+  color:var(--rpc-accent); border-radius:11px;
+  background:rgb(var(--rpc-tint) / .08); border:1px solid rgb(var(--rpc-tint) / .22);
+}
+#reefAccount :is(.rpc-emblem,.rpc-save) svg,
+#reefAccount .rpc-chevron {
+  fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round;
+  width:19px; height:19px;
+}
+#reefAccount .rpc-chevron { color:var(--rpc-accent); transition:transform .22s ease; }
+#reefAccount .reef-player-card[open] .rpc-chevron { transform:rotate(180deg); }
+#reefAccount .rpc-body { border-top:1px solid rgb(var(--rpc-tint) / .14); padding:12px; }
+#reefAccount .rpc-caption {
+  margin:0 0 12px; color:#b6ced7; font-size:12px; line-height:1.45;
+}
+#reefAccount .rpc-preview {
+  display:grid; grid-template-columns:65px minmax(0,1fr); gap:12px; align-items:center;
+  border-radius:12px; border:1px solid rgb(var(--rpc-tint) / .34);
+  background:
+    radial-gradient(ellipse at 86% 0%,rgb(var(--rpc-tint) / .16),transparent 70%),
+    linear-gradient(124deg,var(--rpc-deep) 0%,#071f2e 75%);
+  min-height:87px; padding:10px;
+  position:relative; isolation:isolate; overflow:hidden;
+}
+#reefAccount .rpc-preview-shine {
+  position:absolute; z-index:-1; inset:0; pointer-events:none;
+  opacity:.7;
+  background:
+    radial-gradient(circle farthest-side at 100% 130%,transparent 60%,rgb(var(--rpc-tint) / .13) 60.4%,transparent 61%),
+    radial-gradient(circle farthest-side at 99% 138%,transparent 64%,rgb(var(--rpc-tint) / .10) 64.4%,transparent 65%),
+    radial-gradient(circle at 93% 26%,rgb(var(--rpc-tint) / .5) 0 1px,transparent 2px),
+    radial-gradient(circle at 87% 34%,rgb(var(--rpc-tint) / .38) 0 2px,transparent 3px),
+    radial-gradient(circle at 96% 48%,rgb(var(--rpc-tint) / .34) 0 1.4px,transparent 2px);
+}
+#reefAccount .rpc-portrait {
+  width:65px; height:65px; border-radius:50%; display:grid; place-items:center;
+  color:var(--rpc-accent); border:1px solid rgb(var(--rpc-tint) / .56);
+  background:radial-gradient(ellipse at 31% 10%,rgb(var(--rpc-tint) / .3),transparent 70%),#102839;
+}
+#reefAccount .rpc-portrait svg { width:53px; height:auto; display:block; filter:drop-shadow(0 2px 2px #031a23b0); }
+#reefAccount .rpc-preview-copy { display:grid; gap:2px; min-width:0; }
+#reefAccount .rpc-eyebrow {
+  color:var(--rpc-accent); font-size:9px; font-weight:700; letter-spacing:.1em;
+}
+#reefAccount .rpc-name { color:#fbfffd; font-size:19px; line-height:1.16; overflow-wrap:anywhere; }
+#reefAccount :is(.rpc-favorite,.rpc-kills) {
+  font-size:11px; line-height:1.3; color:#d6e5e9; overflow-wrap:anywhere;
+}
+#reefAccount .rpc-kills { color:var(--rpc-accent); }
+#reefAccount .rpc-switch {
+  margin:12px 0 9px; display:grid; grid-template-columns:1fr 1fr;
+  gap:4px; padding:3px; border-radius:10px; background:#041823;
+}
+#reefAccount .rpc-switch button {
+  min-width:0; min-height:34px; padding:4px 5px; border:1px solid transparent; border-radius:7px;
+  background:transparent; color:#b9d5dc; font-family:inherit; line-height:1.2;
+  font-size:12px; font-weight:600; cursor:pointer;
+}
+#reefAccount .rpc-switch button[aria-pressed="true"] {
+  color:#fff; background:rgb(var(--rpc-tint) / .14); border-color:rgb(var(--rpc-tint) / .24);
+}
+#reefAccount .rpc-switch button:disabled { opacity:.6; cursor:default; }
+#reefAccount .rpc-form { margin:0; }
+#reefAccount .rpc-form fieldset { border:none; margin:0; min-width:0; padding:0; }
+#reefAccount .rpc-form .rpc-theme { margin-top:12px; }
+#reefAccount .rpc-legend { padding:0; margin-bottom:6px; font-size:11px; color:#bed6dc; }
+#reefAccount .rpc-species-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
+#reefAccount .rpc-theme-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
+#reefAccount :is(.rpc-species-grid,.rpc-theme-grid) label {
+  position:relative; display:grid; grid-template-rows:30px minmax(15px,1fr);
+  align-items:center; justify-items:center; min-width:0; padding:4px 2px 3px;
+  border:1px solid #6595a145; border-radius:8px; cursor:pointer;
+  background:#0a2836; color:#cbdfe4;
+}
+#reefAccount :is(.rpc-species-grid,.rpc-theme-grid) label:hover { border-color:rgb(var(--rpc-tint) / .48); }
+#reefAccount :is(.rpc-species-grid,.rpc-theme-grid) label:has(input:checked) {
+  color:#fff; font-weight:600; background:rgb(var(--rpc-tint) / .125); border-color:var(--rpc-accent);
+}
+#reefAccount :is(.rpc-species-grid,.rpc-theme-grid) label:has(input:focus-visible) {
+  outline:2px solid var(--rpc-accent); outline-offset:1px;
+}
+#reefAccount :is(.rpc-species-grid,.rpc-theme-grid) label:has(input:disabled) { cursor:default; opacity:.63; }
+#reefAccount :is(.rpc-species-grid,.rpc-theme-grid) input {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+#reefAccount .rpc-choice-thumb { display:grid; place-items:center; width:100%; max-width:51px; height:30px; }
+#reefAccount .rpc-choice-thumb svg { width:93%; height:100%; color:var(--rpc-accent); display:block; }
+#reefAccount .rpc-choice-name {
+  max-width:100%; text-align:center; overflow-wrap:anywhere;
+  font-size:10px; line-height:1.17;
+}
+#reefAccount .rpc-theme-grid label { grid-template-rows:17px minmax(15px,1fr); }
+#reefAccount .rpc-theme-grid .rpc-choice-thumb { height:17px; }
+#reefAccount .rpc-theme-grid .rpc-choice-thumb::before {
+  content:""; width:10px; height:10px; border-radius:50%; background:var(--rpc-swatch);
+  box-shadow:0 0 0 2px #06232f, 0 0 0 3px #c1dcdf59;
+}
+#reefAccount .rpc-actions { display:flex; justify-content:flex-end; align-items:center; gap:9px; margin-top:12px; }
+#reefAccount .rpc-actions button { min-height:40px; cursor:pointer; }
+#reefAccount .rpc-actions .rpc-revert {
+  background:transparent; border:0; color:#c9dbe2; border-radius:8px; padding:0 8px; font-size:12px;
+}
+#reefAccount .rpc-actions .rpc-save {
+  display:inline-flex; justify-content:center; align-items:center; gap:7px; min-width:124px;
+  padding:0 11px; border-radius:9px; border:1px solid rgb(var(--rpc-tint) / .45);
+  color:var(--rpc-accent); background:rgb(var(--rpc-tint) / .11); font-size:13px; font-weight:650;
+}
+#reefAccount .rpc-save svg { width:16px; height:16px; }
+#reefAccount .rpc-actions button:disabled { opacity:.48; cursor:default; }
+#reefAccount .rpc-status:empty { display:none; }
+#reefAccount .rpc-status { color:var(--rpc-accent); margin:9px 0 0; font-size:12px; }
+#reefAccount .rpc-status[data-error] { color:#ffccaa; }
+@media(max-width:380px) {
+  #reefAccount .rpc-body { padding:9px; }
+  #reefAccount .rpc-preview { grid-template-columns:53px minmax(0,1fr); gap:8px; }
+  #reefAccount .rpc-portrait { width:53px; height:53px; }
+  #reefAccount .rpc-portrait svg { width:45px; }
+  #reefAccount .rpc-species-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media(prefers-reduced-motion:reduce) { #reefAccount .rpc-chevron { transition:none; } }
+

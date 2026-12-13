@@ -1,0 +1,182 @@
+/* Quiet Reef | vital gauges. All game state stays in the two native progress
+   elements. No animation loops, blur passes or additional image requests. */
+#combatHud {
+  --hp-light: #b5f2d5;
+  --hp-ink: #e9fff4;
+  --hp-start: #42a995;
+  --hp-middle: #76ddbb;
+  --hp-end: #cef4d3;
+  --energy-light: #f4d196;
+  --energy-ink: #fff0cc;
+  --energy-start: #b68349;
+  --energy-middle: #e3b764;
+  --energy-end: #f9dfa1;
+  --track: #102e3e;
+  --cut: rgba(160, 215, 214, .16);
+  --panel-bg: linear-gradient(150deg, rgba(12, 46, 59, .95), rgba(5, 26, 41, .97) 75%);
+  --hp-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 16.4 3.8 10a3.7 3.7 0 0 1 5.2-5.3l1 1 1-1a3.7 3.7 0 1 1 5.2 5.3L10 16.4Z' fill='none' stroke='%23fff' stroke-width='1.55' stroke-linejoin='round'/%3E%3Cpath d='M4.8 10h3l1.3-2.1 1.5 4.1 1.2-2h3.4' fill='none' stroke='%23fff' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --energy-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='m11.7 2.8-7 8.1h4.6l-1 6.3 7-8.1h-4.5l.9-6.3Z' fill='none' stroke='%23fff' stroke-width='1.55' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  box-sizing: border-box;
+  width: clamp(168px, 15.25vw, 222px);
+  padding: 10px 12px 11px;
+  border: 1px solid rgba(175, 223, 225, .35);
+  border-top-color: rgba(192, 235, 234, .44);
+  border-radius: 14px;
+  background: var(--panel-bg);
+  box-shadow: 0 5px 18px rgba(1, 20, 32, .32), inset 0 1px rgba(214, 246, 243, .07);
+  color: #d9eee9;
+  text-shadow: none;
+  font: 550 12px/1.2 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+  pointer-events: none;
+}
+#combatHud[hidden] { display: none; }
+#combatHud .health-tag {
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 4px;
+  font-size: inherit;
+  letter-spacing: .015em;
+  line-height: 16px;
+  white-space: nowrap;
+}
+#combatHud .health-tag > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #d1e6e6;
+}
+#combatHud .health-tag > span::before {
+  content: "";
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+  color: var(--hp-light);
+  background-color: currentColor;
+  -webkit-mask: var(--hp-icon) center/contain no-repeat;
+  mask: var(--hp-icon) center/contain no-repeat;
+}
+#combatHud #energyHud .health-tag > span::before {
+  color: var(--energy-light);
+  -webkit-mask-image: var(--energy-icon);
+  mask-image: var(--energy-icon);
+}
+#combatHud #healthNumber, #combatHud #energyNumber {
+  font-size: 12px;
+  font-weight: 710;
+  letter-spacing: .04em;
+}
+#combatHud #healthNumber { color: var(--hp-ink); }
+#combatHud #energyHud #energyNumber { color: var(--energy-ink); }
+
+#combatHud #energyHud {
+  margin: 8px 0 0;
+  color: inherit;
+}
+#combatHud :is(#healthFill, #energyFill) {
+  display: block;
+  width: 100%;
+  height: 7px;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+  box-shadow: 0 1px rgba(174, 211, 221, .14), inset 0 1px 2px rgba(0, 8, 18, .67);
+  background: var(--track);
+  background-image: repeating-linear-gradient(
+    to right, transparent 0, transparent calc(25% - 1px), var(--cut) calc(25% - 1px), var(--cut) 25%
+  );
+}
+#combatHud #healthFill {
+  accent-color: var(--hp-light);
+  --fill: var(--hp-start), var(--hp-middle) 59%, var(--hp-end);
+}
+#combatHud #energyFill {
+  height: 5px;
+  accent-color: var(--energy-light);
+  --fill: var(--energy-start), var(--energy-middle) 60%, var(--energy-end);
+}
+/* Let the track show through the unfilled native progress area. */
+#combatHud :is(#healthFill, #energyFill)::-webkit-progress-bar { background: transparent; }
+#combatHud #healthFill::-webkit-progress-value, #combatHud #energyHud #energyFill::-webkit-progress-value {
+  border-radius: 5px;
+  background: linear-gradient(180deg, #ffffff35, transparent 67%), linear-gradient(95deg, var(--fill));
+  transition: width .16s ease-out;
+}
+#combatHud #healthFill::-moz-progress-bar, #combatHud #energyHud #energyFill::-moz-progress-bar {
+  border-radius: 5px;
+  background: linear-gradient(180deg, #ffffff35, transparent 67%), linear-gradient(95deg, var(--fill));
+}
+#combatHud #energyHud[data-mode="charge"] {
+  --energy-middle: #f0c36f;
+  --energy-end: #ffebbc;
+}
+#combatHud #energyHud[data-mode="boost"] {
+  --energy-light: #ffe09d;
+  --energy-ink: #fff6db;
+  --energy-end: #ffedbf;
+}
+#combatHud #energyHud[data-mode="empty"] {
+  --energy-light: #da9c7e;
+  --energy-ink: #ffcfac;
+}
+#hud:is([data-life="low"], [data-life="lost"]) #combatHud {
+  --hp-light: #ffc09e;
+  --hp-ink: #ffdabd;
+  --hp-start: #ce7669;
+  --hp-middle: #eea084;
+  --hp-end: #ffd1ae;
+  border-top-color: rgba(255, 183, 149, .65);
+}
+#hud[data-life="lost"] #combatHud { --hp-ink: #ffbbab; }
+
+@media (pointer: fine) and (max-width: 740px) {
+  /* Leave room between the right-hand card and centered action feedback. */
+  #combatHud {
+    bottom: calc(max(var(--hud-v), env(safe-area-inset-bottom)) + 115px);
+    width: 158px;
+  }
+}
+@media (pointer: coarse) {
+  #combatHud {
+    width: min(170px, 44vw);
+    padding: 8px 9px 9px;
+    right: max(19px, env(safe-area-inset-right));
+    bottom: max(
+      calc(max(20px, env(safe-area-inset-bottom)) + clamp(96px, min(29vw, 29vh), 144px) + 90px),
+      calc(clamp(118px, 23vh, 185px) + 64px)
+    );
+    border-radius: 11px;
+    font-size: 11px;
+  }
+  #combatHud .health-tag { gap: 5px; line-height: 14px; }
+  #combatHud .health-tag > span { gap: 4px; }
+  #combatHud .health-tag > span::before { width: 13px; height: 13px; flex-basis: 13px; }
+  #combatHud #healthNumber, #combatHud #energyNumber { font-size: 11px; letter-spacing: 0; }
+  #combatHud #energyHud { margin-top: 6px; }
+  #combatHud #healthFill { height: 6px; }
+  #combatHud #energyFill { height: 5px; }
+}
+@media (pointer: coarse) and (max-height: 430px) {
+  #combatHud { width: min(151px, 43vw); padding: 6px 8px 7px; }
+  #combatHud .health-tag { margin-bottom: 3px; }
+  #combatHud #energyHud { margin-top: 4px; }
+}
+@media (max-width: 335px) {
+  #combatHud .health-tag > span::before { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #combatHud #healthFill::-webkit-progress-value, #combatHud #energyHud #energyFill::-webkit-progress-value { transition: none; }
+}
+@media (forced-colors: active) {
+  #combatHud { color: CanvasText; background: Canvas; border-color: CanvasText; box-shadow: none; }
+  #combatHud .health-tag > span::before { display: none; }
+  #combatHud :is(#healthFill, #energyFill) {
+    appearance: auto;
+    -webkit-appearance: auto;
+    background: Canvas;
+    box-shadow: none;
+    accent-color: Highlight;
+  }
+}

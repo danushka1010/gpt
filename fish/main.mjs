@@ -1,12 +1,13 @@
+import {createServerRoster} from "./server-roster.mjs?v=42";
 import {HIDE_DIAMETER,hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=28";
 import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=39";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=39";
-import {createUI} from "./ui.mjs?v=40";
-import {createReefProfile} from "./profile.mjs?v=40";
-import {makeEvolution} from "./evolution.mjs?v=40";
-import {makePublicMod} from "./admin.mjs?v=40";
+import {createUI} from "./ui.mjs?v=42";
+import {createReefProfile} from "./profile.mjs?v=42";
+import {makeEvolution} from "./evolution.mjs?v=42";
+import {makePublicMod} from "./admin.mjs?v=42";
 import {installOptics} from "./optics.mjs?v=34";
 import {makePublicDayCycle} from "./daynight.mjs?v=34";
 import {makeSplashes} from "./splash.mjs?v=13";
@@ -19,7 +20,7 @@ import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
 import {HIDE_HP,maxHealthFor,healthFraction,wireHealth,transferHealth} from "./health.mjs?v=37";
 import {makeContacts} from "./contact.mjs?v=39";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=40";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=42";
 import {makeExitCountdown} from "./exit-countdown.mjs?v=33";
 
 import {createNpcDamageTag} from "./npc-damage-fx.mjs?v=39";
@@ -82,7 +83,7 @@ const framingScale=i=>i===PIRANHA?.172:rigScale(i);
 const chaseScale=i=>Math.max(.085,Math.pow(framingScale(i),.63));
 let options={fish:7,sound:false,economy:false,nick:""};
 try{const o=JSON.parse(localStorage.getItem(KEY)||"{}");options.sound=o.sound===true;options.economy=o.economy===true;options.nick=cleanNickname(o.nick);}catch{}
-let evolution,publicMod,inEvolution=false,menuSpecies=null,joinEvolution=async()=>false;
+let evolution,publicMod,serverRoster,inEvolution=false,menuSpecies=null,joinEvolution=async()=>false;
 const saveOptions=()=>{try{localStorage.setItem(KEY,JSON.stringify({...options,fish:menuSpecies??options.fish}));}catch{}};
 let mode="loading",renderer,scene,camera,reef,lobbyDirty=true,peerName="",weather=0;
 const weatherNames=["Ясно","Шторм","Светящаяся ночь","Закат"];
@@ -126,7 +127,7 @@ function switchView(next){
   if(next!=="play")publicMod?.close(false);
   publicMod?.sync();
   if(next!=="play"&&document.pointerLockElement===canvas)document.exitPointerLock?.();
-  ui.setView(next);profile.setView(next);evolution?.setView(next);actorStatus();if(next!=="play")captureHint(false);
+  ui.setView(next);profile.setView(next);evolution?.setView(next);serverRoster?.setView(next,inEvolution);actorStatus();if(next!=="play")captureHint(false);
 }
 function applyWeather(value,quiet=false){
   const next=clamp(Number(value)|0,0,3);
@@ -506,6 +507,12 @@ async function setup(){
   const preySet=[],nearShoal=scene.children.find(o=>o.isInstancedMesh&&o.name==="Стаи ставрид");
   const feeding=makePredation(T,scene,nearShoal);
   const shoalSlots=[],eaten=new Map(),shoalMatrix=new T.Matrix4(),shoalCentre=v();
+  serverRoster=createServerRoster({
+    pause:document.getElementById("pause"),species:FISH_SPECIES,localId:()=>evolution?.selfId,
+    fetchPage:(cursor,controller)=>evolution.fetchRoster(cursor,controller),
+    portrait:id=>document.getElementById("fishTabs")?.children[id]?.querySelector("svg")
+  });
+  serverRoster.setView(mode,inEvolution);
   const lengths=FISH_SPECIES.map(k=>k.length);lengths[APEX]=6.0;
   const jawSizes=[.109,.116,.14,.106,.225,.138,.184,.111,.263,0,.19,0,.034,.34].map((r,i)=>r*(i===APEX?1:rigScale(i)));
   const gape=[.243,.255,.245,.25,.369,.28,.302,.25,.444,0,.338,.86,.114,.56].map((r,i)=>r*(i===APEX?1:rigScale(i)));
