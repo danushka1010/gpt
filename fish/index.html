@@ -11,9 +11,11 @@
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./style.css?v=38">
-<link rel="stylesheet" href="./profile.css?v=43">
-<link rel="stylesheet" href="./player-card.css?v=42">
-<link rel="stylesheet" href="./server-roster.css?v=42">
+<link rel="stylesheet" href="./fish-catalog.css?v=44">
+<link rel="stylesheet" href="./profile.css?v=44">
+<link rel="stylesheet" href="./friends.css?v=44">
+<link rel="stylesheet" href="./player-card.css?v=44">
+<link rel="stylesheet" href="./server-roster.css?v=44">
 <link rel="stylesheet" href="./vitals.css?v=42">
 <link rel="stylesheet" href="./exit-countdown.css?v=33">
 </head>
@@ -139,7 +141,10 @@
       </div>
       <button type="button" id="nextFish" class="tool round" aria-label="Следующая рыба"><svg class="icon"><use href="#next"/></svg></button>
     </div>
-    <div id="fishTabs" role="group" aria-label="Виды рыб"></div>
+    <button id="chooseFish" type="button" aria-haspopup="dialog" aria-controls="fishCatalog">
+      <svg class="icon" aria-hidden="true"><use href="#school"/></svg>Выбрать рыбу<svg class="icon" aria-hidden="true"><use href="#next"/></svg>
+    </button>
+    <div id="fishTabs" hidden inert aria-hidden="true"></div>
   </section>
 
   <section id="lobby" class="panel" aria-labelledby="lobbyName">
@@ -278,7 +283,7 @@
   </section>
 </main>
 
-<dialog class="reef-dialog" id="reefAccount" aria-label="Профиль и лидеры">
+<dialog class="reef-dialog" id="reefAccount" aria-label="Профиль, лидеры и друзья">
   <header class="acct-nav">
     <div role="tablist" aria-label="Разделы">
       <button type="button" role="tab" id="accountTab" aria-controls="accountPane" aria-selected="true">
@@ -286,6 +291,9 @@
       </button>
       <button type="button" role="tab" id="leadersTab" aria-controls="leadersPane" aria-selected="false" tabindex="-1">
         <svg class="icon" aria-hidden="true"><use href="#accountCup"/></svg>Лидеры
+      </button>
+      <button type="button" role="tab" id="friendsTab" aria-controls="friendsPane" aria-selected="false" tabindex="-1">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><circle cx="9" cy="7.5" r="3"/><path d="M3 19v-1.8c0-4.9 12-4.9 12 0V19m2.5-6.9h4m-2-2v4"/></svg>Друзья
       </button>
     </div>
     <button id="closeAccount" type="button" aria-label="Закрыть" class="tool round"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
@@ -346,15 +354,17 @@
           <label for="accountTitleSelect" id="titleControlLabel">Подпись под ником</label>
           <p id="titleHelp" class="acct-note">Видна другим в «Эволюции». На права не влияет.</p>
           <div class="acct-title-entry">
-            <select id="accountTitleSelect" aria-describedby="titleHelp identityStatus">
+            <select id="accountTitleSelect" aria-describedby="titleHelp titleUnlock identityStatus">
               <option value="">Без подписи</option>
               <option value="player">Игрок</option>
+              <option value="fisher" disabled>Рыбак · 15 минут в игре</option>
               <option value="creator" hidden disabled>Создатель</option>
               <option value="admin" hidden disabled>Админ</option>
               <option value="developer" hidden disabled>Разработчик</option>
             </select>
             <button id="saveAccountTitle" type="submit" class="tool" disabled>Сохранить</button>
           </div>
+          <p id="titleUnlock" class="acct-note" hidden></p>
         </form>
         <p id="identityStatus" role="status" aria-live="polite" aria-atomic="true"></p>
       </section>
@@ -414,6 +424,37 @@
       </table>
     </div>
     <p class="reef-fine" id="leaderNote">Учитывается весь накопленный опыт, а не только XP текущего уровня.</p>
+  </section>
+  <section role="tabpanel" id="friendsPane" aria-labelledby="friendsTab" hidden>
+    <div class="friend-heading">
+      <h2>Друзья</h2>
+      <button type="button" id="friendRefresh" class="tool round" aria-label="Обновить список друзей" title="Обновить список" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M4 10a8 8 0 0 1 15.7-1M20 14a8 8 0 0 1-15.7 1"/></svg>
+      </button>
+    </div>
+    <div id="friendGuest" hidden>
+      <p class="acct-note">Войди в профиль, чтобы отправлять и принимать заявки в друзья.</p>
+      <button id="friendSignin" type="button" class="friend-action friend-primary">Перейти в профиль</button>
+    </div>
+    <div id="friendMember" hidden>
+      <form id="friendForm" class="friend-form" method="post" novalidate>
+        <label for="friendNick">Добавить по нику</label>
+        <div class="friend-input-row">
+          <input id="friendNick" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="36"
+                 aria-describedby="friendHelp friendStatus" placeholder="Публичный ник друга" required>
+          <button id="sendFriend" type="submit" class="friend-action friend-primary">Отправить заявку</button>
+        </div>
+        <small id="friendHelp" class="friend-caption">Укажи точный ник, который видят игроки, не логин. Друг должен принять заявку.</small>
+      </form>
+      <div class="friend-filters" role="group" aria-label="Списки друзей и заявок">
+        <button type="button" data-friend-group="friends" class="friend-filter" aria-pressed="true" aria-controls="friendRows">Друзья <span hidden></span></button>
+        <button type="button" data-friend-group="incoming" class="friend-filter" aria-pressed="false" aria-controls="friendRows">Входящие <span hidden></span></button>
+        <button type="button" data-friend-group="outgoing" class="friend-filter" aria-pressed="false" aria-controls="friendRows">Отправленные <span hidden></span></button>
+      </div>
+      <p id="friendStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+      <ul id="friendRows" aria-label="Друзья и заявки"></ul>
+      <div id="friendEmpty" hidden><strong></strong><p></p></div>
+    </div>
   </section>
 </dialog>
 
@@ -522,7 +563,8 @@
         <div class="weather-grid" role="group" aria-label="Выбор погоды" aria-describedby="weatherHint">
           <button type="button" class="weather-card" data-weather="0" aria-pressed="true"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.8"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span><b>Ясно</b><small>Солнечные лучи и тихая зыбь</small></span></button>
           <button type="button" class="weather-card" data-weather="1" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H6a4 4 0 0 1-.1-8A6.5 6.5 0 0 1 18.2 7a3.5 3.5 0 1 1 .3 7h-1M13 10l-4.3 6h5.5L10.9 22M5.5 17l-1 2m14-2-1 2"/></svg><span><b>Шторм</b><small>Молнии, гром и высокие волны</small></span></button>
-          <button type="button" class="weather-card" data-weather="2" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 2A10 10 0 1 0 22 14 9 9 0 0 1 10.5 2Zm7 0 .8 3.1L21 6l-2.7.9-.8 3.1-.8-3.1L14 6l2.7-.9Z"/></svg><span><b>Светящаяся ночь</b><small>Планктон вспыхивает в движущейся воде</small></span></button>
+          <button type="button" class="weather-card" data-weather="2" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 2A10 10 0 1 0 22 14 9 9 0 0 1 10.5 2Zm7 0 .8 3.1L21 6l-2.7.9-.8 3.1-.8-3.1L14 6l2.7-.9Z"/></svg><span><b>Светящаяся ночь</b><small>Мягкие искры планктона за рыбой</small></span></button>
+          <button type="button" class="weather-card" data-weather="4" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2.5a9.6 9.6 0 1 0 10.5 12A8.6 8.6 0 0 1 11 2.5Z"/></svg><span><b>Обычная ночь</b><small>Лунный свет без свечения планктона</small></span></button>
           <button type="button" class="weather-card" data-weather="3" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 15h22M5 15a7 7 0 0 1 14 0M12 2v3M3 6l2 2m14 0 2-2M4 18h16M8 21h8"/></svg><span><b>Закат</b><small>Тёплый свет над рифом</small></span></button>
         </div>
         <p class="reef-subtitle" id="weatherHint"></p>
@@ -564,7 +606,7 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./update.mjs?v=42"></script>
-<script type="module" src="./main.mjs?v=43"></script>
+<script type="module" src="./update.mjs?v=44"></script>
+<script type="module" src="./main.mjs?v=44"></script>
 </body>
 </html>

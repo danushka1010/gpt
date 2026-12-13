@@ -1,5 +1,6 @@
-import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=42";
+import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=44";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
+import {createFishCatalog,formatFishStats} from "./fish-catalog.mjs?v=44";
 
 // Hand-drawn profile plates follow the mesh order in fish.mjs.
 const species = [
@@ -93,10 +94,23 @@ const species = [
     <path fill="#442e2c" d="M68 31Q75 30 82 30L79 37Q73 36 67 34Z"/>
     <path fill="#fff1c9" d="M71 31h2.5l-1 2.5zM75 31h2.4l-1.2 2.8zM78.6 30.5h2.2l-1.1 3z"/>
     <path d="M59 21q-5 8-.7 14" fill="none" stroke="#4b584d" stroke-width="1.5"/>
-    <circle cx="70.5" cy="24.4" r="3.1" stroke="#e5ad63" stroke-width="1.2" fill="#211e21"/><circle cx="71.3" cy="23.6" r=".67" fill="#fff8dd"/>`]
+    <circle cx="70.5" cy="24.4" r="3.1" stroke="#e5ad63" stroke-width="1.2" fill="#211e21"/><circle cx="71.3" cy="23.6" r=".67" fill="#fff8dd"/>`],
+  ["Рыба-ёж","Diodon holocanthus",`
+    <path d="M78 30Q89 18 96 19L98 42Q90 43 78 35" fill="#aa8e67" stroke="#4a594b" stroke-width="1.5"/>
+    <path d="m82 33 13-10m-12 11 13-3m-13 4 12 5M67 23q3-10 12-11l1 11M62 46q8 5 15 3l-4-10" fill="none" stroke="#c9b088" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M15 26Q19 19 25 17L22 9 30 15 35 5 38 14 45 7 47 14 54 8 55 15 64 12 62 18 71 16 69 23 78 25 76 28Q84 28 87 33l-8 3q-7 11-21 15l-7 6-1-5-10 3 1-4-10 3 2-5-9 1 3-5-8 0 2-4q-7-4-8-10Z" fill="url(#prism13)" stroke="#554e44" stroke-width="1.1" stroke-linejoin="round"/>
+    <path d="M20 30q3-8 11-11 6 0 17-4l7 2-4 5-8 0-4 3-8-1-6 7zm35-10 10 0 6 4-4 5-8-2-5-4zm13 11 10-3 6 5-6 4-4 2z" fill="#5e5140" opacity=".8"/>
+    <path d="M19 37Q35 40 50 34q11-4 19-1l9 4Q63 49 46 49 29 49 19 39Z" fill="#eed9ad" opacity=".91"/>
+    <path d="M47 33q3-6 8-3Q62 31 62 38L56 42 50 38Z" fill="#b3976c" stroke="#70664c" stroke-width="1"/>
+    <path d="m50 34 9 1m-9 0 8 3m-8-1 6 3" fill="none" stroke="#dac29a" stroke-width=".8" stroke-linecap="round"/>
+    <path d="M30 35h.1m5 1h.1m4-7h.1m4 2h.1m6-5h.1m4 2h.1m5-6h.1m5 5h.1m4 4h.1m3 6h.1m-5 4h.1m-8 4h.1m-8 2h.1m-7-5h.1m-5 2h.1m-6-3h.1m-5 0h.1m27-23h.1m-10 7h.1" fill="none" stroke="#514c40" stroke-width="1.55" stroke-linecap="round"/>
+    <path d="M25 22q4-7 13-3" fill="none" stroke="#f5dcaa" stroke-width="1.4" opacity=".65"/>
+    <circle cx="29.5" cy="26.5" r="6.05" fill="#37383d" stroke="#a17d4c" stroke-width="2"/>
+    <circle cx="28.8" cy="26.4" r="3.7" fill="#151e26"/><circle cx="27.35" cy="24.6" r="1.36" fill="#f4f5e8"/><circle cx="31.1" cy="28.2" r=".55" fill="#dae9ea"/>
+    <path d="M17 33q-5-2-6 1l.5 2.5q4 4 9-.8l-5-.3" stroke="#624d45" stroke-width="1.4" fill="#c9ab89" stroke-linecap="round" stroke-linejoin="round"/>`]
 ];
-const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"],["#3c6574","#789e9f"],["#174578","#449ac4"],["#363230","#9f7e57"],["#98bbb9","#ce5237"]];
-const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Быстрая охотница","Питается планктоном","Самый быстрый · складывает парус","Разряд до 3 м · перезарядка 2,8 с","Острые зубы · короткий быстрый укус"];
+const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"],["#3c6574","#789e9f"],["#174578","#449ac4"],["#363230","#9f7e57"],["#98bbb9","#ce5237"],["#a8a080","#e6c696"]];
+const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Быстрая охотница","Питается планктоном","Самый быстрый · складывает парус","Разряд до 3 м · перезарядка 2,8 с","Острые зубы · короткий быстрый укус","Раздувается для защиты · G"];
 const $=id=>document.getElementById(id);
 const setText=(id,value)=>{
   if(value===undefined || value===null) return;
@@ -465,13 +479,13 @@ export function createUI(callbacks={}) {
   }
   function writeFishStats(i){
     const stats=fishStats[i];if(!stats)return;
-    const display=n=>n.toLocaleString("ru-RU",{maximumFractionDigits:2});
-    setText("fishLength",stats[0]<1?display(stats[0]*100)+" см":display(stats[0])+" м");
-    setText("fishCruise",display(stats[1])+" м/с");
-    setText("fishBurst",display(stats[2])+" м/с");
+    const [length,cruise,burst]=formatFishStats(stats);
+    setText("fishLength",length);
+    setText("fishCruise",cruise);
+    setText("fishBurst",burst);
     setText("fishMaxHealth",stats[3]??"");
   }
-  function setFishStats(values){fishStats=values;writeFishStats(active);}
+  function setFishStats(values){fishStats=values;writeFishStats(active);fishCatalog.setStats(values);}
   function setSpecies(index){
     const i=Number(index);
     if(!species[i] || i===active) return;
@@ -499,9 +513,12 @@ export function createUI(callbacks={}) {
     el.title=label;
     const [top,bottom]=colors[i];
     el.innerHTML='<svg viewBox="0 0 100 60" aria-hidden="true"><defs><linearGradient id="prism'+i+'" x1="0" y1="0" x2="0" y2="1"><stop stop-color="'+top+'"/><stop offset="1" stop-color="'+bottom+'"/></linearGradient></defs>'+drawing+'</svg>';
-    el.addEventListener("click",()=>choose(i));
     $("fishTabs").append(el);
   }
+  const fishCatalog=createFishCatalog({
+    trigger:$("chooseFish"),plates:$("fishTabs"),species,traits,
+    canOpen:()=>view==="title"||view==="lobby",selected:()=>active,onChoose:choose
+  });
   function setLobby({state="idle",code="",text="",role=""}={}){
     phase=state;
     const idle=state==="idle" || state==="error";
@@ -578,6 +595,7 @@ export function createUI(callbacks={}) {
   }
   function setView(mode){
     if(mode===view) return;
+    fishCatalog.close(false);
     if(mode!=="play"){clearXpReward();actionFeedback("");}
     if(help.open) help.close();
     if(profileDialog.open)profileDialog.close();
@@ -644,6 +662,13 @@ export function createUI(callbacks={}) {
     if(e.clientX<box.left || e.clientX>box.right || e.clientY<box.top || e.clientY>box.bottom) help.close();
   });
   window.addEventListener("keydown",event=>{
+    if(fishCatalog.open){
+      if(event.key==="Escape"||event.code==="F1"){
+        event.preventDefault();event.stopImmediatePropagation();
+        if(event.key==="Escape"&&!event.repeat)fishCatalog.close();
+      }
+      return;
+    }
     if(profileDialog.open){
       event.stopImmediatePropagation();
       if(event.key==="Escape"){event.preventDefault();profileDialog.close();}

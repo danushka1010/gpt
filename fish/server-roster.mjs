@@ -1,7 +1,7 @@
 // A public-ocean roster, not the vicinity snapshot or private-room users.
 // Called only for an active, authenticated visitor from the pause screen.
-const TITLES=Object.freeze({creator:"Создатель",admin:"Админ",developer:"Разработчик",player:"Игрок"});
-const THEMES=Object.freeze({lagoon:"Лагуна",coral:"Коралл",violet:"Лиловый риф",gold:"Золотая вода"});
+const TITLES=Object.freeze({creator:"Создатель",admin:"Админ",developer:"Разработчик",player:"Игрок",fisher:"Рыбак"});
+import {REEF_CARD_THEMES,reefSpeciesBadge} from "./player-card.mjs?v=44";
 const countText=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:0});
 const number=n=>Number.isSafeInteger(n)&&n>=0?n:null;
 const count=n=>n==null?"—":countText.format(n);
@@ -48,7 +48,7 @@ function rowData(row,species){
   const current=known(row.species)?row.species:7;
   const avatar=known(row.card?.avatar)?row.card.avatar:current;
   const favoriteSet=known(row.card?.favorite),favorite=favoriteSet?row.card.favorite:current;
-  const theme=Object.hasOwn(THEMES,row.card?.theme)?row.card.theme:"lagoon";
+  const theme=typeof row.card?.theme==="string"&&Object.hasOwn(REEF_CARD_THEMES,row.card.theme)?row.card.theme:"lagoon";
   const role=row.role==="admin"?"admin":"player";
   const title=role==="admin"&&["creator","developer"].includes(row.title)?TITLES[row.title]+" · Админ":TITLES[role];
   const nick=cleanNick(row.nick)||"Игрок";
@@ -118,7 +118,7 @@ export function createServerRoster({pause,fetchPage,species=[],localId=()=>null,
           <div class="sr-stats">
             ${stat(svg.peak,"level","Уровень")}
             ${stat(svg.bolt,"xp","Опыт")}
-            ${stat(svg.trophy,"kills","Убийства в PvP","С этого обновления")}
+            ${stat(svg.trophy,"kills","Победы в PvP","С этого обновления")}
             ${stat(svg.clock,"playTime","Время в игре")}
           </div>
         </article>
@@ -168,7 +168,7 @@ export function createServerRoster({pause,fetchPage,species=[],localId=()=>null,
         art.removeAttribute("role");art.removeAttribute("aria-label");art.setAttribute("aria-hidden","true");
       }
     }catch{ /* No external fetch or broken art if a portrait isn't available. */ }
-    if(art)host.replaceChildren(art);else host.innerHTML=svg.fallback;
+    if(art)host.replaceChildren(art);else if(i===13)host.replaceChildren(reefSpeciesBadge(i));else host.innerHTML=svg.fallback;
   }
   let paintSerial=0;
   function displayStatus(text,error=false){
@@ -214,7 +214,7 @@ export function createServerRoster({pause,fetchPage,species=[],localId=()=>null,
   }
   function makeRow(row){
     const li=document.createElement("li"),button=document.createElement("button");button.type="button";
-    button.className="sr-person";button.setAttribute("aria-pressed",String(row.id===selected));
+    button.className="sr-person";button.dataset.theme=row.theme;button.setAttribute("aria-pressed",String(row.id===selected));
     button.innerHTML=`<div class="sr-list-art"></div><span class="sr-person-text"><strong></strong><small></small></span><span class="sr-person-level"></span>${svg.next}`;
     const [art,body,level]=button.children;
     art.dataset.theme=row.theme;

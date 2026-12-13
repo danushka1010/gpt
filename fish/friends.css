@@ -1,0 +1,76 @@
+/* Profile-integrated private friend list. */
+#reefAccount .acct-nav [role=tablist] { gap:clamp(8px,3.5vw,24px); }
+#reefAccount .acct-nav [role=tab] { gap:5px; }
+#friendsPane .friend-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+#friendsPane .friend-heading h2 { flex:1; }
+#friendsPane .friend-form {
+  margin:20px 0 0; padding:13px 14px 12px;
+  background:linear-gradient(130deg,#2a626346,#082e3d9c);
+  border:1px solid #b0dfd937; border-radius:14px;
+}
+#friendsPane .friend-form label { display:block; margin:0 0 7px; color:#e6f9f4; font-size:13px; font-weight:700; }
+#friendsPane .friend-input-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px; }
+#friendsPane .friend-input-row input {
+  min-width:0; width:100%; height:42px; padding:0 10px; border:1px solid #aecfd263; border-radius:9px;
+  color:#f1fffc; background:#031e2a; font:500 16px/1.2 system-ui,sans-serif;
+}
+#friendsPane .friend-input-row input[aria-invalid="true"] { border-color:#ffb894; }
+#friendsPane .friend-caption { display:block; color:#bcd9d9; font-size:12px; line-height:1.35; margin-top:6px; }
+#friendsPane .friend-action, #friendsPane .friend-filter {
+  min-height:37px; padding:0 10px; border:1px solid #acdad947; border-radius:9px;
+  color:#e3f7f3; background:#1d4b51b2; font:650 12px/1.2 system-ui,sans-serif;
+}
+#friendsPane .friend-action:not(:disabled):hover, #friendsPane .friend-filter:not(:disabled):hover { background:#34676bbd; }
+#friendsPane .friend-primary {
+  color:#0c2932; background:#ffdfa6; border-color:#fff0cf;
+}
+#friendsPane .friend-primary:not(:disabled):hover { background:#fff0c6; }
+#friendsPane .friend-action:disabled { opacity:.55; }
+#friendsPane :is(button,input):focus-visible { outline:2px solid #c5eadc; outline-offset:2px; }
+#friendsPane .friend-filters {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin:15px 0 8px;
+}
+#friendsPane .friend-filter {
+  display:flex; align-items:center; justify-content:center; gap:5px; padding:0 3px;
+  background:#082936; font-size:11px; font-weight:690; min-height:36px;
+}
+#friendsPane .friend-filter[aria-pressed="true"] { color:#ffedc4; border-color:#f0ca8e91; background:#22504e; }
+#friendsPane .friend-filter span {
+  min-width:15px; border-radius:20px; padding:2px 3px; background:#d7eee426; color:#fbf2da;
+  font-size:10px; font-variant-numeric:tabular-nums; line-height:1.05;
+}
+#friendsPane #friendStatus { color:#c2ede0; margin:9px 0 0; font-size:13px; line-height:1.4; }
+#friendsPane #friendStatus:empty { display:none; }
+#friendsPane #friendStatus[data-error] { color:#ffccaa; }
+#friendsPane #friendRows { list-style:none; padding:0; margin:5px 0 0; }
+#friendsPane .friend-row {
+  display:grid; grid-template-columns:32px minmax(0,1fr) auto; align-items:center; gap:8px;
+  padding:8px 0; border-bottom:1px solid #a9d7d62c;
+}
+#friendsPane .friend-initial {
+  width:32px; height:32px; display:grid; place-items:center; border-radius:10px;
+  border:1px solid #b8e0d35c; background:linear-gradient(150deg,#396f6c,#143e51);
+  color:#e4fff6; font:750 14px/1 system-ui,sans-serif;
+}
+#friendsPane .friend-nick { min-width:0; font-size:14px; color:#f3fff9; overflow-wrap:anywhere; }
+#friendsPane .friend-actions { display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
+#friendsPane #friendEmpty {
+  padding:17px 12px; border:1px dashed #b5e0d744; border-radius:12px;
+  text-align:center; color:#e2f4ec;
+}
+#friendsPane #friendEmpty p { margin:4px 0 0; color:#bad6d9; font-size:12px; line-height:1.35; }
+#friendsPane #friendGuest { padding:9px 0; }
+#friendsPane #friendSignin { margin-top:14px; }
+@media(max-width:480px) {
+  #reefAccount .acct-nav [role=tab] { font-size:13px; }
+  #reefAccount .acct-nav [role=tab] .icon { width:15px; height:15px; }
+  #friendsPane .friend-form { padding:11px; }
+  #friendsPane .friend-row { grid-template-columns:31px minmax(0,1fr); gap:6px 8px; }
+  #friendsPane .friend-actions { grid-column:2/-1; justify-content:flex-start; }
+}
+@media(max-width:357px) {
+  #reefAccount .acct-nav [role=tab] .icon { display:none; }
+  #friendsPane .friend-filter { font-size:10px; }
+  #friendsPane .friend-input-row { grid-template-columns:1fr; }
+  #friendsPane .friend-input-row button { justify-self:start; }
+}

@@ -1,4 +1,5 @@
-import {fishRigScale} from "./fish.mjs?v=39";
+import {fishRigScale} from "./fish.mjs?v=44";
+import {PORCUPINE} from "./puff-state.mjs?v=44";
 // Solid core in local metres [forward +Z, coral radius, floor clearance,
 // lateral offset, up]. This is a movement envelope, NOT bite or camera range.
 // Keep the head and trunk; the animated tail, fins, ray wings, sail and bill
@@ -21,7 +22,10 @@ const profiles=[
   [[-.73,.031,.045],[-.54,.042,.055],[-.34,.048,.061],[-.13,.055,.068],[.09,.062,.074],[.30,.069,.078],[.51,.075,.085],[.72,.079,.092],[.91,.074,.081],[1.06,.046,.056]],
   // Piranha: narrow, centimetre-scale core, with breathing room around fins.
   [[-.091,.012,.025],[-.054,.019,.049],[-.012,.023,.060],[.037,.026,.067],[.082,.023,.050],[.113,.019,.028],[.133,.011,.018]],
+  // Porcupinefish: broad soft trunk, with clear space for fin/spine tips.
+  [[-.098,.025,.035],[-.068,.044,.051],[-.024,.060,.066],[.026,.065,.071],[.072,.058,.067],[.112,.041,.049],[.138,.027,.029]],
 ];
+const puffPads=[.021,.035,.049,.046,.034,.016,.003],puffDrafts=[.032,.046,.060,.058,.044,.026,.009];
 for(const sign of [-1,1]){
   for(const z of [-.1,.45,.94])profiles[8].push([z,.09,.14,sign*.18]);
   for(const z of [-.86,-.25,.4,1.06,1.72,2.32])profiles[9].push([z,.135,.17,sign*.29]);
@@ -40,20 +44,25 @@ const reach=profiles.map(parts=>Math.max(...parts.map(([z,r,,x=0])=>Math.hypot(z
 const directions=Array.from({length:16},(_,i)=>[Math.sin(i*Math.PI/8),Math.cos(i*Math.PI/8)]);
 const deflections=[5,12,22,36,52,69,81,90,94].map(a=>[Math.sin(a*Math.PI/180),Math.cos(a*Math.PI/180)]);
 function hull(){return {parts:[],n:0};}
-function orient(h,type,f,r,growth=1){
+function orient(h,type,f,r,growth=1,puff=0){
   const list=profiles[type];
   h.n=list.length;
   const ux=f.y*r.z-f.z*r.y,uy=f.z*r.x-f.x*r.z,uz=f.x*r.y-f.y*r.x;
   for(let i=0;i<list.length;i++){
     const [z,w,y,x=0,u=0]=list[i],s=h.parts[i]??(h.parts[i]={});
     s.x=growth*(f.x*z+r.x*x+ux*u);s.y=growth*(f.y*z+r.y*x+uy*u);s.z=growth*(f.z*z+r.z*x+uz*u);
-    s.w=w*growth;s.h=y*growth;
+    const broaden=type===PORCUPINE?puff:0;
+    if(broaden){
+      s.x-=.026*ux*broaden*growth;s.y-=.026*uy*broaden*growth;s.z-=.026*uz*broaden*growth;
+    }
+    s.w=(w+(broaden?puffPads[i]*broaden:0))*growth;
+    s.h=(y+(broaden?puffDrafts[i]*broaden:0))*growth;
   }
 }
 export function makeContacts(T,reef){
   const f=new T.Vector3(),r=new T.Vector3();
   const skin=hull(),trial=hull(),wall={nx:0,nz:0,contact:false,hold:0,tx:0,tz:0,ax:0,az:0,speed:0,x:0,z:0};
-  let origin,posedType=-1,posedYaw=0,posedPitch=0,posedRoll=0,posedGrowth=1;
+  let origin,posedType=-1,posedYaw=0,posedPitch=0,posedRoll=0,posedGrowth=1,posedPuff=0;
   let stepLimit=.13,normalRadius=.104;
   // The bisection and tangent search can re-check the same original hull
   // point many times. Its clearance is constant at a given pose and origin.
@@ -65,18 +74,27 @@ export function makeContacts(T,reef){
     const sr=Math.sin(roll),cr=Math.cos(roll);
     f.set(sy*cp,sp,cy*cp);r.set(cy*cr-sy*sp*sr,cp*sr,-sy*cr-cy*sp*sr);
   }
-  function pose(type,yaw,pitch,roll=0,growth=1){
-    if(type===posedType&&yaw===posedYaw&&pitch===posedPitch&&roll===posedRoll&&growth===posedGrowth)return;
-    posedType=type;posedYaw=yaw;posedPitch=pitch;posedRoll=roll;posedGrowth=growth;
+  function pose(type,yaw,pitch,roll=0,growth=1,puff=0){
+    puff=type===PORCUPINE?puff:0;
+    if(type===posedType&&yaw===posedYaw&&pitch===posedPitch&&roll===posedRoll&&growth===posedGrowth&&puff===posedPuff)return;
+    posedType=type;posedYaw=yaw;posedPitch=pitch;posedRoll=roll;posedGrowth=growth;posedPuff=puff;
     expireEscape();
     // Preserve contact through narrow branch tips even when a minnow
     // travels several body lengths in a frame. A fixed 13 cm chord could
     // jump a whole coral, and a wide normal probe would see both banks.
-    const small=fishRigScale(type)<1;
+    const small=type===PORCUPINE||fishRigScale(type)<1;
     stepLimit=small?Math.max(.016,Math.min(.054,.32*reach[type]*growth)):.13;
     normalRadius=small?Math.max(.008,Math.min(.070,.46*reach[type]*growth)):.104;
     axes(yaw,pitch,roll);
-    orient(skin,type,f,r,posedGrowth);
+    orient(skin,type,f,r,posedGrowth,posedPuff);
+  }
+  function canPuff(p,yaw,pitch,roll,growth){
+    axes(yaw,pitch,roll);orient(trial,PORCUPINE,f,r,growth,1);
+    for(let i=0;i<trial.n;i++){
+      const s=trial.parts[i];
+      if(!reef.canSwim(p.x+s.x,p.y+s.y,p.z+s.z,s.w,s.h))return false;
+    }
+    return true;
   }
   // Schools already flee using the swim controller. They and the remote
   // player never own the local movement budget, even at spawn or mid-leap.
@@ -126,7 +144,7 @@ export function makeContacts(T,reef){
     for(let i=1;i<=count;i++){
       const a=i/count;
       axes(posedYaw+dy*a,posedPitch+dp*a,posedRoll+dr*a);
-      orient(trial,type,f,r,posedGrowth);
+      orient(trial,type,f,r,posedGrowth,posedPuff);
       if(obstruction(origin.x,origin.y,origin.z,trial))return false;
     }
     return true;
@@ -264,5 +282,5 @@ export function makeContacts(T,reef){
     }
     return true;
   }
-  return {begin,pose,fraction,clearStep,clearTurn,slide,wallNormal,finish,resetWall};
+  return {begin,pose,canPuff,fraction,clearStep,clearTurn,slide,wallNormal,finish,resetWall};
 }

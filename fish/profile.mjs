@@ -1,5 +1,6 @@
-import {createPlayerCard,normalizePlayerCard,reefSpeciesBadge,reefSpeciesName} from "./player-card.mjs?v=42";
-import { REEF_BUILD } from "./build.mjs?v=42";
+import {createFriendsPane} from "./friends.mjs?v=44";
+import {createPlayerCard,normalizePlayerCard,isReefCardSpecies,reefSpeciesBadge,reefSpeciesName} from "./player-card.mjs?v=44";
+import { REEF_BUILD } from "./build.mjs?v=44";
 
 // The account service owns identity, play time and progression. The page only
 // retains an opaque session token for the current tab, never the password.
@@ -14,12 +15,14 @@ const usablePassword = (value, minimum) => {
   return n >= minimum && n <= 128 && Boolean(value.trim());
 };
 const integer = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
-const TITLE_LABELS = Object.freeze({ creator:"Создатель", admin:"Админ", developer:"Разработчик", player:"Игрок" });
-const canUseTitle = (title, role) => title === "" || title === "player" ||
-  (role === "admin" && Object.hasOwn(TITLE_LABELS, title));
+const TITLE_LABELS = Object.freeze({ creator:"Создатель", admin:"Админ", developer:"Разработчик", player:"Игрок", fisher:"Рыбак" });
+const FISHER_PLAY_MS = 15 * 60_000;
+const canUseTitle = (title, role, playMs) => title === "" || title === "player" ||
+  (title === "fisher" ? playMs >= FISHER_PLAY_MS : role === "admin" && Object.hasOwn(TITLE_LABELS, title));
 const errors = Object.freeze({
   moderated: "Доступ к общему океану приостановлен на 60 секунд. XP сохранён.",
   invalid_title: "Такой подписи нет. Выбери одну из списка.",
+  locked_title: "Титул «Рыбак» открывается после 15 минут в игре.",
   forbidden: "Эта подпись доступна только администратору.",
   invalid_login: "Для логина нужны 3–24 символа: русские или латинские буквы, цифры, точка, дефис или подчёркивание.",
   invalid_password: "Нужен пароль длиной от 12 до 128 символов, не только из пробелов.",
@@ -127,15 +130,19 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   const securityFields = [currentPassword, newPassword, repeated];
   const cardEditor=createPlayerCard({host:$("authMember"),before:$("titleControl").closest("section"),onSave:savePlayerCard});
   const identityStatus = $("identityStatus");
-  const tabs = [accountTab, leadersTab];
+  const fisherOption = titleMenu.querySelector('option[value="fisher"]'), titleUnlock = $("titleUnlock");
+  const friendsTab=$("friendsTab"),tabs = [accountTab, leadersTab, friendsTab];
   const board = $("leadersPane"), metrics = [$("leadersXp"), $("leadersTime")];
   let token = readToken(), user = null, mode = document.body.dataset.view;
   let register = false, busy = false, restoring = false, launching = false;
   let playing = false, away = false, pulseTimer = 0, boardRequest = 0;
   let pendingPlay = false, lastHeartbeatError = "", identityStamp = "", rotatingFrom = "";
+  const friends=createFriendsPane({
+    request,session:()=>token,current:()=>user,openAccount:()=>open(accountTab),expired
+  });
   function identityControls() {
     titleMenu.disabled = busy;
-    setTitleButton.disabled = busy || !user || !canUseTitle(titleMenu.value,user.role) || titleMenu.value === user.title;
+    setTitleButton.disabled = busy || !user || !canUseTitle(titleMenu.value,user.role,user.playMs) || titleMenu.value === user.title;
   }
   function resetIdentityForm() {
     if (user) titleMenu.value = user.title;
@@ -145,11 +152,24 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   function paintIdentity() {
     const isAdmin = user.role === "admin";
     $("accountRole").hidden = !isAdmin;
+    if (fisherOption && titleUnlock) {
+      const unlocked = canUseTitle("fisher",user.role,user.playMs);
+      fisherOption.disabled = !unlocked;
+      const label = unlocked ? "Рыбак" : "Рыбак · 15 минут в игре";
+      if (fisherOption.textContent !== label) fisherOption.textContent = label;
+      titleUnlock.hidden = unlocked;
+      if (!unlocked) {
+        const seconds = Math.ceil((FISHER_PLAY_MS - user.playMs) / 1000);
+        const countdown = seconds >= 60 ? Math.floor(seconds/60) + " мин " + seconds%60 + " с" : seconds + " с";
+        const info = "До титула «Рыбак»: " + countdown + " в игре.";
+        if (titleUnlock.textContent !== info) titleUnlock.textContent = info;
+      }
+    }
     const stamp = JSON.stringify([user.id,user.role,user.title]);
     if (identityStamp !== stamp) {
       identityStamp = stamp;
       for (const option of titleMenu.options) {
-        option.disabled = option.hidden = !canUseTitle(option.value,user.role);
+        if (option !== fisherOption) option.disabled = option.hidden = !canUseTitle(option.value,user.role,user.playMs);
       }
       titleMenu.value = user.title;
       const subtitle = $("accountDisplayTitle");
@@ -198,7 +218,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     busy = value;
     form.setAttribute("aria-busy", String(value));
     for (const id of ["authSubmit","authSwitch","showPassword","logoutBtn","editLobbyNick",
-      "leadersTab","retryAccount","forgetAccount"]) $(id).disabled = value;
+      "leadersTab","friendsTab","retryAccount","forgetAccount"]) $(id).disabled = value;
     for (const input of [login, nick, password]) input.readOnly = value;
     $("enterEvolution").disabled = value || launching;
     $("evolutionBtn").disabled = value || launching;
@@ -256,14 +276,16 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     $("accountBtn").setAttribute("aria-label", label);
     $("accountBtn").title = label;
     if (user && dialog.open) paintMember();
+    friends.identityChanged();
   }
   function setCurrent(next, readIdentity = true) {
     if (!token || !validProfile(next) || (user && user.id !== next.id)) return false;
     const previous = user;
     const role = readIdentity && Object.hasOwn(next,"role") ? (next.role === "admin" ? "admin" : "") : previous?.role ?? "";
     const title = readIdentity && Object.hasOwn(next,"title") ? next.title : previous?.title ?? "";
-    user = { id: next.id, nick: next.nick, playMs: Math.max(previous?.playMs || 0, next.playMs),
-      role, title: typeof title === "string" && canUseTitle(title,role) ? title : "" };
+    const playMs = Math.max(previous?.playMs || 0, next.playMs);
+    user = { id: next.id, nick: next.nick, playMs,
+      role, title: typeof title === "string" && canUseTitle(title,role,playMs) ? title : "" };
     if (readIdentity&&next.card&&typeof next.card==="object")user.card=next.card;
     else if(previous?.card)user.card={...previous.card,
       kills:Math.max(Number(previous.card.kills)||0,Number(next.card?.kills)||0)};
@@ -356,14 +378,13 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
 
   function leaderIdentity(row,cell,tr) {
     const {theme}=normalizePlayerCard(row.card);
-    const speciesIndex=id=>Number.isInteger(id)&&id>=0&&id<13;
     const identity=document.createElement("div"), text=document.createElement("div");
     const icon=document.createElement("span"), nick=document.createElement("span");
     identity.className="leader-identity"; text.className="leader-name-group";
     icon.className="leader-avatar"; nick.className="leader-nick";
     nick.textContent=row.nick; nick.dir="auto";
     const avatar=row.card?.avatar;
-    if(speciesIndex(avatar)){
+    if(isReefCardSpecies(avatar)){
       icon.append(reefSpeciesBadge(avatar));
       icon.title="Аватар: "+reefSpeciesName(avatar);
       icon.setAttribute("role","img"); icon.setAttribute("aria-label",icon.title);
@@ -374,9 +395,17 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
       svg.setAttribute("class","icon");use.setAttribute("href","#fish");svg.append(use);icon.append(svg);
       icon.setAttribute("aria-hidden","true");
     }
-    text.append(nick);
+    const nameLine=document.createElement("div");
+    nameLine.className="leader-name-line";nameLine.append(nick);
+    if(typeof row.title==="string"&&Object.hasOwn(TITLE_LABELS,row.title)){
+      const tag=document.createElement("span");
+      tag.className="leader-profile-tag";tag.textContent=TITLE_LABELS[row.title];
+      tag.dataset.title=row.title;
+      nameLine.append(tag);
+    }
+    text.append(nameLine);
     const favorite=row.card?.favorite;
-    if(speciesIndex(favorite)){
+    if(isReefCardSpecies(favorite)){
       const fish=document.createElement("small");
       const name=reefSpeciesName(favorite);
       fish.className="leader-favorite";fish.textContent=name;
@@ -474,6 +503,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     dialog.scrollTop = 0;
     board.style.minHeight = "";
     clearPassword(); clearSecurity(true, true);
+    friends.show(tab===friendsTab);
     if (tab === leadersTab) {
       resetIdentityForm();
       loadLeaders(true);
@@ -603,7 +633,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   }
   $("titleControl").addEventListener("submit",event => {
     event.preventDefault();
-    if (busy || !user || !canUseTitle(titleMenu.value,user.role) || titleMenu.value===user.title) return;
+    if (busy || !user || !canUseTitle(titleMenu.value,user.role,user.playMs) || titleMenu.value===user.title) return;
     saveTitle(titleMenu.value);
   });
 
@@ -690,7 +720,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   for (const t of tabs) t.onclick = () => selectTab(t);
   dialog.addEventListener("close", () => {
     if (dialog.open) return; // A failed join can reopen the dialog in the same tick.
-    boardRequest++;
+    boardRequest++; friends.show(false);
     form.reset(); clearPassword(); clearInvalid(); resetIdentityForm(); clearSecurity(true, true); cardEditor.resetDraft();
     if (!busy && !token && authStatus.textContent !== errors.session) message(authStatus);
   });
@@ -707,8 +737,8 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
     if (tabs.includes(event.target)) {
       event.preventDefault();
-      const next = event.key === "Home" ? accountTab : event.key === "End" ? leadersTab
-        : event.target === accountTab ? leadersTab : accountTab;
+      const i=tabs.indexOf(event.target),step=event.key==="ArrowLeft"?-1:1;
+      const next=event.key==="Home"?tabs[0]:event.key==="End"?tabs.at(-1):tabs[(i+step+tabs.length)%tabs.length];
       if (!next.disabled) { selectTab(next); next.focus(); }
     } else if (metrics.includes(event.target)) {
       event.preventDefault();

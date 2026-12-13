@@ -3,6 +3,7 @@ import {dermisGLSL} from "./skin.mjs?v=25";
 // Reef fish. Measured in game metres; forward +Z, dorsal +Y.
 // One shared loft and albedo/relief map per species and LOD. The caller owns
 // the root transform; only the skin and fin membranes move in the shader.
+import {makeDiodon,DIODON_LENGTH,prewarmDiodon} from "./diodon.mjs?v=44";
 import {makePiranha} from "./piranha.mjs?v=39";
 import {makeEel} from "./eel.mjs?v=36";
 import {makeMako} from "./predator.mjs?v=36";
@@ -22,7 +23,8 @@ export const FISH_SPECIES = Object.freeze([
   {id:9, name:'Китовая акула', color:'#7aa6b0', length:10, latin:'Rhincodon typus'},
   {id:10, name:'Парусник', color:'#2fa8cf', length:3.20, latin:'Istiophorus platypterus'},
   {id:11, name:'Электрический угорь', color:'#daa45f', length:2.25, latin:'Electrophorus electricus'},
-  {id:12,name:'Краснобрюхая пиранья',color:'#d96849',length:.31,latin:'Pygocentrus nattereri'}
+  {id:12,name:'Краснобрюхая пиранья',color:'#d96849',length:.31,latin:'Pygocentrus nattereri'},
+  {id:13,name:'Рыба-ёж',color:'#c9a773',length:DIODON_LENGTH,latin:'Diodon holocanthus'}
 ].map(Object.freeze));
 
 // Total rest length in authoring units, from the tip of the caudal fin
@@ -464,6 +466,7 @@ function entryFor(T,id){
 }
 export function prewarmFish(THREE,species=0,small=false){
   const id=limit(Number(species)|0,0,FISH_SPECIES.length-1);
+  if(id===13)return prewarmDiodon(THREE,small);
   if(id>=8)return Promise.resolve();
   const skin=entryFor(THREE,id);
   const geoKey=small?"school":"hero",taskKey=small?"schoolTask":"task";
@@ -1858,9 +1861,11 @@ function shoreRig(T,actor,id){
 }
 export function makeFish(THREE,species=0){
   const id=limit(Number(species)|0,0,FISH_SPECIES.length-1);
+  if(id===13)return makeDiodon(THREE);
   return id===12?makePiranha(THREE):shoreRig(THREE,refineFish(THREE,spawn(THREE,id,false),id,false),id);
 }
 export function makeSchoolFish(THREE,species=0){
   const id=limit(Number(species)|0,0,FISH_SPECIES.length-1);
+  if(id===13)return makeDiodon(THREE,{school:true});
   return id===12?makePiranha(THREE,{school:true}):refineFish(THREE,spawn(THREE,id,true),id,true);
 }

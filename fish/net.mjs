@@ -1,6 +1,8 @@
-import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=42";
+import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=44";
+import {PORCUPINE,puffWire} from "./puff-state.mjs?v=44";
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/room";
+const PLAIN_NIGHT=4,NIGHT_WIRE=2,NIGHT_FLAG=2;
 const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, MAKO_TAG=0xf00000, WHALE_TAG=0xc00000, SAIL_TAG=0xb00000, ACTION_MASK=15;
 const bound=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(a,b,t)=>a+(b-a)*t;
 const valid=(x,a,b)=>typeof x==="number"&&Number.isFinite(x)&&x>=a&&x<=b;
@@ -60,7 +62,8 @@ function decodeMeta(color,modern=false){
 }
 function encodeMeta(x,m){
   if(!m)return x.species===4?sharkSign:"#ffffff";
-  return fmtHex((((x.species|0)>=4?1:0)<<23)|((m.weather&3)<<21)|((m.i&31)<<16)|(m.value&65535));
+  const sky=m.weather===PLAIN_NIGHT?NIGHT_WIRE:m.weather&3;
+  return fmtHex((((x.species|0)>=4?1:0)<<23)|(sky<<21)|((m.i&31)<<16)|(m.value&65535));
 }
 
 // Profile indices 0..25 are reserved by V3/4. Multiplex occasional
@@ -95,11 +98,13 @@ const notePowers=m=>m?.i===31&&m.value>=POWER_STATE&&m.value<POWER_STATE+1024?fr
 function decode(v){
   if(!v||v.k!=="pose"||!Array.isArray(v.l)||v.l.length!==7||
     !/^#[0-9a-f]{6}$/i.test(v.l[0])||!/^#[0-9a-f]{6}$/i.test(v.l[1])||
-    !Number.isInteger(v.l[3])||v.l[3]<0||v.l[3]>3||
+    !v.l.slice(3).every(q=>Number.isInteger(q)&&q>=0&&q<=3)||
     !Array.isArray(v.p)||v.p.length!==3||!v.p.every(a=>valid(a,-64,64))||
     !valid(v.y,-10,10)||!valid(v.g,1,2)||!valid(v.s,0,16)||typeof v.a!=="boolean")return null;
   // One additional model without changing the relay's accepted pose shape.
-  const stamp=parseInt(v.l[1].slice(1),16),tag=stamp>>>20,extended=(tag>=6&&tag<=10)||(REEF_BUILD>=37&&tag===5);
+  const stamp=parseInt(v.l[1].slice(1),16),tag=stamp>>>20;
+  const porcupine=REEF_BUILD>=44&&tag===4;
+  const extended=porcupine||(tag>=6&&tag<=10)||(REEF_BUILD>=37&&tag===5);
   const piranha=REEF_BUILD>=37&&tag===5;
   const eel=tag===13||tag===6;
   const mako=tag===(MAKO_TAG>>>20)||tag===9,whale=tag===(WHALE_TAG>>>20)||tag===8,sail=tag===(SAIL_TAG>>>20)||tag===7;
@@ -107,13 +112,22 @@ function decode(v){
   const action=withActions?stamp&ACTION_MASK:0;
   if(!sectorized&&v.l[0]!==sign)return null;
   const meta=decodeMeta(v.l[2],sectorized);
+  // The same two-bit legacy mode reads as glowing night on older clients.
+  // l[6] bit 0 stays reserved for the existing terrain damage source.
+  const plainNight=REEF_BUILD>=44&&sectorized&&!!(v.l[6]&NIGHT_FLAG);
+  if(plainNight&&meta?.weather===NIGHT_WIRE)meta.weather=PLAIN_NIGHT;
   const packed=parseInt(v.l[0].slice(1),16),pp=v.p.map(n=>n*WORLD_SCALE);
   if(sectorized){
     pp[0]+=((packed>>>12)-SECTOR_BIAS)*SECTOR_SIZE;
     pp[2]+=((packed&4095)-SECTOR_BIAS)*SECTOR_SIZE;
   }
-  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:extended?v.s*3.25:sail?v.s/.60:whale?v.s*1.25:v.s,extended,species:piranha?12:eel?11:sail?10:whale?9:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
-    stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3,growth:noteGrowth(meta),powers:notePowers(meta),...lifeFrom(meta)};
+  const life=lifeFrom(meta);
+  // The distinct terrain source needs one extra bit once there are
+  // fourteen playable species plus both apex and boat hazards.
+  if(REEF_BUILD>=44&&life.hurtBy!==undefined&&(v.l[6]&1)&&life.hurtBy===0)life.hurtBy=16;
+  const puff=porcupine&&v.a?(v.l[4]|(v.l[5]<<2))/15:0;
+  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:extended?v.s*3.25:sail?v.s/.60:whale?v.s*1.25:v.s,extended,species:porcupine?PORCUPINE:piranha?12:eel?11:sail?10:whale?9:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
+    stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3,growth:noteGrowth(meta),powers:notePowers(meta),puff,plainNight,...life};
 }
 function encode(x,clock,m=null){
   if(!m&&Number.isFinite(x.health))m=lifeMeta(x);
@@ -127,12 +141,16 @@ function encode(x,clock,m=null){
   const basic=x.species===10?.60:x.species===9?.8:1;
   const standard=x.species===10?25.7:x.species===9?16.2:x.species===8?15.7:x.species===4?14.1:11.2;
   const piranha=REEF_BUILD>=37&&x.species===12;
-  const fast=piranha||x.speed>standard||x.speed*basic>16;
-  const tag=fast?(piranha?5:x.species===11?6:x.species===10?7:x.species===9?8:x.species===8?9:10)<<20
+  const porcupine=REEF_BUILD>=44&&x.species===PORCUPINE;
+  const fast=porcupine||piranha||x.speed>standard||x.speed*basic>16;
+  const puff=porcupine&&x.active?puffWire(x.puff):0;
+  const tag=fast?(porcupine?4:piranha?5:x.species===11?6:x.species===10?7:x.species===9?8:x.species===8?9:10)<<20
        :(x.species===11?0xd00000:x.species===10?SAIL_TAG:x.species===9?WHALE_TAG:x.species===8?MAKO_TAG:TIME_TAG);
+  const skyFlag=REEF_BUILD>=44&&(m?.weather===PLAIN_NIGHT||m?.i===30&&m?.plainNight)?NIGHT_FLAG:0;
+  const terrainFlag=REEF_BUILD>=44&&x.hurtBy===16?1:0;
   const v={k:"pose",p:local.map(n=>Math.round((n/WORLD_SCALE)*100)/100),y:unitAngle(x.yaw),g:1.5+bound(x.pitch,-Math.PI/2,Math.PI/2)/Math.PI,
     // Reuse the established 0–16 speed field, reserving new pose tags for bursts.
-    s:bound(x.speed*(fast?1/3.25:basic),0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex(tag|(Math.floor(clock)&(WRAP-1)&~ACTION_MASK)|actions),encodeMeta(x,m??{i:31,value:0,weather:0}),(x.species>=8?0:bound(x.species|0,0,7)&3),0,0,0]};
+    s:bound(x.speed*(fast?1/3.25:basic),0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex(tag|(Math.floor(clock)&(WRAP-1)&~ACTION_MASK)|actions),encodeMeta(x,m??{i:31,value:0,weather:0}),(x.species>=8?0:bound(x.species|0,0,7)&3),puff&3,puff>>>2,terrainFlag|skyFlag]};
   return decode(v)?v:null;
 }
 // Monotone cubic tangents, shared by both adjacent segments. Choppy arrival
@@ -142,7 +160,7 @@ function monotoneTangent(left,right,lms,rms){
   const w1=2*rms+lms,w2=rms+2*lms;
   return (w1+w2)/(w1/left+w2/right);
 }
-const swimmerPace=m=>m.species===12?8.65:m.species===10?25.7:m.species===9?16.2:m.species===8?15.7:m.species===4?14.1:11.2;
+const swimmerPace=m=>m.species===PORCUPINE?7.05:m.species===12?8.65:m.species===10?25.7:m.species===9?16.2:m.species===8?15.7:m.species===4?14.1:11.2;
 export class SwimmerTimeline {
   constructor(){
     this.goal=[0,0,0];this.heading=[0,0,0];
@@ -202,7 +220,7 @@ export class SwimmerTimeline {
       if(this.display){this.display.fresh=false;this.display.visible=false;}
       return {...latest,visible:false};
     }
-    const q=this.display??={p:b[0].p.slice(),yaw:b[0].yaw,pitch:b[0].pitch,speed:0,vx:0,vy:0,vz:0,turn:0};
+    const q=this.display??={p:b[0].p.slice(),yaw:b[0].yaw,pitch:b[0].pitch,speed:0,vx:0,vy:0,vz:0,turn:0,puff:b[0].puff??0};
     const elapsedDraw=this.lastDraw===null?1000*dt:now-this.lastDraw;
     const ms=bound(elapsedDraw,.1,380),seconds=bound(elapsedDraw,.1,68)*.001;
     if(elapsedDraw>190)this.recoverAt=now;
@@ -217,13 +235,13 @@ export class SwimmerTimeline {
     }
     const draw=this.playhead,goal=this.goal,motion=this.heading;
     const standard=swimmerPace(latest),pace=latest.extended?bound(latest.speed*1.14,standard,55):standard;
-    let yaw=latest.yaw,pitch=latest.pitch,speed=latest.speed;
+    let yaw=latest.yaw,pitch=latest.pitch,speed=latest.speed,puff=latest.puff??0;
     motion[0]=motion[1]=motion[2]=0;
     let i=b.length-1;
     while(i>0&&b[i-1].t>draw)i--;
     if(draw<b[0].t){
       for(let j=0;j<3;j++)goal[j]=b[0].p[j];
-      yaw=b[0].yaw;pitch=b[0].pitch;speed=b[0].speed;
+      yaw=b[0].yaw;pitch=b[0].pitch;speed=b[0].speed;puff=b[0].puff??0;
     }else if(draw<latest.t&&i>0){
       const a=b[i-1],z=b[i],prev=b[i-2]??a,next=b[i+1]??z;
       const d=Math.max(16,z.t-a.t),p=bound((draw-a.t)/d,0,1),p2=p*p,p3=p*p2;
@@ -235,7 +253,7 @@ export class SwimmerTimeline {
         goal[j]=start+(-2*p3+3*p2)*(end-start)+(p3-2*p2+p)*v0*d+(p3-p2)*v1*d;
         motion[j]=1000*((-6*p2+6*p)*(end-start)/d+(3*p2-4*p+1)*v0+(3*p2-2*p)*v1);
       }
-      yaw=angleMix(a.yaw,z.yaw,p);pitch=mix(a.pitch,z.pitch,p);speed=mix(a.speed,z.speed,p);
+      yaw=angleMix(a.yaw,z.yaw,p);pitch=mix(a.pitch,z.pitch,p);speed=mix(a.speed,z.speed,p);puff=mix(a.puff??0,z.puff??0,p);
     }else{
       for(let j=0;j<3;j++)goal[j]=latest.p[j];
       const prev=b.at(-2);
@@ -289,6 +307,7 @@ export class SwimmerTimeline {
     q.pitch+=bound((pitch-q.pitch)*smoothing,-maxTurn*.8,maxTurn*.8);
     q.speed=mix(q.speed,speed,smoothing);
     q.species=latest.species;q.fresh=now-this.lastArrival<1700;q.visible=now-this.lastArrival<7600;
+    q.puff=mix(q.puff??0,q.fresh&&latest.species===PORCUPINE?puff:0,1-Math.exp(-seconds*15));
     while(b.length>4&&b[2].t<draw-480)b.shift();
     return q;
   }
@@ -328,7 +347,7 @@ const hideReceipt=(id,digest)=>HIDE_ACK+id+((digest&1)<<8);
 function hidePacket(cfg,now){
   const {roundId,hider,species,x,z,startAt}=cfg??{};
   if(!Number.isInteger(roundId)||roundId<1||roundId>255||(hider!=="host"&&hider!=="guest")||
-     !Number.isInteger(species)||species<0||species>11||!valid(x,-POSITION_LIMIT,POSITION_LIMIT)||
+     !Number.isInteger(species)||species<0||species>(REEF_BUILD>=44?PORCUPINE:11)||!valid(x,-POSITION_LIMIT,POSITION_LIMIT)||
      !valid(z,-POSITION_LIMIT,POSITION_LIMIT)||!valid(startAt,Math.max(0,now-1),now+30))return null;
   const X=Math.round(x*32)+0x2000000,Z=Math.round(z*32)+0x2000000,T=Math.round(startAt*62.5);
   const words=[X&4095,(X>>>12)&4095,Z&4095,(Z>>>12)&4095,(X>>>24)|((Z>>>24)<<2)|((T&255)<<4),
@@ -357,7 +376,7 @@ function hideUnpack(parts,now){
   // Match the nearest local epoch, including rooms older than one wire cycle.
   const stamp=((w[4]>>>4)|((w[5]&255)<<8))*16;
   const startAt=(stamp+Math.round((now*1000-stamp)/WRAP)*WRAP)*.001;
-  if(!roundId||species>11||Math.max(Math.abs(x),Math.abs(z))>POSITION_LIMIT||!valid(startAt,now-300,now+32))return null;
+  if(!roundId||species>(REEF_BUILD>=44?PORCUPINE:11)||Math.max(Math.abs(x),Math.abs(z))>POSITION_LIMIT||!valid(startAt,now-300,now+32))return null;
   return {cfg:{roundId,hider,species,x,z,startAt},ack:hideReceipt(roundId,digest)};
 }
 function freshHide(){
@@ -400,11 +419,12 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   }
   function setWeather(mode){
     if(!room)return false;
-    const next=bound(Number(mode)|0,0,3);
+    const next=bound(Number(mode)|0,0,REEF_BUILD>=44?PLAIN_NIGHT:3);
     if(role==="host"){weather=next;return true;}
     if(role!=="guest"||!linked||!leased)return false;
     guestWeatherSeq=guestWeatherSeq%1023+1;
-    guestWeatherOut={value:(guestWeatherSeq<<2)|next,until:performance.now()+2400,frames:0};
+    const plainNight=next===PLAIN_NIGHT;
+    guestWeatherOut={value:(guestWeatherSeq<<2)|(plainNight?NIGHT_WIRE:next),plainNight,until:performance.now()+2400,frames:0};
     return true;
   }
   function grantAdmin(on){
@@ -670,7 +690,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     if(eco&&metaFrame%3===0){m={i:31,value:eco.mark};eco.next=now+500;}
     if(adminOut&&performance.now()<adminOut.until&&adminOut.frames++%4===0)m={i:28,value:adminOut.value};
     if(role==="guest"&&guestWeatherOut&&performance.now()<guestWeatherOut.until&&guestWeatherOut.frames++%4===0){
-      m={i:30,value:guestWeatherOut.value};
+      m={i:30,value:guestWeatherOut.value,plainNight:guestWeatherOut.plainNight};
     }
     if(role==="host"&&grantEpoch>0&&(grantSent<3||metaFrame%10===0)){
       m={i:29,value:(grantEpoch<<1)|Number(grant)};grantSent++;
@@ -746,7 +766,10 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
         if(a){
           a.growth=confirmedSize(v.scale?.peer);
           if(a.powers)a.powers.size=a.growth;
-          if(Number.isInteger(v.peerSpecies)&&v.peerSpecies>=0&&v.peerSpecies<=(REEF_BUILD>=37?12:11))a.species=v.peerSpecies;
+          if(Number.isInteger(v.peerSpecies)&&v.peerSpecies>=0&&v.peerSpecies<=(REEF_BUILD>=44?PORCUPINE:REEF_BUILD>=37?12:11)){
+            a.species=v.peerSpecies;
+            if(a.species!==PORCUPINE)a.puff=0;
+          }
         }
         if(a&&(`${a.tick}/${a.active}`!==lastTick)){
           lastTick=`${a.tick}/${a.active}`;
@@ -771,7 +794,11 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
           }
           if(role==="host"&&grant&&a.meta?.i===30&&a.meta.value>=4&&a.meta.value<4096){
             const id=a.meta.value>>>2;
-            if(id!==lastGuestWeather){lastGuestWeather=id;weather=a.meta.value&3;onWeather(weather);}
+            if(id!==lastGuestWeather){
+              lastGuestWeather=id;
+              const mode=a.meta.value&3;
+              weather=a.plainNight&&mode===NIGHT_WIRE?PLAIN_NIGHT:mode;onWeather(weather);
+            }
           }
           if((role==="guest"||role==="host"&&grant)&&a.meta?.i===31&&a.meta.value>=POWER_GIVE&&a.meta.value<16384){
             const value=a.meta.value-POWER_GIVE,change=fromPowerBits(value);

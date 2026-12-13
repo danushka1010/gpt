@@ -155,3 +155,40 @@
   #serverRoster .sr-card-column,#serverRoster .sr-players{padding-top:9px}
   #serverRoster .sr-card{gap:8px}
 }
+
+/* Same saved palette as the editor and rankings, without compromising list contrast. */
+#serverRoster [data-theme]{
+  --sr-edge:rgb(var(--rpc-tint) / .43);--sr-accent:var(--rpc-accent);
+  --sr-tint:rgb(var(--rpc-tint) / .24);--sr-wash:rgb(var(--rpc-secondary) / .27);
+}
+#serverRoster .sr-person[data-theme]{
+  border-color:rgb(var(--rpc-tint) / .17);
+  background:linear-gradient(110deg,var(--rpc-deep),#0a2934 77%);
+}
+#serverRoster .sr-person[data-theme]:is(:hover,[aria-pressed=true]){
+  border-color:rgb(var(--rpc-tint) / .59);
+  box-shadow:inset 2px 0 var(--sr-accent);
+}
+#serverRoster .sr-person[data-theme] .sr-person-level,
+#serverRoster .sr-person[data-theme][aria-pressed=true]>.sr-svg {color:var(--sr-accent)}
+#serverRoster .sr-card[data-theme]{
+  position:relative;isolation:isolate;
+  background:radial-gradient(ellipse at 0 0,var(--rpc-deep),transparent 66%),#092331;
+}
+#serverRoster .sr-card[data-theme]::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+  background:var(--rpc-pattern),radial-gradient(ellipse at 100% 0%,var(--sr-wash),transparent 81%);
+  mask-image:linear-gradient(172deg,#000,transparent 66%);
+}
+#serverRoster :is(.sr-medallion,.sr-list-art){
+  background:var(--rpc-pattern),radial-gradient(ellipse at 29% 18%,var(--sr-tint),#071e28 83%);
+  box-shadow:inset 0 0 0 2px #08202aab;
+}
+#serverRoster .sr-favorite-icon {
+  background:radial-gradient(ellipse at 16% 15%,var(--sr-tint),#14313e 76%);
+}
+#serverRoster .sr-card :is(.sr-favorite,.sr-stat) {
+  border-color:rgb(var(--rpc-tint) / .20);
+  background:#071f2cbe;
+}
+#serverRoster .sr-card .sr-label {color:var(--sr-accent)}

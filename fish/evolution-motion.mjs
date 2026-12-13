@@ -5,7 +5,7 @@ import {SwimPlayhead,SwimSpring,coastDistance,coastSpeed,glideBetween} from "./s
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const unit=x=>Math.atan2(Math.sin(x),Math.cos(x));
 const lerp=(a,b,t)=>a+(b-a)*t;
-const speedLimit=[8.1,9.3,7.4,8.7,13,7.25,8.9,6.75,14.5,15,24,8.75,8];
+const speedLimit=[8.1,9.3,7.4,8.7,13,7.25,8.9,6.75,14.5,15,24,8.75,8,6.25];
 const validTime=x=>Number.isSafeInteger(x)&&x>=946684800000&&x<8640000000000000;
 
 export function makePoseClock(){

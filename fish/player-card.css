@@ -1,8 +1,39 @@
-/* Reef account card: four mineral/reef palettes, one visual hierarchy. */
-#reefAccount [data-card-theme="lagoon"] { --rpc-accent:#8eebd9; --rpc-tint:108 211 193; --rpc-deep:#123845; }
-#reefAccount [data-card-theme="coral"]  { --rpc-accent:#ffb098; --rpc-tint:247 139 117; --rpc-deep:#412a36; }
-#reefAccount [data-card-theme="violet"] { --rpc-accent:#d1b8ff; --rpc-tint:163 123 237; --rpc-deep:#352b53; }
-#reefAccount [data-card-theme="gold"]   { --rpc-accent:#f9d58c; --rpc-tint:236 188 94; --rpc-deep:#423a31; }
+/* One palette registry for the editor, public cards and both rankings.
+   Accent text stays light on dark surfaces; pattern is decorative only. */
+:is(#reefAccount [data-card-theme=lagoon],#leaderRows [data-card-style=lagoon],#serverRoster [data-theme=lagoon]){
+  --rpc-accent:#8eebd9;--rpc-tint:108 211 193;--rpc-deep:#123845;--rpc-secondary:46 136 176;
+  --rpc-pattern:repeating-radial-gradient(ellipse 46% 108% at 99% 105%,transparent 0 13px,#8ef5e51e 14px 15px,transparent 16px 27px);
+}
+:is(#reefAccount [data-card-theme=coral],#leaderRows [data-card-style=coral],#serverRoster [data-theme=coral]){
+  --rpc-accent:#ffb098;--rpc-tint:247 139 117;--rpc-deep:#412a36;--rpc-secondary:200 75 123;
+  --rpc-pattern:radial-gradient(ellipse 28% 59% at 103% 105%,#ef8e7630 0 44%,transparent 46%),radial-gradient(ellipse 32% 63% at 97% 107%,#ffbd8b1f 0 43%,transparent 45%),repeating-radial-gradient(ellipse 50% 105% at 94% 113%,transparent 0 18px,#ffb8991a 19px 20px,transparent 21px 28px);
+}
+:is(#reefAccount [data-card-theme=violet],#leaderRows [data-card-style=violet],#serverRoster [data-theme=violet]){
+  --rpc-accent:#d1b8ff;--rpc-tint:163 123 237;--rpc-deep:#352b53;--rpc-secondary:101 72 200;
+  --rpc-pattern:radial-gradient(circle at 88% 25%,#eee0ff6a 0 1px,transparent 2px),radial-gradient(circle at 95% 43%,#d3b9ff60 0 1.3px,transparent 2px),radial-gradient(circle at 84% 70%,#cbb0ff73 0 1px,transparent 2px),radial-gradient(ellipse at 100% -10%,#a470e440,transparent 60%);
+}
+:is(#reefAccount [data-card-theme=gold],#leaderRows [data-card-style=gold],#serverRoster [data-theme=gold]){
+  --rpc-accent:#f9d58c;--rpc-tint:236 188 94;--rpc-deep:#423a31;--rpc-secondary:160 102 52;
+  --rpc-pattern:repeating-radial-gradient(ellipse 60% 38% at 107% 105%,transparent 0 11px,#f6cb6c29 12px 13px,transparent 14px 18px);
+}
+:is(#reefAccount [data-card-theme=abyss],#leaderRows [data-card-style=abyss],#serverRoster [data-theme=abyss]){
+  --rpc-accent:#a6c8ff;--rpc-tint:119 170 250;--rpc-deep:#182f55;--rpc-secondary:45 101 209;
+  --rpc-pattern:conic-gradient(from 143deg at 96% -20%,transparent 0deg,#8cd2ff29 14deg,transparent 32deg,#8fa3ff26 49deg,transparent 61deg),radial-gradient(circle at 93% 73%,#92d5ff9c 0 1px,transparent 2px),radial-gradient(circle at 87% 54%,#9fceff80 0 2px,transparent 3px);
+}
+:is(#reefAccount [data-card-theme=kelp],#leaderRows [data-card-style=kelp],#serverRoster [data-theme=kelp]){
+  --rpc-accent:#bde9a7;--rpc-tint:139 194 116;--rpc-deep:#253e2e;--rpc-secondary:45 138 86;
+  --rpc-pattern:radial-gradient(ellipse 16% 115% at 94% 112%,transparent 38%,#a4db8166 40%,transparent 43%),radial-gradient(ellipse 16% 140% at 85% 156%,transparent 57%,#91da7a4d 59%,transparent 62%),radial-gradient(ellipse 13% 136% at 98% 145%,transparent 47%,#9fe89362 49%,transparent 53%);
+}
+:is(#reefAccount [data-card-theme=pearl],#leaderRows [data-card-style=pearl],#serverRoster [data-theme=pearl]){
+  --rpc-accent:#e1f0f4;--rpc-tint:177 222 230;--rpc-deep:#30444d;--rpc-secondary:155 151 211;
+  --rpc-pattern:radial-gradient(ellipse 43% 140% at 104% 70%,#e5eaff42,transparent 70%),repeating-radial-gradient(ellipse 54% 135% at 100% 108%,transparent 0 21px,#eaffff2f 22px 23px,transparent 24px 31px);
+}
+:is(#reefAccount [data-card-theme=sunset],#leaderRows [data-card-style=sunset],#serverRoster [data-theme=sunset]){
+  --rpc-accent:#ffcbac;--rpc-tint:242 158 123;--rpc-deep:#422d4b;--rpc-secondary:215 99 93;
+  --rpc-pattern:radial-gradient(ellipse 11% 31% at 91% 30%,#ffd19964 0 54%,transparent 57%),
+    repeating-linear-gradient(3deg,transparent 0 12px,#ff936233 13px 14px,transparent 15px 18px),
+    radial-gradient(ellipse 60% 85% at 102% 60%,#f0786359,transparent 75%);
+}
 
 #reefAccount .acct-identity[data-card-theme] #accountPortrait {
   border-color:rgb(var(--rpc-tint) / .6);
@@ -151,3 +182,74 @@
 }
 @media(prefers-reduced-motion:reduce) { #reefAccount .rpc-chevron { transition:none; } }
 
+
+/* Compact public-card preview with a distinctive material for every palette. */
+#reefAccount .rpc-preview {
+  grid-template-columns:70px minmax(0,1fr);min-height:110px;padding:11px 12px;
+  border-radius:14px; border-color:rgb(var(--rpc-tint) / .50);
+  background:linear-gradient(98deg,var(--rpc-deep),#071f2e 77%);
+  box-shadow:inset 0 1px rgb(var(--rpc-tint) / .16),0 5px 15px #00101b43;
+}
+#reefAccount .rpc-preview-shine {
+  opacity:1; background:
+    linear-gradient(90deg,var(--rpc-deep) 0%,transparent 78%),
+    var(--rpc-pattern),
+    radial-gradient(ellipse at 99% 8%,rgb(var(--rpc-secondary) / .47),transparent 68%);
+  mask-image:linear-gradient(90deg,transparent 0 20%,#000 71%);
+}
+#reefAccount .rpc-preview::after {
+  content:"";position:absolute;inset:4px;pointer-events:none;
+  border-radius:10px;border:1px solid rgb(var(--rpc-tint) / .19);
+}
+#reefAccount .rpc-portrait {
+  position:relative;width:68px;height:68px;
+  background:radial-gradient(ellipse at 32% 12%,rgb(var(--rpc-tint) / .35),transparent 72%),#112c3a;
+  box-shadow:0 0 0 3px rgb(var(--rpc-tint) / .10),inset 0 0 0 3px #071e2d9c;
+}
+#reefAccount .rpc-portrait::after {
+  content:"";position:absolute;right:8px;bottom:6px;width:4px;height:4px;
+  color:var(--rpc-accent);background:currentColor;border-radius:50%;
+  box-shadow:0 0 0 2px #062330;pointer-events:none;
+}
+#reefAccount .rpc-portrait svg {width:56px}
+#reefAccount .rpc-eyebrow {text-transform:uppercase}
+#reefAccount .rpc-preview-theme {
+  position:absolute;top:9px;right:9px;padding:3px 6px;
+  border:1px solid rgb(var(--rpc-tint) / .38);border-radius:99px;
+  background:#051e2ac7;color:var(--rpc-accent);font-size:9px;font-weight:650;line-height:1.1;
+  white-space:nowrap;
+}
+#reefAccount .rpc-eyebrow {padding-inline-end:51px}
+#reefAccount .rpc-theme-grid {gap:5px}
+#reefAccount .rpc-theme-grid label {
+  grid-template-rows:24px minmax(16px,1fr);padding:3px;min-height:44px;
+  background:linear-gradient(175deg,var(--rpc-deep),#0a2634);border-color:rgb(var(--rpc-tint) / .32);
+  color:#deedf0;
+}
+#reefAccount .rpc-theme-grid label:has(input:checked) {
+  background:linear-gradient(160deg,var(--rpc-deep),#0a2634);
+  color:#fff;box-shadow:inset 0 0 0 1px rgb(var(--rpc-tint) / .34);
+}
+#reefAccount .rpc-theme-grid .rpc-choice-thumb {
+  width:100%;max-width:none;height:21px;border-radius:5px;border:1px solid rgb(var(--rpc-tint) / .28);
+  background:var(--rpc-pattern),linear-gradient(105deg,var(--rpc-deep),rgb(var(--rpc-secondary) / .58));
+}
+#reefAccount .rpc-theme-grid .rpc-choice-thumb::before {
+  width:7px;height:7px;margin-right:auto;margin-left:5px;
+  box-shadow:0 0 0 2px #052333;
+}
+#reefAccount .rpc-theme-grid label:has(input:checked) .rpc-choice-thumb::after {
+  content:"";position:absolute;right:8px;top:10px;width:7px;height:4px;
+  border:solid #f7ffff;border-width:0 0 1.5px 1.5px;transform:rotate(-45deg);
+}
+@media(max-width:380px){
+  #reefAccount .rpc-preview { grid-template-columns:53px minmax(0,1fr);gap:8px;min-height:102px;padding:9px }
+  #reefAccount .rpc-portrait { width:49px;height:49px;margin-left:1px }
+  #reefAccount .rpc-portrait svg {width:43px}
+  #reefAccount .rpc-preview-theme {right:7px;top:7px;font-size:8px;max-width:65px;overflow:hidden;text-overflow:ellipsis}
+  #reefAccount .rpc-eyebrow {letter-spacing:.062em;padding-inline-end:44px}
+}
+@media(forced-colors:active) {
+  #reefAccount .rpc-theme-grid label:has(input:checked) {border:2px solid Highlight}
+  #reefAccount .rpc-theme-grid label:has(input:checked) .rpc-choice-thumb::after {border-color:Highlight}
+}

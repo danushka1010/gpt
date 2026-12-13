@@ -1,11 +1,12 @@
+import {PORCUPINE,puffEnvelope} from "./puff-state.mjs?v=44";
 import {createPiranhaNight} from "./piranha.mjs?v=39";
 import {wildHealth,wildStrike} from "./wildlife-kit.mjs?v=36";
-import {avatarId,healthOf,strikeAck,hurtEvent,untilLocal,TRUNK_WIDTH,hitRadius,hitKey} from "./pvp.mjs?v=39";
+import {avatarId,healthOf,strikeAck,hurtEvent,untilLocal,TRUNK_WIDTH,hitRadius,hitKey} from "./pvp.mjs?v=44";
 import {EEL,PIRANHA,piranhaSnap,STRIKE_TIME,RELEASE_AT,SWALLOW_TIME,strokeReach,preyRadius,strikeGape,swallowGape,throatPose,easeFeed,
         wildContactReach,WILD_CONTACT_AGE,WILD_MEMORY_AGE,WILD_MEMORY_EDGE} from "./feed-animation.mjs?v=38";
-import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=38";
-import {REEF_BUILD} from "./build.mjs?v=42";
-import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=42";
+import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=44";
+import {REEF_BUILD} from "./build.mjs?v=44";
+import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=44";
 
 import {recentNpcHurt,makeNpcFxLedger} from "./npc-damage-fx.mjs?v=39";
 import {WildSwimmer,keepWildSlot,WILD_GRACE} from "./wild-swim.mjs?v=42";
@@ -13,7 +14,7 @@ import {WildSwimmer,keepWildSlot,WILD_GRACE} from "./wild-swim.mjs?v=42";
 // One public ocean, independent of invite-code sessions. The service owns
 // the roster, the catch ledger and the player's stage; none are saved here.
 const ENDPOINT="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/evolve";
-const STAGES=REEF_BUILD>=37?[7,0,3,1,2,PIRANHA,11,6,5,10,4,8,9]:[7,0,3,1,2,11,6,5,10,4,8,9];
+const STAGES=REEF_BUILD>=44?[7,0,PORCUPINE,3,1,2,PIRANHA,11,6,5,10,4,8,9]:REEF_BUILD>=37?[7,0,3,1,2,PIRANHA,11,6,5,10,4,8,9]:[7,0,3,1,2,11,6,5,10,4,8,9];
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 const unit=n=>Math.atan2(Math.sin(n),Math.cos(n));
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -29,7 +30,7 @@ const biteStroke=(length,species)=>{
   return REEF_BUILD>=42?base+Math.min(.22,.18*base):base;
 };
 const formatRating=new Intl.NumberFormat("ru-RU");
-const titles=Object.freeze({creator:"Создатель",admin:"Админ",developer:"Разработчик",player:"Игрок"});
+const titles=Object.freeze({creator:"Создатель",admin:"Админ",developer:"Разработчик",player:"Игрок",fisher:"Рыбак"});
 const ratingText=n=>(Number.isSafeInteger(n)&&n>=0?formatRating.format(n):"—")+" MMR";
 // Account nicks can be 18 characters, unlike invite-room aliases. Neither an
 // account nickname nor a server-issued title is interpreted as HTML.
@@ -118,6 +119,7 @@ function makeDisplay(species){
     :is(.evo-nick,#evoIdentity)[data-title=creator]{--title-ink:#ffdfab}
     :is(.evo-nick,#evoIdentity)[data-title=admin]{--title-ink:#dfcafb}
     :is(.evo-nick,#evoIdentity)[data-title=developer]{--title-ink:#a9dfff}
+    :is(.evo-nick,#evoIdentity)[data-title=fisher]{--title-ink:#a2eace}
     .evo-nick[data-title]{border-color:var(--title-ink,#b0e6e26b)}
     :is(.evo-nick-title,#evoSelfTitle){color:var(--title-ink,#aad7d3)}
     #evoHud .evo-row{align-items:flex-start}
@@ -437,6 +439,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const root=e.actor.root;
     e.id=r.id;e.at.set(r.x,r.y,r.z);e.velocity.setScalar(0);
     e.stamp=stamp;e.scale=r.scale;e.speed=e.turn=0;e.yaw=yaw;e.pitch=pitch;
+    e.puffAt=0;
     e.interval=.25;e.startle=0;e.checkAt=-Infinity;e.biteAge=2;e.gain=0;
     e.hurtKey=null;e.hp=e.maxHp=null;e.wildClock=0;e.orbitAt=e.serverAt=0;
     if(npc){
@@ -622,6 +625,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(!npc&&Number.isSafeInteger(r.bite)&&r.bite!==entry.bite){
         entry.bite=r.bite;entry.biteAge=0;
       }
+      if(!npc)entry.puffAt=r.species===PORCUPINE&&Number.isSafeInteger(r.puffAt)?r.puffAt:0;
       if(!npc&&r.species===11&&Number.isSafeInteger(r.pulse)&&r.pulse!==entry.pulse){
         entry.pulse=r.pulse;entry.pulseAt=stamp;
         onRemotePulse({x:r.x,y:r.y,z:r.z},r.scale,yaw,pitch,entry.species===11?entry.actor.root:null);
@@ -697,6 +701,8 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     entry.speed=mix(entry.speed,clamp(oldPos.distanceTo(r.position)/Math.max(.005,frameDt),0,npc?9:25),damp(9,frameDt));
     state.pitch=-r.rotation.x;state.turn=entry.turn+flinch*.93;state.outOfWater=r.position.y>.1;
     state.reverse=!npc&&entry.species===11&&(entry.motion.vx*Math.sin(yaw)+entry.motion.vz*Math.cos(yaw)<-.12)&&entry.motion.speed>.12;
+    state.puff=entry.species===PORCUPINE&&entry.puffAt>0?
+      puffEnvelope((serverMoment(visiting,stamp)-entry.puffAt)*.001):0;
     state.charge=entry.species===11&&Number.isFinite(entry.pulseAt)?clamp(1-(stamp-entry.pulseAt)/400,0,1):0;
     state.bite=entry.species===PIRANHA?piranhaSnap(entry.biteAge):swallowGape(entry.biteAge);
     state.throat=entry.species===PIRANHA?0:throatPose(entry.biteAge);
@@ -1303,7 +1309,9 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const stamp=now();
     const queued=run.queued;run.queued=null;
     const pose=readPose();
-    const action=run.rejoin?"join":!run.paused&&queued&&stamp-queued.time<900?"bite":"tick";
+    const action=run.rejoin?"join":!run.paused&&queued&&stamp-queued.time<900?"bite":
+      !run.paused&&run.puffQueued&&stamp-run.puffQueued<1050?"puff":"tick";
+    if(action==="puff"||run.paused||run.rejoin||stamp-run.puffQueued>=1050)run.puffQueued=0;
     const payload={a:action,session:run.session};
     if(action!=="join"){
       const {x,y,z,yaw,pitch,speed}=pose;
@@ -1348,7 +1356,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
         // Only one request in flight. Missed frames or a slow link cannot
         // produce a burst of old positions behind the newest one.
         const cadence=run.losses?Math.min(4200,360*2**run.losses):
-          run.rejoin||run.queued?0:run.paused||document.hidden?1650:250;
+          run.rejoin||run.queued||run.puffQueued?0:run.paused||document.hidden?1650:250;
         schedule(run,Math.max(run.losses?350:12,cadence-(now()-stamp)));
       }
     }
@@ -1485,13 +1493,34 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
         age:visiting.change.age,swapped:visiting.change.swapped}:null,
       remoteFlows:Array.from(players.values()).filter(e=>e.change).length,networkMotion:poseClock.inspect()};
   }
+  function serverMoment(run,stamp=now()){
+    return poseClock.epoch(stamp)??((run?.serverNow||0)+Math.max(0,stamp-(run?.lastReply||stamp)));
+  }
+  function activatePuff(){
+    const run=visiting,stamp=now();
+    if(!run||run.paused||run.losses||run.me.species!==PORCUPINE||healthOf(run.me)===0||run.puffQueued||
+      (run.me.puffReadyAt||0)>serverMoment(run,stamp)||readPose().y>-.20)return false;
+    run.puffQueued=stamp;
+    schedule(run,0);
+    return true;
+  }
   async function fetchRoster(cursor,controller=new AbortController()){
     const run=visiting;
     if(!run)throw Error("rejoin");
     return request({a:"roster",session:run.session,visit:run.visit,
       ...(cursor?{cursor}:{})},controller);
   }
-  return {join,leave,bite,jaw,throat,strikeStep,setView,frame,inspect,moderate,fetchRoster,
+  return {join,leave,bite,jaw,throat,strikeStep,setView,frame,inspect,moderate,fetchRoster,activatePuff,
+    get puff(){
+      const run=visiting;
+      return run?.me.species===PORCUPINE&&run.me.puffAt>0?
+        puffEnvelope((serverMoment(run)-run.me.puffAt)*.001):0;
+    },
+    get puffWait(){
+      const run=visiting;
+      if(!run||run.me.species!==PORCUPINE)return 0;
+      return Math.max(0,((run.me.puffReadyAt||0)-serverMoment(run))*.001);
+    },
     get selfId(){return visiting?.me.id??null;},
     get role(){return liveRole();},
     get respawnIn(){return visiting?Math.max(0,(visiting.respawnAt-now())*.001):0;},

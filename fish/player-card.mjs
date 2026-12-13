@@ -1,19 +1,23 @@
 // Account customization only. The service owns saved settings and wins.
-const FALLBACK_FISH = 7, FISH_COUNT = 13;
+const FALLBACK_FISH = 7, FISH_COUNT = 14;
 const names = Object.freeze([
   "Рыба-клоун","Голубой хирург","Крылатка","Мавританский идол","Рифовая акула",
   "Синепятнистый скат","Рыба-попугай","Жёлтый кузовок","Акула-мако","Китовая акула",
-  "Парусник","Электрический угорь","Краснобрюхая пиранья"
+  "Парусник","Электрический угорь","Краснобрюхая пиранья","Рыба-ёж"
 ]);
 export const REEF_CARD_THEMES = Object.freeze({
   lagoon:Object.freeze({label:"Лагуна",color:"#8eebd9"}),
   coral:Object.freeze({label:"Коралл",color:"#ffb098"}),
   violet:Object.freeze({label:"Сумерки",color:"#d1b8ff"}),
-  gold:Object.freeze({label:"Янтарь",color:"#f9d58c"})
+  gold:Object.freeze({label:"Янтарь",color:"#f9d58c"}),
+  abyss:Object.freeze({label:"Бездна",color:"#a6c8ff"}),
+  kelp:Object.freeze({label:"Заросли",color:"#bde9a7"}),
+  pearl:Object.freeze({label:"Жемчуг",color:"#e1f0f4"}),
+  sunset:Object.freeze({label:"Закат",color:"#ffcbac"})
 });
 const number = new Intl.NumberFormat("ru-RU");
-const validFish = value => Number.isInteger(value) && value >= 0 && value < FISH_COUNT;
-const fishIndex = (value, fallback = FALLBACK_FISH) => validFish(value) ? value : validFish(fallback) ? fallback : FALLBACK_FISH;
+export const isReefCardSpecies = value => Number.isInteger(value) && value >= 0 && value < FISH_COUNT;
+const fishIndex = (value, fallback = FALLBACK_FISH) => isReefCardSpecies(value) ? value : isReefCardSpecies(fallback) ? fallback : FALLBACK_FISH;
 const normalizeTheme = value =>
   typeof value === "string" && Object.hasOwn(REEF_CARD_THEMES,value) ? value : "lagoon";
 const fishTab = id => document.getElementById("fishTabs")?.children[fishIndex(id)];
@@ -31,10 +35,29 @@ export function reefSpeciesName(index) {
   return fishTab(id)?.getAttribute("aria-label") || names[id];
 }
 let badgeSequence = 0;
+// Hand-drawn Diodon plate, used only when the first-party fish catalogue has
+// not yet mounted. All profile, leaderboard and roster SVGs use the same diet
+// of static internal shapes, never a player-supplied URL or document.
+function hedgehogPlate() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox","0 0 100 60");
+  svg.setAttribute("data-fish-plate","13");
+  svg.innerHTML =
+    '<defs><linearGradient id="diodonSkin" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#996a3c"/><stop offset=".54" stop-color="#c29d65"/><stop offset="1" stop-color="#fae7ae"/></linearGradient></defs>' +
+    '<path d="M28 27 8 21 11 31 8 41 29 37M43 16l4-8 13 8M42 44l10 9 10-8" fill="#bda177" stroke="#624d3e" stroke-width="1.3" stroke-linejoin="round"/>' +
+    '<path d="m26 24-6-6 9 2-1-11 7 8 3-13 4 11 8-12 1 12 12-9-5 11 14-4-9 8 14 1-12 4 15 10-13-3 9 10-12-5 4 14-9-10 1 11-6-10-4 13-4-12-9 7 4-10-14 4 7-8-13-1 8-6-11-5 8-3Z" fill="#d2b37e" stroke="#795338" stroke-width=".9" stroke-linejoin="round"/>' +
+    '<path d="M20 30q9-17 32-15 21 1 29 12 4 1 8 2l2 5-5 4-8-1Q70 48 50 46q-17-1-30-11Z" fill="url(#diodonSkin)" stroke="#795e47" stroke-width="1.2"/>' +
+    '<path d="M34 39q17 8 34-1 7-1 11-4-5 10-24 12-11 1-21-7Z" fill="#fff1cc" opacity=".84"/>' +
+    '<path d="M38 19h.2m9 2h.2m7-4h.2m6 6h.2m6-3h.2m-21 6h.2m7 4h.2m-15 3h.2m-6-8h.2m-5 9h.2m34 1h.2m-12 4h.2m-13-4h.2m5 5h.2m22-12h.2" fill="none" stroke="#6e503a" stroke-width="1.9" stroke-linecap="round"/>' +
+    '<path d="M47 34q-7 1-12 8l10-2 7-7Z" fill="#c49a66" stroke="#926a4d" stroke-width="1.2"/>' +
+    '<circle cx="71" cy="26.5" r="5.3" fill="#151b23" stroke="#e9c988" stroke-width="1.4"/><circle cx="71" cy="26.5" r="2.6" fill="#579eab"/><circle cx="72" cy="25.5" r="1" fill="white"/>' +
+    '<path d="m83 34 6-1q0 2-3 3" fill="none" stroke="#78503a" stroke-width="1.3" stroke-linecap="round"/>';
+  return svg;
+}
 export function reefSpeciesBadge(index) {
   // Only clone the first-party plates. The requested species selects an index,
   // never markup, an image URL or a styling value from another player.
-  const svg = fishTab(index)?.querySelector("svg")?.cloneNode(true);
+  const svg = fishTab(index)?.querySelector("svg")?.cloneNode(true) || (index === 13 ? hedgehogPlate() : null);
   if (!svg) {
     const ns = "http://www.w3.org/2000/svg";
     const icon = document.createElementNS(ns,"svg"), shape = document.createElementNS(ns,"path");
@@ -83,8 +106,8 @@ export function createPlayerCard({host, before, onSave} = {}) {
     '</summary>' +
     '<div class="rpc-body">' +
       '<p class="rpc-caption">Так твоя карточка выглядит для других в «Эволюции». Оформление не меняет твою рыбу.</p>' +
-      '<div class="rpc-preview"><div class="rpc-portrait"></div><div class="rpc-preview-copy"><span class="rpc-eyebrow">КАРТОЧКА ИГРОКА</span>' +
-        '<strong class="rpc-name"></strong><span class="rpc-favorite"></span><span class="rpc-kills" hidden></span></div>' +
+      '<div class="rpc-preview"><div class="rpc-portrait"></div><div class="rpc-preview-copy"><span class="rpc-eyebrow">Карточка игрока</span>' +
+        '<strong class="rpc-name"></strong><span class="rpc-favorite"></span><span class="rpc-kills" hidden></span></div><span class="rpc-preview-theme"></span>' +
         '<span class="rpc-preview-shine" aria-hidden="true"></span>' +
       '</div>' +
       '<form class="rpc-form">' +
@@ -93,7 +116,7 @@ export function createPlayerCard({host, before, onSave} = {}) {
           '<button type="button" data-target="favorite" aria-pressed="false">Любимая рыба</button>' +
         '</div>' +
         '<fieldset class="rpc-species"><legend class="rpc-legend">Выбери рыбу для аватара</legend><div class="rpc-species-grid"></div></fieldset>' +
-        '<fieldset class="rpc-theme"><legend class="rpc-legend">Цвет карточки</legend><div class="rpc-theme-grid"></div></fieldset>' +
+        '<fieldset class="rpc-theme"><legend class="rpc-legend">Тема карточки</legend><div class="rpc-theme-grid"></div></fieldset>' +
         '<div class="rpc-actions"><button class="rpc-revert" type="button">Отменить</button>' +
            '<button class="rpc-save tool" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Сохранить</button></div>' +
         '<p class="rpc-status" role="status" aria-live="polite" aria-atomic="true"></p>' +
@@ -123,7 +146,11 @@ export function createPlayerCard({host, before, onSave} = {}) {
     thumb.className = "rpc-choice-thumb";
     thumb.setAttribute("aria-hidden","true");
     if (art) thumb.append(art);
-    if (swatch) thumb.style.setProperty("--rpc-swatch",swatch);
+    if (swatch) {
+      // "value" is from the author-owned theme table, not another user's data.
+      label.dataset.cardTheme = value;
+      thumb.style.setProperty("--rpc-swatch",swatch);
+    }
     label.append(thumb,caption); host.append(label);
     return input;
   }
@@ -156,6 +183,7 @@ export function createPlayerCard({host, before, onSave} = {}) {
     }
     if (!profileId) return;
     preview.dataset.cardTheme = shell.dataset.cardTheme = draft.theme;
+    child(".rpc-preview-theme").textContent = REEF_CARD_THEMES[draft.theme].label;
     child(".rpc-name").textContent = nick;
     statement.textContent = hasFavorite || changed ? "Любимая рыба: " + reefSpeciesName(draft.favorite) : "Любимая рыба не выбрана";
     kills.textContent = "Победы в PvP · " + number.format(saved.kills);
@@ -227,7 +255,7 @@ export function createPlayerCard({host, before, onSave} = {}) {
     nick = typeof next?.nick === "string" ? next.nick : "";
     if (next?.card || accountChanged) {
       saved = normalizePlayerCard(next?.card,next?.evolution?.species);
-      hasFavorite = validFish(next?.card?.favorite);
+      hasFavorite = isReefCardSpecies(next?.card?.favorite);
     }
     if (accountChanged || !wasEdited) draft = {...saved};
     if (!profileId) {
