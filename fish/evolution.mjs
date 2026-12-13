@@ -1,8 +1,9 @@
 import {createPiranhaNight} from "./piranha.mjs?v=35";
+import {wildHealth,wildStrike} from "./wildlife-kit.mjs?v=36";
 import {avatarId,healthOf,strikeAck,hurtEvent,untilLocal,TRUNK_WIDTH,hitRadius,hitKey} from "./pvp.mjs?v=35";
 import {EEL,STRIKE_TIME,RELEASE_AT,SWALLOW_TIME,strokeReach,preyRadius,strikeGape,swallowGape,throatPose,easeFeed} from "./feed-animation.mjs?v=33";
 import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=32";
-import {REEF_BUILD} from "./build.mjs?v=35";
+import {REEF_BUILD} from "./build.mjs?v=36";
 import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=35";
 
 // One public ocean, independent of invite-code sessions. The service owns
@@ -111,6 +112,7 @@ function makeDisplay(species){
     #evoSelfNick{font-size:11px;font-weight:650;color:#ecfcf7}
     #evoXP{flex:none;white-space:nowrap}
     #evoGuide{padding:4px 8px;gap:5px;color:#fff0cc;background:#081f31b8;border:1px solid #ffedb863}
+    .evo-hit-points{padding-left:5px;margin-left:2px;border-left:1px solid #fff2b947;color:#d3ecde;font-size:10px;font-variant-numeric:tabular-nums}
     #evoGuide .icon{color:#ffdf9f;width:14px;height:14px;stroke-width:2.4}
     #evoGuide[data-ready]{background:#073b37e8;color:#f1fff3;border-color:#96f7c8}
     #evoGuide[data-ready] .icon{color:#92fdc3}
@@ -154,8 +156,8 @@ function makeDisplay(species){
     </div>`;
   const guide=document.createElement("div");
   guide.id="evoGuide";guide.hidden=true;guide.setAttribute("aria-hidden","true");
-  guide.innerHTML='<svg class="icon evo-direction" viewBox="0 0 16 16"><path d="m6.2 4 4 4-4 4"/></svg><span class="evo-value"></span><span class="evo-xp-unit" hidden>XP</span>';
-  const [guideDirection,guideValue,guideUnit]=guide.children;
+  guide.innerHTML='<svg class="icon evo-direction" viewBox="0 0 16 16"><path d="m6.2 4 4 4-4 4"/></svg><span class="evo-value"></span><span class="evo-xp-unit" hidden>XP</span><small class="evo-hit-points" hidden></small>';
+  const [guideDirection,guideValue,guideUnit,guideHealth]=guide.children;
   const pending=document.createElement("dialog");
   pending.id="evoConnecting";
   pending.innerHTML='<div role="status"><svg class="icon" aria-hidden="true"><use href="#fish"/></svg>Входим в общий океан…</div><progress aria-label="Подключение"></progress>';
@@ -213,6 +215,12 @@ function makeDisplay(species){
     guide.toggleAttribute("data-pvp",!target.npc);
     guideDirection.style.transform="rotate("+angle.toFixed(3)+"rad)";
     guideUnit.hidden=!showXP||!target.npc;
+    const showsHp=showXP&&target.npc&&target.hp!=null&&target.maxHp>0;
+    guideHealth.hidden=!showsHp;
+    if(showsHp){
+      const hpText=target.hp+"/"+target.maxHp+" HP";
+      if(guideHealth.textContent!==hpText)guideHealth.textContent=hpText;
+    }
     const text=showXP?(target.npc?"+"+target.value:"Укусить · "+target.hp+" HP"):
       (target.distance<10?target.distance.toFixed(1).replace(".",","):Math.round(target.distance))+" м";
     if(guideValue.textContent!==text)guideValue.textContent=text;
@@ -246,7 +254,9 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
                                onCatch,onDisconnect,onStrikeStep,clearPulse,onRemotePulse=()=>{},onClock,
                                onVitals=()=>{},onPlayerHit=()=>{},readPeerMouth,groundHeight}){
   const display=makeDisplay(species),v=()=>new T.Vector3();
-  const players=new Map(),prey=new Map(),caught=[],alive=new Map();
+  const players=new Map(),prey=new Map(),caught=[],fallen=[],alive=new Map(),wildQueue=new Map();
+  const wildWarm=new Uint8Array(STAGES.length);
+  let wildBakers=0;
   const projectedTags=[],tagBoxes=[],tagLanes=[0,-.4,.4,-.82,.82];
   let tagViewportW=0,tagViewportH=0,tagHud=null;
   if(typeof ResizeObserver==="function")new ResizeObserver(()=>{tagHud=null;}).observe(display.panel);
@@ -271,7 +281,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     if(entry.actor){
       entry.actor.showUntilMouth?.();
       entry.actor.root.removeFromParent();
-      if(retain&&entry.npc&&schools[entry.species].length<4){
+      if(retain&&entry.npc&&schools[entry.species].length<(species[entry.species].length>=2?2:4)){
         schools[entry.species].push(entry);
         return;
       }
@@ -285,6 +295,8 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       group.forEach(e=>retire(e,false));group.clear();
     }
     for(const entry of caught)retire(entry,false);
+    for(const entry of fallen)retire(entry,false);
+    fallen.length=0;wildQueue.clear();
     for(const pool of schools){for(const e of pool)retire(e,false);pool.length=0;}
     caught.length=0;focused=null;alive.clear();flow.reset();previousMotionFrame=null;
   }
@@ -388,18 +400,55 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     e.id=r.id;e.at.set(r.x,r.y,r.z);e.velocity.setScalar(0);
     e.stamp=stamp;e.scale=r.scale;e.speed=e.turn=0;e.yaw=yaw;e.pitch=pitch;
     e.interval=.25;e.startle=0;e.checkAt=-Infinity;e.biteAge=2;e.gain=0;
+    e.hurtKey=null;e.hp=e.maxHp=null;e.wildClock=0;
     if(!npc)e.motion=new EvolutionTrack(r,stamp,yaw,pitch,poseClock);
     root.position.copy(e.at);root.rotation.set(-pitch,yaw,0,"YXZ");
     root.scale.setScalar(e.base*r.scale);world.add(root);
     return e;
   }
+  function syncWild(entry,row){
+    const hp=wildHealth(row);
+    entry.hp=hp;entry.maxHp=hp==null?null:row.maxHp;
+    entry.value=Number.isSafeInteger(row.value)&&row.value>0?row.value:6;
+    const h=hurtEvent(row.hurt);
+    if(h&&h.at!==entry.hurtKey&&visiting.serverNow-h.at<1550){
+      entry.hurtKey=h.at;entry.startle=.32;
+    }
+  }
+  function drainWild(){
+    // Network ACKs never synthesize skins or compile a pile of new rigs.
+    // Warm the next maps in small idle slices, then mount at most two nearby
+    // new fish per frame, preferentially in the server's nearest-first order.
+    if(!wildQueue.size)return;
+    const start=now();let mounted=0;
+    for(const [id,item] of wildQueue){
+      const {row:r,stamp}=item,k=r.species;
+      if(!schools[k].length&&wildWarm[k]!==2&&prewarmFish){
+        if(!wildWarm[k]&&wildBakers<2){
+          wildWarm[k]=1;wildBakers++;
+          Promise.resolve().then(()=>prewarmFish(T,k,true)).catch(()=>{}).finally(()=>{
+            wildWarm[k]=2;wildBakers--;
+          });
+        }
+        continue;
+      }
+      wildQueue.delete(id);
+      if(!openWater(r.x,r.y,r.z)||wildHealth(r)===0)continue;
+      const yaw=Number.isFinite(r.yaw)?unit(r.yaw):0,tilt=Number.isFinite(r.pitch)?clamp(r.pitch,-1.57,1.57):0;
+      const entry=spawnEntry(r,true,stamp,yaw,tilt);
+      entry.clear=true;entry.actor.root.visible=true;
+      syncWild(entry,r);prey.set(id,entry);
+      if(++mounted>=2||now()-start>=4.5)break;
+    }
+  }
   function syncActors(group,rows,stamp,me){
     const npc=group===prey;
     alive.clear();
+    if(npc)wildQueue.clear();
     for(let i=0,n=Math.min(rows.length,npc?32:48);i<n;i++){
       const r=rows[i];
       if(!validFish(r)||!validKey(r.id)||alive.has(r.id)||(!npc&&r.id===me.id))continue;
-      if(npc&&![0,1,2,3,7].includes(r.species))continue;
+      if(npc&&wildHealth(r)===0)continue;
       // The service sees beyond the ocean's fog. Don't allocate a distant rig.
       const dx=r.x-me.x,dy=r.y-me.y,dz=r.z-me.z,range=group.has(r.id)?98:86;
       if(dx*dx+dy*dy+dz*dz>range*range)continue;
@@ -416,6 +465,10 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(npc&&entry&&entry.species!==r.species){retire(entry);entry=null;}
       const yaw=Number.isFinite(r.yaw)?unit(r.yaw):0,pitch=Number.isFinite(r.pitch)?clamp(r.pitch,-1.57,1.57):0;
       if(!entry){
+        if(npc){
+          wildQueue.set(id,{row:r,stamp});
+          continue;
+        }
         entry=spawnEntry(r,npc,stamp,yaw,pitch);
         group.set(id,entry);
       }else{
@@ -456,6 +509,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(!npc)display.updateTag(entry,r);
       if(!npc)entry.role=r.role==="admin"?"admin":"player";
       if(!npc)syncFighter(entry,r,stamp);
+      else syncWild(entry,r);
       if(!npc&&Number.isSafeInteger(r.bite)&&r.bite!==entry.bite){
         entry.bite=r.bite;entry.biteAge=0;
       }
@@ -463,7 +517,6 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
         entry.pulse=r.pulse;entry.pulseAt=stamp;
         onRemotePulse({x:r.x,y:r.y,z:r.z},r.scale,yaw,pitch);
       }
-      entry.value=Number.isFinite(r.value)?r.value:6;
       entry.clear=!npc||openWater(r.x,r.y,r.z);
       entry.actor.root.visible=entry.clear&&(!entry.hiddenByMeal||entry.inMeal);
     }
@@ -480,7 +533,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       r.rotateZ(2.31*(1-Math.exp(-age*3.4)));
       return;
     }
-    const lock=entry.npc&&visiting.attack?.held&&visiting.attack.target===entry?visiting.attack:null;
+    const lock=entry.npc&&entry.hp==null&&visiting.attack?.held&&visiting.attack.target===entry?visiting.attack:null;
     if(lock){
       poseMeal(entry,Math.min(.20,lock.heldAge),t,dt,false);
       return;
@@ -512,11 +565,16 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     r.scale.setScalar(mix(r.scale.x,entry.base*scale,damp(6,dt)));
     entry.speed=mix(entry.speed,clamp(oldPos.distanceTo(r.position)/Math.max(.005,frameDt),0,npc?4:25),damp(9,frameDt));
     state.pitch=-r.rotation.x;state.turn=entry.turn+flinch*.93;state.outOfWater=r.position.y>.1;
-    state.reverse=entry.species===11&&(entry.motion.vx*Math.sin(yaw)+entry.motion.vz*Math.cos(yaw)<-.12)&&entry.motion.speed>.12;
+    state.reverse=!npc&&entry.species===11&&(entry.motion.vx*Math.sin(yaw)+entry.motion.vz*Math.cos(yaw)<-.12)&&entry.motion.speed>.12;
     state.charge=entry.species===11&&Number.isFinite(entry.pulseAt)?clamp(1-(stamp-entry.pulseAt)/400,0,1):0;
     state.bite=swallowGape(entry.biteAge);state.throat=throatPose(entry.biteAge);
     state.feeding=entry.biteAge<SWALLOW_TIME;entry.biteAge+=dt;
-    actor.update(dt,Math.max(npc?.36:0,entry.speed)+flinch*1.35,t+entry.phase,state);
+    const cadence=npc&&camera.position.distanceToSquared(r.position)>44**2?.066:0;
+    entry.wildClock+=dt;
+    if(entry.wildClock>=cadence){
+      actor.update(Math.min(.105,entry.wildClock),Math.max(npc?.36:0,entry.speed)+flinch*1.35,t+entry.phase,state);
+      entry.wildClock=0;
+    }
     if(entry.change)flow.draw(entry.change,r);
   }
 
@@ -564,7 +622,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     // the contact just aft of the head lets the tail stay visible in the grip.
     const along=clamp(bone.copy(mouth).sub(r.position).dot(preyAxis),-.15*L,.33*L);
     lipTarget.copy(r.position).addScaledVector(preyAxis,along);
-    if(!entry.npc){
+    if(!entry.npc||L>1.1){
       combatDirection.subVectors(mouth,lipTarget);
       combatDirection.addScaledVector(preyAxis,-combatDirection.dot(preyAxis));
       combatDirection.clampLength(0,(TRUNK_WIDTH[entry.species]??.09)*L*.88);
@@ -603,7 +661,8 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }
     readMouth(mouth);
     const d=mouth.distanceTo(strikePoint(e));
-    const reach=e.npc?preyRadius(targetLength(e),a.body):hitRadius(targetLength(e),a.body);
+    const preyLength=targetLength(e);
+    const reach=e.npc&&preyLength<=1.1?preyRadius(preyLength,a.body):hitRadius(preyLength,a.body);
     if(d>reach*.62&&a.age<=STRIKE_TIME){
       // Finish the short closing stroke even at the visual edge of the
       // jaw; don't stop at a larger broad-phase detection radius.
@@ -637,16 +696,57 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       // eater has passed the target. Don't vacuum a distant prey into it.
       retire(entry);onCatch(gain);return;
     }
-    if(!held)beginGrip(entry,lipTarget);
+    if(!held||entry.hp!=null)beginGrip(entry,strikePoint(entry));
     else{
       // Continue directly from the predicted grip; the ACK never restarts
       // the prey's catch pose or yanks it from its last rendered position.
       entry.origin.copy(r.position);entry.tilt.copy(r.quaternion);
     }
-    entry.heldAge=held?a.heldAge:0;
+    entry.heldAge=held&&entry.hp==null?a.heldAge:0;
     entry.age=0;entry.gain=gain;entry.hunterLength=held?a.body:L;
     entry.hunterSpecies=held?a.species:run.me.species;
     caught.push(entry);
+  }
+  function wildResult(hit,gain){
+    const run=visiting,e=prey.get(hit.target);
+    if(!hit.killed){
+      rejectStrike(run,"",false);
+      if(e){
+        e.hp=hit.hp;e.maxHp=hit.maxHp;e.startle=.32;e.hurtKey=hit.at;
+      }
+      if(!run.paused)ui.actionFeedback("Укус · −"+hit.damage+" HP · Осталось "+hit.hp+"/"+hit.maxHp,900);
+      return;
+    }
+    if(hit.swallowed){
+      // This is the same mouth-driven animation as the earlier small prey.
+      // The authoritative HP result is the first point it may be swallowed.
+      capture(e,gain);
+      return;
+    }
+    rejectStrike(run,"",false);
+    if(e){
+      prey.delete(e.id);if(e===focused)focused=null;
+      e.age=0;e.origin.copy(e.actor.root.position);e.tilt.copy(e.actor.root.quaternion);e.gain=gain;
+      if(fallen.length>=3){
+        const old=fallen.shift();if(old.gain>0)onCatch(old.gain);
+        retire(old);
+      }
+      fallen.push(e);
+    }else if(gain>0)onCatch(gain);
+  }
+  function settleWild(dt,t){
+    for(let i=fallen.length-1;i>=0;i--){
+      const e=fallen[i],r=e.actor.root,a=e.age+=dt;
+      if(a>=.87){
+        if(e.gain>0)onCatch(e.gain);
+        retire(e);fallen.splice(i,1);continue;
+      }
+      const y=e.origin.y-.19*a;
+      r.position.copy(e.origin);r.position.y=Math.max(y,Math.min(e.origin.y,groundHeight?groundHeight(r.position.x,r.position.z)+.16:y));
+      r.quaternion.copy(e.tilt);r.rotateZ(1.68*easeFeed(0,.74,a));
+      e.state.pitch=-r.rotation.x;e.state.turn=.6*(1-easeFeed(0,.43,a));
+      e.actor.update(dt,1-easeFeed(0,.75,a),t+e.phase,e.state);
+    }
   }
   function poseMeal(e,a,t,dt,committed){
     const root=e.actor.root,hunter=e.hunter?.actor?.root??readActor?.()?.root;
@@ -747,7 +847,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     let best=null,score=Infinity;
     for(const group of collections)for(const entry of group.values()){
       const npc=entry.npc;
-      if(!entry.clear||(!npc&&(!avatarId(entry.id)||!(entry.hp>0)||entry.safeUntil>stamp||
+      if(!entry.clear||npc&&entry.hp===0||(!npc&&(!avatarId(entry.id)||!(entry.hp>0)||entry.safeUntil>stamp||
         run.protectedUntil>stamp||entry.inMeal||entry.actor.root.position.y>-.08)))continue;
       delta.copy(entry.actor.root.position).sub(from);
       const distance=delta.length(),front=aim.dot(delta)/Math.max(.001,distance);
@@ -879,11 +979,12 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     previousMotionFrame=stamp;
     nightPacks.update(dt,time,camera.position);
     const peerBlend=damp(11,motionDt);
+    drainWild();
     for(const entry of players.values())animateActor(entry,dt,time,stamp,motionDt,peerBlend);
     for(const entry of prey.values())animateActor(entry,dt,time,stamp,dt,peerBlend);
     if(!visiting.paused){
       visiting.gulpAge+=dt;visiting.releaseAge=Math.max(0,visiting.releaseAge-dt);
-      animateCatch(dt,time);
+      animateCatch(dt,time);settleWild(dt,time);
       advanceLocal(visiting,dt);
       labels(stamp);
     }
@@ -922,8 +1023,10 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }
     if(hp!=null)onVitals(hp,me.maxHp,fresh?h:null,me.respawned===true);
     const hit=action==="bite"?strikeAck(result.hit):null;
+    const wild=action==="bite"?wildStrike(result.preyHit):null;
     run.online=Number.isSafeInteger(result.online)?Math.max(1,result.online):result.players.length+1;
     if(hit)acceptPlayerHit(hit);
+    else if(wild)wildResult(wild,Number.isFinite(result.gain)&&result.gain>0?result.gain:0);
     else if(action==="bite"&&Number.isFinite(result.gain)&&result.gain>0){
       const eaten=prey.get(result.ate);
       capture(eaten,result.gain);
@@ -932,7 +1035,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     else if(old&&me.species!==old.species&&onStage){
       flow.end(run.change);
       run.change=changeForm(old.species,me.species,old.scale,me.scale,true);
-      run.change.delay=caught.length?RELEASE_AT-.09:0;
+      run.change.delay=caught.length?RELEASE_AT-.09:fallen.length?.77:0;
       run.queued=null;
     }
     if(old)onState(me,old,pose);
@@ -1085,7 +1188,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const {online,me,losses,seq,paused}=visiting;
     const visible=group=>Array.from(group.values()).filter(e=>e.actor.root.visible).map(e=>{
       const {x,y,z}=e.actor.root.position;
-      return {id:e.id,x,y,z,species:e.species,scale:e.scale,...(e.npc?{value:e.value}:{
+      return {id:e.id,x,y,z,species:e.species,scale:e.scale,...(e.npc?{value:e.value,hp:e.hp,maxHp:e.maxHp}:{
         nick:e.nick??e.label.textContent,rating:e.rating??null,role:e.role??"player",
         hp:e.hp,maxHp:e.maxHp})};
     });
@@ -1097,7 +1200,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       strike:visiting.attack?{age:visiting.attack.age,travel:visiting.attack.travel,
         held:visiting.attack.held,target:visiting.attack.target.id}:null,
       meal:caught.map(e=>({age:e.age,scale:e.actor.root.scale.x,initialScale:e.size,id:e.id,player:!e.npc})),
-      swallowing:caught.length,jaw:jaw(),nextReady:!!visiting.warm?.actor,
+      swallowing:caught.length,fallen:fallen.length,unloadedWild:wildQueue.size,jaw:jaw(),nextReady:!!visiting.warm?.actor,
       transforming:visiting.change?{from:visiting.change.from,to:visiting.change.to,
         age:visiting.change.age,swapped:visiting.change.swapped}:null,
       remoteFlows:Array.from(players.values()).filter(e=>e.change).length,networkMotion:poseClock.inspect()};

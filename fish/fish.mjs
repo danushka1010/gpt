@@ -3,10 +3,10 @@ import {dermisGLSL} from "./skin.mjs?v=25";
 // Reef fish. Measured in game metres; forward +Z, dorsal +Y.
 // One shared loft and albedo/relief map per species and LOD. The caller owns
 // the root transform; only the skin and fin membranes move in the shader.
-import {makeEel} from "./eel.mjs?v=32";
-import {makeMako} from "./predator.mjs?v=25";
-import {makeSailfish} from "./sailfish.mjs?v=25";
-import {makeWhaleShark} from "./whale.mjs?v=25";
+import {makeEel} from "./eel.mjs?v=36";
+import {makeMako} from "./predator.mjs?v=36";
+import {makeSailfish} from "./sailfish.mjs?v=36";
+import {makeWhaleShark} from "./whale.mjs?v=36";
 
 export const FISH_SPECIES = Object.freeze([
   {id:0, name:'Рыба-клоун',     color:'#ff7622', length:.35, latin:'Amphiprion ocellaris'},
@@ -460,16 +460,17 @@ function entryFor(T,id){
   const list=libraries.get(T);
   return list[id]??=prepareSkin(T,id);
 }
-export function prewarmFish(THREE,species=0){
+export function prewarmFish(THREE,species=0,small=false){
   const id=limit(Number(species)|0,0,FISH_SPECIES.length-1);
   if(id>=8)return Promise.resolve();
   const skin=entryFor(THREE,id);
-  if(skin.hero)return Promise.resolve();
-  return skin.task??=new Promise((resolve,reject)=>{
+  const geoKey=small?"school":"hero",taskKey=small?"schoolTask":"task";
+  if(skin[geoKey])return Promise.resolve();
+  return skin[taskKey]??=new Promise((resolve,reject)=>{
     function step(){
       try{
         if(skin.ready){
-          skin.hero??=makeGeometry(THREE,id,false);
+          skin[geoKey]??=makeGeometry(THREE,id,small);
           resolve();return;
         }
         const end=performance.now()+2.25;
@@ -1645,9 +1646,9 @@ const libraries=new WeakMap();
 let serial=0;
 function spawn(T,value,small){
   const id=limit(Number(value)|0,0,FISH_SPECIES.length-1);
-  if(id===8)return makeMako(T);
-  if(id===9)return makeWhaleShark(T);
-  if(id===10)return makeSailfish(T);
+  if(id===8)return makeMako(T,small);
+  if(id===9)return makeWhaleShark(T,small);
+  if(id===10)return makeSailfish(T,small);
   if(id===11)return makeEel(T,small);
   const entry=entryFor(T,id);
   entry.advance();

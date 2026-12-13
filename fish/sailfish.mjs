@@ -1,3 +1,4 @@
+import {retainWildAsset,coatMealPlane} from "./wildlife-kit.mjs?v=36";
 import {dermisGLSL} from "./skin.mjs?v=25";
 // Istiophorus platypterus • original sailfish. Measurements in metres, +Z forward.
 // The 0.74 m bill and the feeding jaw are separate. All foils, skin and eyes
@@ -44,7 +45,7 @@ function skin(z,a,lower){
 const crown=loft([[0,.787],[.018,.813],[.047,.761],[.087,.754],[.16,.805],[.25,.865],[.38,.90],
   [.54,.872],[.70,.802],[.80,.747],[.88,.653],[.937,.538],[.976,.337],[1,.093]]);
 
-function model(T){
+function model(T,small=false){
   const xyz=[],rgb=[],ink=[],weights=[],fold=[],indices=[];
   // ink: kind and stable skin parameters. weights: jaw, gill, wing, sail.
   // fold is the exact change in position of each ray when lowered.
@@ -85,11 +86,12 @@ function model(T){
 
   // Continuous tapered spindle with a split lower jaw and a solid upper bill.
   const breathe=(z,a)=>gauss((z-.416)/.076)*sin(a)**2;
+  const bodyRows=small?43:64;
   for(const low of [false,true]){
-    const forward=low?22:38;
-    grid(24,64+forward,(u,t,i,j)=>{
-      const a=PI*(u-.5)*(low?-1:1),f=max(0,(j-64)/forward);
-      const z=j<=64?mix(-1.168,hinge,j/64):low?mix(hinge,chin,f):mix(hinge,1.6,.42*f+.58*f*f);
+    const forward=low?(small?16:22):(small?26:38);
+    grid(small?19:24,bodyRows+forward,(u,t,i,j)=>{
+      const a=PI*(u-.5)*(low?-1:1),f=max(0,(j-bodyRows)/forward);
+      const z=j<=bodyRows?mix(-1.168,hinge,j/bodyRows):low?mix(hinge,chin,f):mix(hinge,1.6,.42*f+.58*f*f);
       const p=skin(z,a,low),q=(low?-1:1)*cos(a);
       point(p,white,1,z,q,p[1],low?smooth(.54,.60,z):0,breathe(z,a));
     });
@@ -345,17 +347,20 @@ const shimmerStage=`
   #include <opaque_fragment>
 `;
 
-export function makeSailfish(T){
+export function makeSailfish(T,small=false){
   const root=new T.Group();
   root.name='Парусник';root.rotation.order='YXZ';
-  const geometry=model(T),swim=new T.Vector4(),fin=new T.Vector4();
+  const swim=new T.Vector4(),fin=new T.Vector4();
   const bones=Array.from({length:33},()=>new T.Vector4());
-  const bytes=new Uint8Array(64*64*4);
-  let seed=7619781;
-  for(let i=0;i<bytes.length;i++)bytes[i]=(seed=(Math.imul(1664525,seed)+1013904223)>>>0)>>>24;
-  const noise=new T.DataTexture(bytes,64,64,T.RGBAFormat);
-  noise.wrapS=noise.wrapT=T.RepeatWrapping;noise.generateMipmaps=true;
-  noise.minFilter=T.LinearMipmapLinearFilter;noise.magFilter=T.LinearFilter;noise.needsUpdate=true;
+  const {geometry,noise,release}=retainWildAsset(T,small?"wild-sail":"hero-sail",()=>{
+    const bytes=new Uint8Array(64*64*4);
+    let seed=7619781;
+    for(let i=0;i<bytes.length;i++)bytes[i]=(seed=(Math.imul(1664525,seed)+1013904223)>>>0)>>>24;
+    const noise=new T.DataTexture(bytes,64,64,T.RGBAFormat);
+    noise.wrapS=noise.wrapT=T.RepeatWrapping;noise.generateMipmaps=true;
+    noise.minFilter=T.LinearMipmapLinearFilter;noise.magFilter=T.LinearFilter;noise.needsUpdate=true;
+    return {geometry:model(T,small),noise};
+  });
   const mat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.57,metalness:.067});
   mat.name='Парусник • синий шёлк';
   mat.customProgramCacheKey=()=> 'sailfish-v25';
@@ -377,6 +382,7 @@ ${dermisGLSL}
       `).replace('#include <normal_fragment_maps>',bumpStage)
       .replace('#include <opaque_fragment>',shimmerStage);
   };
+  const showUntilMouth=coatMealPlane(T,mat,"vSFWorld");
   const mesh=new T.Mesh(geometry,mat);
   mesh.name='Body';root.add(mesh);
   let phase=.59,drive=0,steer=0,dive=0,air=0,fold=0;
@@ -429,7 +435,7 @@ ${dermisGLSL}
     return out;
   };
   update(0,0,0);
-  return {root,update,dispose(){
-    root.removeFromParent();mesh.removeFromParent();geometry.dispose();mat.dispose();noise.dispose();posed=null;
+  return {root,update,showUntilMouth,dispose(){
+    root.removeFromParent();mesh.removeFromParent();release();mat.dispose();posed=null;
   }};
 }

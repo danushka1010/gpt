@@ -1,3 +1,4 @@
+import {retainWildAsset,coatMealPlane} from "./wildlife-kit.mjs?v=36";
 import {dermisGLSL} from "./skin.mjs?v=25";
 // Китовая акула · Rhincodon typus. An original 7.50 m filter feeder.
 // +Z points at the mouth. Body, gills, eyes, jaw and foils form one mesh.
@@ -53,7 +54,7 @@ function surface(z,theta){
   const jaw=smooth(2.58,3.365,z)*smooth(.0,.33,-u)*(.21+.79*clamp(-u)**.92);
   return {x,y,z:fore,arc,jaw,crest};
 }
-function geometryFor(T){
+function geometryFor(T,small=false){
   const points=[],rgbArray=[],ink=[],rig=[],tri=[];
   // ink.xy: laid-flat hide; ink.z: countershade; ink.w: pigment weight.
   // rig: surface kind, lower-jaw influence, flexible fin, breathing gill.
@@ -96,10 +97,10 @@ function geometryFor(T){
     });
   }
 
-  const stations=[];
-  for(let j=0;j<=84;j++)stations.push(mix(-3.2,2.79,j/84));
-  for(let j=1;j<=20;j++)stations.push(3.376-.586*(1-j/20)**1.62);
-  rows(80,stations.length-1,(u,t,i,j)=>{
+  const stations=[],bodyRows=small?48:84,mouthRows=small?12:20;
+  for(let j=0;j<=bodyRows;j++)stations.push(mix(-3.2,2.79,j/bodyRows));
+  for(let j=1;j<=mouthRows;j++)stations.push(3.376-.586*(1-j/mouthRows)**1.62);
+  rows(small?54:80,stations.length-1,(u,t,i,j)=>{
     const theta=(u-.5)*tau,z=stations[j],p=surface(z,theta),side=cos(theta);
     const dusk=1+.058*p.crest;
     const breath=bell((z-1.776)*2.3)*sin(theta)**2;
@@ -115,7 +116,7 @@ function geometryFor(T){
     return {xyz:[top.x*(1-.05*depth),mix(top.y,bottom.y,t),top.z-depth],
       jaw:t*bottom.jaw};
   }
-  rows(40,18,(u,t)=>{
+  rows(small?30:40,small?11:18,(u,t)=>{
     const p=mouth(u,t),r=abs(2*t-1),f=abs(2*u-1);
     const glow=.03+.58*r**5+.13*f**3+.082*sin(PI*24*u)**2*r;
     add(...p.xyz,rgb([.005,.002,.004],[.19,.089,.075],glow),5,p.jaw,0,0,u,t);
@@ -364,17 +365,20 @@ const light=`
   #include <opaque_fragment>
 `;
 
-export function makeWhaleShark(T){
+export function makeWhaleShark(T,small=false){
   const root=new T.Group();
   root.scale.setScalar(4/3);
   root.name='Китовая акула';root.rotation.order='YXZ';root.userData.biteHull=true;
   const bones=Array.from({length:32},()=>new T.Vector4()),pose=new T.Vector4(),fin=new T.Vector2();
-  const pixels=new Uint8Array(128*128*4);
-  let seed=709063;
-  for(let i=0;i<pixels.length;i++)pixels[i]=(seed=(Math.imul(seed,1664525)+1013904223)>>>0)>>>24;
-  const noise=new T.DataTexture(pixels,128,128,T.RGBAFormat);
-  noise.generateMipmaps=true;noise.magFilter=T.LinearFilter;noise.minFilter=T.LinearMipmapLinearFilter;
-  noise.wrapS=noise.wrapT=T.RepeatWrapping;noise.needsUpdate=true;
+  const {geometry,noise,release}=retainWildAsset(T,small?"wild-whale":"hero-whale",()=>{
+    const pixels=new Uint8Array(128*128*4);
+    let seed=709063;
+    for(let i=0;i<pixels.length;i++)pixels[i]=(seed=(Math.imul(seed,1664525)+1013904223)>>>0)>>>24;
+    const noise=new T.DataTexture(pixels,128,128,T.RGBAFormat);
+    noise.generateMipmaps=true;noise.magFilter=T.LinearFilter;noise.minFilter=T.LinearMipmapLinearFilter;
+    noise.wrapS=noise.wrapT=T.RepeatWrapping;noise.needsUpdate=true;
+    return {geometry:geometryFor(T,small),noise};
+  });
   const material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.58,metalness:.018});
   material.name='Китовая акула · звёздный узор';
   material.customProgramCacheKey=()=> 'whale-shark-v25';
@@ -397,7 +401,8 @@ ${dermisGLSL}
         roughnessFactor=mix(clamp(roughnessFactor-whaleWet-whalePolish+.14*(tooth.r-.5)-.11*toothLamina.y,.22,.75),.087,whaleEye);
       `).replace('#include <normal_fragment_maps>',relief).replace('#include <opaque_fragment>',light);
   };
-  const geometry=geometryFor(T),mesh=new T.Mesh(geometry,material);
+  const showUntilMouth=coatMealPlane(T,material,"vWhaleWorld");
+  const mesh=new T.Mesh(geometry,material);
   mesh.name='Body';root.add(mesh);
   let phase=2.87,drive=0,bend=0,dive=0,dry=0;
   function update(dt,speed,t,options={}){
@@ -449,8 +454,8 @@ ${dermisGLSL}
     return out;
   };
   update(0,0,0);
-  return {root,update,dispose(){
+  return {root,update,showUntilMouth,dispose(){
     root.removeFromParent();mesh.removeFromParent();
-    geometry.dispose();material.dispose();noise.dispose();posed=null;
+    release();material.dispose();posed=null;
   }};
 }

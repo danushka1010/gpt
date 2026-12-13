@@ -1,3 +1,4 @@
+import {coatMealPlane} from "./wildlife-kit.mjs?v=36";
 // Electrophorus electricus. Metres, +Z at the snout, +Y at the back.
 // A scaleless knifefish, not a moray: no dorsal/pelvic fins, no forked tail.
 // The ventral ribbon, not the spine, supplies most of the swimming stroke.
@@ -480,6 +481,7 @@ export function makeEel(T,small=false){
       .replace('#include <normal_fragment_maps>',small?'#include <normal_fragment_maps>':relief)
       .replace('#include <opaque_fragment>',water);
   };
+  const showUntilMouth=coatMealPlane(T,mat,"vEEWorld");
   const mesh=new T.Mesh(geometry,mat);mesh.name='Body';mesh.renderOrder=1;root.add(mesh);
   let drive=0,steer=0,dive=0,air=0,flow=.5,shock=0;
   let phase=small?(sequence++*.618033989%1)*TAU:.78,thrust=phase;
@@ -549,7 +551,7 @@ export function makeEel(T,small=false){
     return out;
   };
   update(0,0,0);
-  return {root,update,dispose(){
+  return {root,update,showUntilMouth,dispose(){
     if(disposed)return;disposed=true;
     root.removeFromParent();root.clear();mat.dispose();release();posed=null;
   }};

@@ -1,4 +1,4 @@
-import { REEF_BUILD } from "./build.mjs?v=35";
+import { REEF_BUILD } from "./build.mjs?v=36";
 
 // The account service owns identity, play time and progression. The page only
 // retains an opaque session token for the current tab, never the password.

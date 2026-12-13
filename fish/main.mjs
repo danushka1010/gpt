@@ -1,12 +1,12 @@
 import {HIDE_DIAMETER,hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=28";
 import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
-import {makeSharkPack} from "./shark_pack.mjs?v=35";
-import {makeFisher,breaksSkiff} from "./fisher.mjs?v=35";
-import {createUI} from "./ui.mjs?v=35";
-import {createReefProfile} from "./profile.mjs?v=35";
-import {makeEvolution} from "./evolution.mjs?v=35";
-import {makePublicMod} from "./admin.mjs?v=35";
+import {makeSharkPack} from "./shark_pack.mjs?v=36";
+import {makeFisher,breaksSkiff} from "./fisher.mjs?v=36";
+import {createUI} from "./ui.mjs?v=36";
+import {createReefProfile} from "./profile.mjs?v=36";
+import {makeEvolution} from "./evolution.mjs?v=36";
+import {makePublicMod} from "./admin.mjs?v=36";
 import {installOptics} from "./optics.mjs?v=34";
 import {makePublicDayCycle} from "./daynight.mjs?v=34";
 import {makeSplashes} from "./splash.mjs?v=13";
@@ -14,12 +14,12 @@ import {makeSediment} from "./sediment.mjs?v=10";
 import {makePredation} from "./predation.mjs?v=11";
 import {makeBites} from "./bites.mjs?v=32";
 import {makeDischarge,chargeAt,EEL_RANGE,EEL_COOLDOWN} from "./discharge.mjs?v=32";
-import {makePredator} from "./predator.mjs?v=25";
+import {makePredator} from "./predator.mjs?v=36";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
 import {HIDE_HP,maxHealthFor,healthFraction,wireHealth,transferHealth} from "./health.mjs?v=33";
-import {makeContacts} from "./contact.mjs?v=35";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=35";
+import {makeContacts} from "./contact.mjs?v=36";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=36";
 import {makeExitCountdown} from "./exit-countdown.mjs?v=33";
 
 const T=globalThis.THREE;
@@ -250,7 +250,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=35"),import("./fish.mjs?v=35")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=35"),import("./fish.mjs?v=36")]);
   rigScale=fishRigScale;
   for(let i=0;i<SPECIES_COUNT;i++){
     const f=rigScale(i);

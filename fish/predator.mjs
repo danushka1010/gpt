@@ -1,3 +1,4 @@
+import {retainWildAsset,coatMealPlane} from "./wildlife-kit.mjs?v=36";
 import {dermisGLSL} from "./skin.mjs?v=25";
 // Белая акула · Carcharodon carcharias. Local +Z is the nose.
 // One resident hunter is streamed at a time. Its jaws, eyes, dentition,
@@ -24,7 +25,7 @@ function loft(keys){
     return a.slice(1).map((v,j)=>mix(v,b[j+1],t*t*(3-2*t))+dx*t*r*(r*deltas[i][j+1]-t*deltas[i+1][j+1]));
   };
 }
-function anatomy(T,mako=false){
+function anatomy(T,mako=false,small=false){
   const position=[],color=[],rig=[],index=[],vert=(x,y,z,col,part=0,jaw=0,cross=0)=>{
     position.push(x,y,z);color.push(...col);rig.push(part,jaw,cross);return position.length/3-1;
   };
@@ -61,15 +62,15 @@ function anatomy(T,mako=false){
   }
   // Keep the upper and lower mouth surfaces separate, with their lateral
   // edges anchored to the same moving arch as the lips and tooth sockets.
-  const stations=[];
-  for(let j=0;j<=46;j++)stations.push(mix(-2.72,1.39,j/46));
-  for(let j=1;j<=36;j++)stations.push(mix(1.39,2.42,j/36));
-  for(let j=1;j<=7;j++)stations.push(mix(2.42,2.605,j/7));
+  const stations=[],bodyRows=small?28:46,lipRows=small?23:36,tipRows=small?5:7,join=bodyRows+lipRows;
+  for(let j=0;j<=bodyRows;j++)stations.push(mix(-2.72,1.39,j/bodyRows));
+  for(let j=1;j<=lipRows;j++)stations.push(mix(1.39,2.42,j/lipRows));
+  for(let j=1;j<=tipRows;j++)stations.push(mix(2.42,2.605,j/tipRows));
   const seam=[];
   for(const lower of [false,true]){
-    const last=lower?82:stations.length-1;
+    const last=lower?join:stations.length-1,rings=lower?(small?12:17):(small?23:31);
     const start=position.length/3;
-    grid(lower?17:31,last,(u,v,i,j)=>{
+    grid(rings,last,(u,v,i,j)=>{
       const z=stations[j],[a,b,c]=shape(z),A=Math.acos(clamp(line(z),-1,1));
       const theta=lower?mix(A,2*PI-A,u):mix(-A,A,u);
       const y=cos(theta),x=sin(theta),h=c+b*y;
@@ -77,7 +78,7 @@ function anatomy(T,mako=false){
       const plate=.009*sin(47*z+1.1*y)*smooth(.65,1.08,z)*(1-smooth(1.32,1.5,z))*(1-abs(y));
       vert((a+plate)*x,h,z,white,1,lower?smooth(1.37,1.56,z):0,y);
     });
-    for(let j=0;j<=82;j++)seam.push([start+j*(lower?18:32),start+j*(lower?18:32)+(lower?17:31)]);
+    for(let j=0;j<=join;j++)seam.push([start+j*(rings+1),start+j*(rings+1)+rings]);
   }
   // Parametric trims: varying the radius at each ring tapers scars and
   // flaps right into the skin. Transport the local frame along the curve.
@@ -223,8 +224,8 @@ function anatomy(T,mako=false){
   g.setIndex(index);g.computeVertexNormals();
   const N=g.attributes.normal;
   // Rejoin normal fans at the split section, except around the open mouth.
-  for(let j=0;j<47;j++)for(let i=0;i<2;i++){
-    const a=seam[j][i],b=seam[j+83][1-i];
+  for(let j=0;j<=bodyRows;j++)for(let i=0;i<2;i++){
+    const a=seam[j][i],b=seam[j+join+1][1-i];
     const n=new T.Vector3().fromBufferAttribute(N,a).add(new T.Vector3().fromBufferAttribute(N,b)).normalize();
     N.setXYZ(a,n.x,n.y,n.z);N.setXYZ(b,n.x,n.y,n.z);
   }
@@ -232,17 +233,20 @@ function anatomy(T,mako=false){
   return g;
 }
 
-function whiteShark(T,mako=false){
+function whiteShark(T,mako=false,small=false){
   const root=new T.Group();root.name=mako?'Акула-мако':'Большая белая акула';root.rotation.order='YXZ';
   root.userData.life=0;root.userData.dead=false;root.userData.biteHull=true;root.visible=mako;
   const spine=Array.from({length:25},()=>new T.Vector4());
-  const pose=new T.Vector4(),geometry=anatomy(T,mako);
-  const texels=new Uint8Array(128*128*4);
-  let seed=1985023;
-  for(let i=0;i<texels.length;i++)texels[i]=(seed=(Math.imul(seed,1664525)+1013904223)>>>0)>>>24;
-  const flecks=new T.DataTexture(texels,128,128,T.RGBAFormat);
-  flecks.generateMipmaps=true;flecks.magFilter=T.LinearFilter;flecks.minFilter=T.LinearMipmapLinearFilter;
-  flecks.wrapS=flecks.wrapT=T.RepeatWrapping;flecks.needsUpdate=true;
+  const pose=new T.Vector4();
+  const {geometry,noise:flecks,release}=retainWildAsset(T,mako?(small?"wild-mako":"hero-mako"):"white-shark",()=>{
+    const texels=new Uint8Array(128*128*4);
+    let seed=1985023;
+    for(let i=0;i<texels.length;i++)texels[i]=(seed=(Math.imul(seed,1664525)+1013904223)>>>0)>>>24;
+    const flecks=new T.DataTexture(texels,128,128,T.RGBAFormat);
+    flecks.generateMipmaps=true;flecks.magFilter=T.LinearFilter;flecks.minFilter=T.LinearMipmapLinearFilter;
+    flecks.wrapS=flecks.wrapT=T.RepeatWrapping;flecks.needsUpdate=true;
+    return {geometry:anatomy(T,mako,small),noise:flecks};
+  });
   const material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.54,metalness:.025});
   material.name='Акула • плакоидная чешуя';
   material.customProgramCacheKey=()=>mako?'pelagic-mako-v25':'pelagic-white-v25';
@@ -381,6 +385,7 @@ ${dermisGLSL}
       #include <opaque_fragment>
     `);
   };
+  const showUntilMouth=coatMealPlane(T,material,"apexWorld");
   const mesh=new T.Mesh(geometry,material);mesh.name='Body';if(mako)mesh.scale.set(.71,.77,.80);root.add(mesh);
   let cycle=1.17,flex=0,drive=0;
   function animate(dt,t,speed,yawRate,gape,opacity,live=1,sharedPhase){
@@ -423,20 +428,20 @@ ${dermisGLSL}
     }
     return dst;
   };
-  function dispose(){mesh.removeFromParent();geometry.dispose();material.dispose();flecks.dispose();root.removeFromParent();}
-  return {root,animate,dispose};
+  function dispose(){mesh.removeFromParent();release();material.dispose();root.removeFromParent();}
+  return {root,animate,dispose,showUntilMouth};
 }
 
 // The playable mako uses the same articulated swim rig, but is a distinct
 // silhouette, profile, and coating; it never runs the NPC state machine.
-export function makeMako(T){
-  const built=whiteShark(T,true);
+export function makeMako(T,small=false){
+  const built=whiteShark(T,true,small);
   function update(dt,speed,t,opts={}){
     const jaw=clamp(.028+.022*sin(t*3.87)+(opts.bite||0)*.81);
     built.animate(dt,t,opts.menu?2.7:speed,opts.turn||0,jaw,1,1);
   }
   update(.016,0,0);
-  return {root:built.root,update,dispose:built.dispose};
+  return {root:built.root,update,dispose:built.dispose,showUntilMouth:built.showUntilMouth};
 }
 
 // A fixed chart, independent of frame rate, tile loading order and re-entry.
