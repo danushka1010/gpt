@@ -1,3 +1,5 @@
+import { REEF_BUILD } from "./build.mjs?v=32";
+
 // The account service owns identity, play time and progression. The page only
 // retains an opaque session token for the current tab, never the password.
 const endpoint = "https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/account";
@@ -32,7 +34,7 @@ async function request(data, keepalive = false) {
     const response = await fetch(endpoint, {
       method: "POST", mode: "cors", credentials: "omit", referrerPolicy: "no-referrer",
       cache: "no-store", redirect: "error", headers: { "Content-Type": "text/plain;charset=UTF-8" },
-      signal: abort.signal, keepalive, body: JSON.stringify(data)
+      signal: abort.signal, keepalive, body: JSON.stringify({ ...data, build: REEF_BUILD })
     });
     const result = await response.json().catch(() => null);
     if (!response.ok || !result || result.error) {
@@ -69,6 +71,13 @@ function duration(ms) {
   t.setAttribute("aria-label", h + " ч " + m + " мин " + s + " с");
   return t;
 }
+function experience(xp) {
+  const value = document.createElement("span"), unit = document.createElement("small");
+  value.className = "acct-score";
+  unit.textContent = "XP";
+  value.append(integer.format(xp) + " ", unit);
+  return value;
+}
 function message(target, text = "", error = false) {
   target.textContent = text;
   target.toggleAttribute("data-error", error);
@@ -98,6 +107,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   const form = $("authForm"), login = $("accountLogin"), nick = $("accountNick"), password = $("accountPassword");
   const authStatus = $("accountStatus"), leadersStatus = $("leadersStatus");
   const tabs = [accountTab, leadersTab];
+  const board = $("leadersPane"), metrics = [$("leadersXp"), $("leadersTime")];
   let token = readToken(), user = null, mode = document.body.dataset.view;
   let register = false, busy = false, restoring = false, launching = false;
   let playing = false, away = false, pulseTimer = 0, boardRequest = 0;
@@ -124,7 +134,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     password.autocomplete = signup ? "new-password" : "current-password";
     $("authTitle").textContent = signup ? "Новый профиль" : "Вход в профиль";
     $("authIntro").textContent = signup
-      ? "Другие игроки увидят твой ник и время в игре, но не логин."
+      ? "Другие игроки увидят твой ник, опыт и время в игре, но не логин."
       : pendingPlay ? "Для «Эволюции» нужен профиль. Войди или создай его, чтобы расти в общем океане."
       : "Войди, чтобы играть в «Эволюцию» и сохранять прогресс.";
     $("authSubmit").querySelector("span").textContent = signup ? "Создать профиль" : "Войти";
@@ -212,6 +222,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     if (!token) return;
     clearSession();
     message(authStatus, errors.session, true);
+    if (dialog.open && !board.hidden) loadLeaders(true);
   }
   async function restore() {
     if (restoring || !token) return;
@@ -269,15 +280,22 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   window.addEventListener("pagehide", () => { away = true; clearPassword(); syncTime(); });
   window.addEventListener("pageshow", () => { away = false; syncTime(); });
 
-  function renderBoard(data) {
-    if (!Array.isArray(data.rows)) throw new Error("service");
+  function renderBoard(data, metric) {
+    const xp = metric === "xp", field = xp ? "xp" : "playMs";
+    const score = row => xp ? experience(row.xp) : duration(row.playMs);
+    const valid = row => row && typeof row.nick === "string" &&
+      Number.isSafeInteger(row[field]) && row[field] >= 0;
+    // Never display a stale time-only API result as an empty XP leaderboard.
+    if (!Array.isArray(data.rows) || !data.rows.every(valid) || (data.self && !valid(data.self))) {
+      throw new Error("service");
+    }
     const body = $("leaderRows"), mine = $("myPlace");
-    const rows = data.rows.slice(0, 100).filter(row => row && typeof row.nick === "string" && Number.isFinite(row.playMs));
-    const own = data.self;
-    mine.hidden = !user || !own;
+    const rows = data.rows.slice(0, 100), own = token && data.self;
+    mine.hidden = !own;
     if (!mine.hidden) {
-      mine.replaceChildren(own.rank ? "Твоё место: " + integer.format(own.rank) : "Сыграй, чтобы занять место", duration(own.playMs));
-      if (own.nick === user.nick && own.playMs > user.playMs) {
+      const place = own.rank ? "Твоё место: " + integer.format(own.rank) : "Пока без места";
+      mine.replaceChildren(place + " ", score(own));
+      if (!xp && user && own.nick === user.nick && own.playMs > user.playMs) {
         user.playMs = own.playMs;
         paintMember();
       }
@@ -288,34 +306,56 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
       num.textContent = String(index + 1);
       tr.insertCell().append(num);
       tr.insertCell().textContent = row.nick;
-      tr.insertCell().append(duration(row.playMs));
-      if (row.nick === user?.nick) tr.setAttribute("data-me", "");
+      tr.insertCell().append(score(row));
+      if (row.nick === own?.nick) tr.setAttribute("data-me", "");
       list.append(tr);
     }
     body.replaceChildren(list);
     $("leaderScroll").hidden = !rows.length;
     $("leaderScroll").scrollTop = 0;
-    message(leadersStatus, rows.length ? "" : "Список пока пуст. Сыграй с профилем, чтобы попасть сюда.");
+    message(leadersStatus, rows.length ? "" : xp
+      ? "Список пока пуст. Поймай рыбу в «Эволюции», чтобы заработать XP."
+      : "Список пока пуст. Сыграй с профилем, чтобы попасть сюда.");
   }
-  async function loadLeaders() {
-    const serial = ++boardRequest, key = token;
+  function selectMetric(button) {
+    const metric = button.dataset.metric;
+    if (metric === board.dataset.metric) return;
+    // Keep the switch under the pointer instead of letting the centred dialog
+    // shrink to the height of the loading notice between two responses.
+    board.style.minHeight = Math.min(board.clientHeight, dialog.clientHeight - board.offsetTop) + "px";
+    board.dataset.metric = metric;
+    for (const item of metrics) item.setAttribute("aria-pressed", String(item === button));
+    const xp = metric === "xp";
+    $("leaderTitle").textContent = xp ? "Топ-100 по опыту в «Эволюции»" : "Топ-100 по времени в игре";
+    $("leaderValue").textContent = xp ? "Опыт" : "В игре";
+    $("leaderNote").textContent = xp
+      ? "Учитывается весь накопленный опыт, а не только XP текущего уровня."
+      : "Засчитывается игра во всех режимах после входа в профиль. Пауза и время в меню не учитываются.";
+    loadLeaders(true);
+  }
+  async function loadLeaders(reset = false) {
+    const serial = ++boardRequest, key = token, metric = board.dataset.metric;
+    if (reset) {
+      $("leaderScroll").hidden = $("myPlace").hidden = true;
+      $("leaderRows").replaceChildren();
+      $("myPlace").replaceChildren();
+    }
     const refreshing = !$("leaderScroll").hidden;
     $("leadersRefresh").disabled = true;
-    $("leadersPane").setAttribute("aria-busy", "true");
+    board.setAttribute("aria-busy", "true");
     message(leadersStatus, refreshing ? "" : "Загружаем список…");
     try {
-      const data = await request({ a: "leaders", ...(key ? { session: key } : {}) });
-      if (serial === boardRequest && key === token) renderBoard(data);
+      const data = await request({ a: "leaders", metric, ...(key ? { session: key } : {}) });
+      if (serial === boardRequest && key === token) renderBoard(data, metric);
     } catch (err) {
       if (serial !== boardRequest || token !== key) return;
-      if (err.message === "session" && key) {
-        expired();
-        await loadLeaders();
-      } else message(leadersStatus, errorText(err), true);
+      if (err.message === "session" && key) expired();
+      else message(leadersStatus, errorText(err), true);
     } finally {
       if (serial === boardRequest) {
+        board.style.minHeight = "";
         $("leadersRefresh").disabled = false;
-        $("leadersPane").setAttribute("aria-busy", "false");
+        board.setAttribute("aria-busy", "false");
       }
     }
   }
@@ -327,10 +367,10 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
       $(el.getAttribute("aria-controls")).hidden = el !== tab;
     }
     dialog.scrollTop = 0;
+    board.style.minHeight = "";
     clearPassword();
     if (tab === leadersTab) {
-      $("leaderScroll").hidden = $("myPlace").hidden = true;
-      loadLeaders();
+      loadLeaders(true);
     } else {
       boardRequest++;
       paintState();
@@ -439,6 +479,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   $("accountBtn").onclick = () => open();
   $("leadersBtn").onclick = () => open(leadersTab);
   $("leadersRefresh").onclick = () => loadLeaders();
+  for (const button of metrics) button.onclick = () => selectMetric(button);
   $("editLobbyNick").onclick = () => { dialog.close(); $("profileBtn").click(); };
   $("closeAccount").onclick = () => dialog.close();
   for (const t of tabs) t.onclick = () => selectTab(t);
@@ -458,11 +499,17 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   window.addEventListener("keydown", event => {
     if (!dialog.open) return;
     event.stopImmediatePropagation();
-    if (tabs.includes(event.target) && ["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) {
+    if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+    if (tabs.includes(event.target)) {
       event.preventDefault();
       const next = event.key === "Home" ? accountTab : event.key === "End" ? leadersTab
         : event.target === accountTab ? leadersTab : accountTab;
       if (!next.disabled) { selectTab(next); next.focus(); }
+    } else if (metrics.includes(event.target)) {
+      event.preventDefault();
+      const next = event.key === "Home" ? metrics[0] : event.key === "End" ? metrics[1]
+        : event.target === metrics[0] ? metrics[1] : metrics[0];
+      selectMetric(next); next.focus();
     }
   }, true);
   setAuthType(false);

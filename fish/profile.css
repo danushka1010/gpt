@@ -185,20 +185,41 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 #reefAccount #memberHint { margin:18px 0; }
 #reefAccount #enterEvolution { justify-content:flex-start; }
 .acct-heading { display:flex; justify-content:space-between; align-items:center; }
+.acct-metrics {
+  display:grid; grid-template-columns:1fr 1fr; gap:4px; margin:16px 0 12px;
+  padding:4px; border:1px solid #a7e3d542; border-radius:14px; background:#0018248a;
+}
+.acct-metrics button {
+  border-radius:10px; min-height:38px; gap:8px; color:#c2dfe1; font-size:14px; font-weight:600;
+}
+.acct-metrics .icon { width:17px; height:17px; stroke-width:1.9; }
+.acct-metrics [aria-pressed=true] {
+  color:var(--ink); background:var(--mint); box-shadow:0 2px 7px #00132045;
+}
+#reefAccount #leaderTitle { font-weight:500; }
+#leaderNote { margin:13px 0 0; color:#b1d1d4; text-wrap:pretty; }
+#leaderScroll[hidden] + #leaderNote { display:none; }
+#leadersStatus:not(:empty) {
+  display:grid; place-items:center; padding:15px; margin:12px 0 0;
+  background:#6dabc211; border:1px dashed #8ad7d140; border-radius:10px;
+}
 #myPlace {
-  display:flex; align-items:baseline; flex-wrap:wrap; margin-top:18px; gap:5px 10px;
+  display:flex; align-items:baseline; flex-wrap:wrap; margin-top:12px; gap:5px 10px;
   padding:11px; color:var(--mint); background:#77e6cc12; border:1px solid #7fd0c233;
   border-radius:10px; font-size:14px; font-weight:600;
 }
-#myPlace time { margin-left:auto; font-variant-numeric:tabular-nums; }
+#myPlace :is(time,.acct-score) { margin-left:auto; font-variant-numeric:tabular-nums; }
+.acct-score { font-weight:600; overflow-wrap:anywhere; }
+.acct-score small { color:var(--mint); font-size:.78em; letter-spacing:.05em; }
 #leaderScroll {
-  margin-top:14px; max-height:min(43vh,390px); max-height:min(43dvh,390px); overflow:auto;
+  margin-top:12px; max-height:min(40vh,390px); max-height:min(40dvh,390px); overflow:auto;
   scrollbar-width:thin; scrollbar-color:#8edccb85 transparent;
 }
 .acct-table { border-collapse:separate; border-spacing:0; line-height:1.3; table-layout:fixed; width:100%; font-size:15px; }
 .acct-table th,.acct-table td { text-align:left; padding:12px 5px; vertical-align:middle; }
 .acct-table th:first-child,.acct-table td:first-child { width:42px; padding-left:3px; }
-.acct-table th:last-child,.acct-table td:last-child { text-align:right; padding-right:3px; width:92px; font-variant-numeric:tabular-nums; }
+.acct-table th:last-child,.acct-table td:last-child { text-align:right; padding-right:3px; width:104px; font-variant-numeric:tabular-nums; }
+#leadersPane[data-metric=xp] .acct-table :is(th,td):last-child { width:118px; }
 .acct-table thead { position:sticky; top:0; background:#092e3b; z-index:1; }
 .acct-table thead th { font-size:12px; letter-spacing:.035em; color:#bad6dc; font-weight:600; padding-block:10px; }
 .acct-table tbody td { border-bottom:1px solid #a3dde01c; }
@@ -213,6 +234,7 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 @media(hover:hover) {
   #reefAccount .acct-link:hover,#editLobbyNick:hover,#showPassword:hover { color:var(--paper); }
   #reefAccount [role=tab]:hover { color:#fff5dd; }
+  .acct-metrics [aria-pressed=false]:hover { color:var(--paper); background:#6dabc221; }
 }
 @media(max-width:380px) {
   #reefAccount [role=tab] { font-size:14px; gap:5px; }
@@ -221,7 +243,9 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
   #accountPortrait { width:58px; height:58px; }
   .acct-table { font-size:14px; }
   .acct-table th:first-child,.acct-table td:first-child { width:34px; }
-  .acct-table th:last-child,.acct-table td:last-child { width:80px; }
+  .acct-table th:last-child,.acct-table td:last-child { width:96px; }
+  #leadersPane[data-metric=xp] .acct-table :is(th,td):last-child { width:109px; }
+  .acct-metrics button { gap:5px; font-size:13px; }
 }
 @media(max-height:740px) {
   #reefAccount [role=tab] { height:53px; }
@@ -246,10 +270,16 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 }
 @media(max-height:650px) {
   #reefAccount [role=tabpanel] { padding-block:12px; }
+  .acct-metrics { margin:9px 0; }
+  .acct-metrics button { min-height:34px; }
+  #myPlace { margin-top:8px; padding:7px 10px; }
   #authForm { gap:9px; margin-top:11px; }
   #authForm label { margin-bottom:4px; }
   #authForm .acct-field input { height:39px; }
   #authForm small { margin-top:3px; }
   #authForm .action { height:44px; }
   #reefAccount:has(#accountNickField:not([hidden])) .acct-foot { display:none; }
+}
+@media(min-height:471px) and (max-height:650px) {
+  #leaderScroll { max-height:34vh; max-height:34dvh; }
 }

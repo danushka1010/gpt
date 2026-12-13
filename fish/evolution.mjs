@@ -1,10 +1,11 @@
-import {REEF_BUILD} from "./build.mjs?v=31";
-import {cleanNickname} from "./net.mjs?v=31";
+import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=32";
+import {REEF_BUILD} from "./build.mjs?v=32";
+import {cleanNickname} from "./net.mjs?v=32";
 
 // One public ocean, independent of invite-code sessions. The service owns
 // the roster, the catch ledger and the player's stage; none are saved here.
 const ENDPOINT="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/evolve";
-const STAGES=[7,0,3,1,2,6,5,10,4,8,9];
+const STAGES=[7,0,3,1,2,11,6,5,10,4,8,9];
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 const unit=n=>Math.atan2(Math.sin(n),Math.cos(n));
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -158,18 +159,30 @@ function makeDisplay(species){
 
 // Render snapshots with a bounded prediction window. Bodies continue to
 // undulate between packets; no local death/level is ever decided by a mesh.
-export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui,readPose,
-                               readMouth,openWater,onState,onCatch,onDisconnect}){
+export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeSchoolFish,prewarmFish,ui,
+                               readPose,readActor,prepareAvatar,readMouth,openWater,onState,onStage,
+                               onCatch,onDisconnect,clearPulse,onRemotePulse=()=>{}}){
   const display=makeDisplay(species),v=()=>new T.Vector3();
-  const players=new Map(),prey=new Map(),caught=[];
+  const players=new Map(),prey=new Map(),caught=[],alive=new Map();
+  // Reuse the complete swimmer, with its cached uniforms and WebGL material.
+  // The captured body remains checked out until its tail clears the lips.
+  const schools=STAGES.map(()=>[]);
   const targetPos=v(),oldPos=v(),from=v(),aim=v(),delta=v(),projected=v(),mouth=v();
+  const tip=v(),hook=v(),curl=new T.Quaternion(),angles=new T.Euler(0,0,0,"YXZ");
   const world=new T.Group();
   world.name="Эволюция · общий океан";scene.add(world);
+  const flow=makeGrowthFlow(T,world,scene,renderer,camera);
   let visiting=null,pending=null,focused=null,phase=0;
 
-  function retire(entry){
+  function retire(entry,retain=true){
+    if(entry.warm)cancelWarm(entry);
+    flow.end(entry.change);entry.change=null;
     if(entry.actor){
       entry.actor.root.removeFromParent();
+      if(retain&&entry.npc&&schools[entry.species].length<4){
+        schools[entry.species].push(entry);
+        return;
+      }
       entry.actor.dispose?.();
       entry.actor=null;
     }
@@ -177,37 +190,150 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
   }
   function removeAll(){
     for(const group of [players,prey]){
-      group.forEach(retire);group.clear();
+      group.forEach(e=>retire(e,false));group.clear();
     }
-    for(const entry of caught)retire(entry);
-    caught.length=0;focused=null;
+    for(const entry of caught)retire(entry,false);
+    for(const pool of schools){for(const e of pool)retire(e,false);pool.length=0;}
+    caught.length=0;focused=null;alive.clear();flow.reset();
+  }
+
+  // Work a level ahead. Build the next skin in small slices; prepare the
+  // landed pose, jaw shader and program before the reveal, NOT in the bite
+  // callback. Cancellation hands a compiling material back only when safe.
+  function cancelWarm(owner){
+    const task=owner.warm;
+    owner.warm=null;
+    if(!task)return;
+    clearTimeout(task.timer);
+    if(task.idle!==undefined)globalThis.cancelIdleCallback?.(task.idle);
+    task.actor?.dispose?.();
+  }
+  function warmNext(owner,id=STAGES[owner.me.level]){
+    const local=owner===visiting;
+    const urgent=!local||owner.me.nextXp-owner.me.xp<=13;
+    if(id===undefined||owner.warm?.id===id||!prewarmFish||!onStage)return;
+    cancelWarm(owner);
+    const task=owner.warm={id};
+    const current=()=>owner.warm===task&&(local?visiting===owner:players.get(owner.id)===owner);
+    async function bake(){
+      if(!current())return;
+      let actor;
+      try{
+        actor=makeFish(T,id);
+        if(local)prepareAvatar?.(actor);
+        if(renderer?.compileAsync)await renderer.compileAsync(actor.root,camera,scene);
+        if(current()){task.actor=actor;actor=null;}
+      }catch{
+        // A driver may not support shader precompilation. The visible
+        // avatar path can still construct it normally when the time comes.
+      }finally{
+        actor?.dispose?.();
+      }
+    }
+    task.timer=setTimeout(async()=>{
+      if(!current())return;
+      try{await prewarmFish(T,id);}catch{return;}
+      if(!current())return;
+      if(globalThis.requestIdleCallback)task.idle=requestIdleCallback(bake,{timeout:urgent?160:950});
+      else task.timer=setTimeout(bake,urgent?12:54);
+    },urgent?15:220);
+  }
+  function takeWarm(owner,id){
+    const actor=owner.warm?.id===id?owner.warm.actor:null;
+    if(actor)owner.warm.actor=null;
+    cancelWarm(owner);
+    return actor??null;
+  }
+
+  function changeForm(from,to,oldScale,nextScale,local){
+    const event={from,to,oldScale,oldLength:species[from].length*oldScale,
+      newLength:species[to].length*nextScale,age:0,swapped:false};
+    flow.begin(event,local);
+    return event;
+  }
+  function advanceLocal(run,dt){
+    const c=run.change;
+    if(!c)return;
+    c.age+=dt;
+    if(!c.swapped&&c.age>=FORM_CHANGE){
+      c.swapped=true;
+      const me=run.me;
+      // The new body starts at exactly the old length, not its destination
+      // size. main's continuous growth and camera easing take over from here.
+      onStage({...me,scale:c.oldLength/species[c.to].length},takeWarm(run,c.to));
+      warmNext(run);
+    }
+    if(c.age>=FLOW_SECONDS){flow.end(c);run.change=null;}
+    else flow.draw(c,readActor?.()?.root);
+  }
+  function advanceRemote(e,dt){
+    const c=e.change;
+    if(!c)return;
+    c.age+=dt;
+    if(!c.swapped&&c.age>=FORM_CHANGE){
+      c.swapped=true;
+      const old=e.actor,r=old.root;
+      e.actor=takeWarm(e,c.to)??makeFish(T,c.to);e.species=c.to;
+      const next=e.actor.root;
+      e.base=next.scale.x;
+      next.position.copy(r.position);next.rotation.copy(r.rotation);
+      next.scale.setScalar(e.base*c.oldLength/species[c.to].length);
+      world.add(next);r.removeFromParent();old.dispose?.();
+    }
+    if(c.age>=FLOW_SECONDS){flow.end(c);e.change=null;}
+  }
+  function spawnEntry(r,npc,stamp,yaw,pitch){
+    let e=npc?schools[r.species].pop():null;
+    if(!e){
+      const actor=(npc?makeSchoolFish:makeFish)(T,r.species);
+      e={actor,species:r.species,base:actor.root.scale.x,npc,at:v(),velocity:v(),state:{},
+        label:npc?null:display.tag(r.nick),phase:(phase++*.618%1)*5.5};
+      if(npc){
+        e.origin=v();e.tilt=new T.Quaternion();e.arc=v();
+        e.checkEye=v();e.checkEnd=v();
+      }
+    }
+    const root=e.actor.root;
+    e.id=r.id;e.at.set(r.x,r.y,r.z);e.velocity.setScalar(0);
+    e.stamp=stamp;e.scale=r.scale;e.speed=e.turn=0;e.yaw=yaw;e.pitch=pitch;
+    e.interval=.25;e.startle=0;e.checkAt=-Infinity;e.biteAge=2;e.gain=0;
+    root.position.copy(e.at);root.rotation.set(-pitch,yaw,0,"YXZ");
+    root.scale.setScalar(e.base*r.scale);world.add(root);
+    return e;
   }
   function syncActors(group,rows,stamp,me){
-    const npc=group===prey,alive=new Set();
-    for(const r of rows.slice(0,npc?32:48)){
+    const npc=group===prey;
+    alive.clear();
+    for(let i=0,n=Math.min(rows.length,npc?32:48);i<n;i++){
+      const r=rows[i];
       if(!validFish(r)||!validKey(r.id)||alive.has(r.id)||(!npc&&r.id===me.id))continue;
       if(npc&&![0,1,2,3,7].includes(r.species))continue;
-      // The room reports players in a wider radius than the ocean's fog.
-      // Don't allocate a costly hero rig until it can be seen.
+      // The service sees beyond the ocean's fog. Don't allocate a distant rig.
       const distance=Math.hypot(r.x-me.x,r.y-me.y,r.z-me.z);
-      let entry=group.get(r.id);
-      if(distance>(entry?98:86))continue;
-      alive.add(r.id);
-      if(entry&&entry.species!==r.species){retire(entry);entry=null;}
+      if(distance>(group.has(r.id)?98:86))continue;
+      alive.set(r.id,r);
+    }
+    // Return vanished slots BEFORE renting for the new snapshot.
+    for(const [id,e] of group)if(!alive.has(id)){
+      retire(e);group.delete(id);
+    }
+    for(const [id,r] of alive){
+      let entry=group.get(id);
+      if(npc&&entry&&entry.species!==r.species){retire(entry);entry=null;}
       const yaw=Number.isFinite(r.yaw)?unit(r.yaw):0,pitch=Number.isFinite(r.pitch)?clamp(r.pitch,-1.57,1.57):0;
       if(!entry){
-        const actor=(npc?makeSchoolFish:makeFish)(T,r.species);
-        const root=actor.root;
-        root.position.set(r.x,r.y,r.z);
-        root.rotation.set(-pitch,yaw,0,"YXZ");
-        const base=root.scale.x;
-        root.scale.setScalar(base*r.scale);
-        world.add(root);
-        entry={actor,species:r.species,id:r.id,base,npc,at:v().copy(root.position),velocity:v(),
-          label:npc?null:display.tag(r.nick),phase:(phase++*.618%1)*5.5,
-          stamp,scale:r.scale,speed:0,turn:0,yaw,pitch,interval:.25};
-        group.set(r.id,entry);
+        entry=spawnEntry(r,npc,stamp,yaw,pitch);
+        group.set(id,entry);
       }else{
+        // Snapshot repetition never restarts a reveal. Joining an existing
+        // swimmer also never fabricates a level-up.
+        if(!npc&&r.species!==(entry.change?.to??entry.species)){
+          flow.end(entry.change);
+          entry.change=r.species===entry.species?null:changeForm(entry.species,r.species,
+            entry.actor.root.scale.x/entry.base,r.scale,false);
+          if(entry.change)warmNext(entry,r.species);
+          else cancelWarm(entry);
+        }
         const interval=clamp((stamp-entry.stamp)*.001,.04,3);
         delta.set(r.x,r.y,r.z).sub(entry.at);
         if(interval>=2||delta.length()>(npc?3:10)+interval*(npc?5:32)){
@@ -215,23 +341,30 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
           entry.actor.root.position.set(r.x,r.y,r.z);entry.velocity.setScalar(0);
         }else{
           delta.divideScalar(interval).clampLength(0,npc?4.2:26);
-          entry.velocity.lerp(delta,delta.lengthSq()<.007?1:.78);
+          // Catch replies may arrive just after a tick. Do not amplify the
+          // short inter-packet interval into a one-frame speed spike.
+          entry.velocity.lerp(delta,delta.lengthSq()<.007?1:damp(npc?6.8:8.5,interval));
         }
         entry.at.set(r.x,r.y,r.z);entry.stamp=stamp;
         entry.interval=mix(entry.interval,interval,.44);
         entry.yaw=yaw;entry.pitch=pitch;entry.scale=r.scale;
       }
-      entry.value=Number.isFinite(r.value)?r.value:10;
+      if(!npc&&Number.isSafeInteger(r.bite)&&r.bite!==entry.bite){
+        entry.bite=r.bite;entry.biteAge=0;
+      }
+      if(!npc&&r.species===11&&Number.isSafeInteger(r.pulse)&&r.pulse!==entry.pulse){
+        entry.pulse=r.pulse;entry.pulseAt=stamp;
+        onRemotePulse({x:r.x,y:r.y,z:r.z},r.scale,yaw,pitch);
+      }
+      entry.value=Number.isFinite(r.value)?r.value:6;
       entry.clear=!npc||openWater(r.x,r.y,r.z);
       entry.actor.root.visible=entry.clear;
     }
-    for(const [id,entry] of group)if(!alive.has(id)){
-      retire(entry);group.delete(id);
-    }
   }
   function animateActor(entry,dt,t,stamp){
-    const {actor,npc,at,velocity,scale}=entry,r=actor.root;
     if(!entry.clear)return;
+    if(entry.change)advanceRemote(entry,dt);
+    const {actor,npc,at,velocity,state}=entry,r=actor.root;
     const age=Math.max(0,(stamp-entry.stamp)*.001);
     const predict=Math.min(age+.035,clamp(entry.interval*.88,.12,.31));
     targetPos.copy(at).addScaledVector(velocity,predict);
@@ -240,37 +373,83 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
     const diff=unit(entry.yaw-r.rotation.y),turn=diff*damp(12,dt);
     r.rotation.y+=turn;
     entry.turn=mix(entry.turn,clamp(turn/Math.max(.005,dt),-2.6,2.6),damp(8,dt));
-    r.rotation.z=-.13*entry.turn;
+    entry.startle=Math.max(0,entry.startle-dt);
+    const flinch=entry.startle>0?Math.sin(Math.PI*entry.startle/.32):0;
+    r.rotation.z=-.13*entry.turn+flinch*.28;
     r.rotation.x=mix(r.rotation.x,-entry.pitch,damp(12,dt));
+    const scale=entry.change&&!entry.change.swapped?entry.change.oldScale:entry.scale;
     r.scale.setScalar(mix(r.scale.x,entry.base*scale,damp(6,dt)));
     entry.speed=mix(entry.speed,clamp(oldPos.distanceTo(r.position)/Math.max(.005,dt),0,npc?4:25),damp(9,dt));
-    actor.update(dt,Math.max(npc?.36:0,entry.speed),t+entry.phase,{
-      pitch:-r.rotation.x,turn:entry.turn,outOfWater:r.position.y>.1
-    });
+    state.pitch=-r.rotation.x;state.turn=entry.turn+flinch*.93;state.outOfWater=r.position.y>.1;
+    state.reverse=entry.species===11&&(velocity.x*Math.sin(entry.yaw)+velocity.z*Math.cos(entry.yaw)<-.12);
+    state.charge=entry.species===11&&Number.isFinite(entry.pulseAt)?clamp(1-(stamp-entry.pulseAt)/400,0,1):0;
+    state.bite=gulp(entry.biteAge);entry.biteAge+=dt;
+    actor.update(dt,Math.max(npc?.36:0,entry.speed)+flinch*1.35,t+entry.phase,state);
+    if(entry.change)flow.draw(entry.change,r);
   }
-  function capture(entry){
-    if(!entry)return;
+
+  // Only a server-awarded meal enters this list. While waiting for the
+  // reply the target flicks its tail but stays selectable and in its shoal.
+  const ease=(a,b,x)=>{const u=clamp((x-a)/(b-a),0,1);return u*u*(3-2*u);};
+  function gulp(a){
+    if(a>.61)return 0;
+    return ease(0,.115,a)*(1-ease(.238,.44,a))+.21*ease(.44,.50,a)*(1-ease(.50,.61,a));
+  }
+  function jaw(){return visiting?gulp(visiting.gulpAge):0;}
+  function capture(entry,gain){
+    visiting.gulpAge=0;
+    if(!entry){onCatch(gain);return;}
     prey.delete(entry.id);
-    entry.origin=entry.actor.root.position.clone();
-    entry.age=0;
+    if(entry===focused)focused=null;
+    const r=entry.actor.root,hunter=readActor?.()?.root;
+    readMouth(mouth);
+    if(!entry.clear||mouth.distanceToSquared(r.position)>144){
+      retire(entry);onCatch(gain);return;
+    }
+    entry.origin.copy(r.position);entry.tilt.copy(r.quaternion);
+    entry.age=0;entry.gain=gain;
+    entry.length=species[entry.species].length*entry.scale;
+    entry.size=r.scale.x;
+    // An off-axis catch sweeps around the cheek instead of clipping through
+    // it; the last few centimetres follow the real orientation of the lips.
+    delta.subVectors(entry.origin,mouth);
+    if(hunter)delta.applyQuaternion(curl.copy(hunter.quaternion).invert());
+    const side=entry.side=delta.x<0?-1:1;
+    const body=species[visiting.me.species].length*visiting.me.scale;
+    const arc=clamp(.16*delta.length(),.028,.48)+Math.min(.22*body,Math.max(0,-delta.z)*.49);
+    entry.arc.set(side*arc,.23*arc,0);
+    if(hunter)entry.arc.applyQuaternion(hunter.quaternion);
     caught.push(entry);
   }
   function animateCatch(dt,t){
     if(!caught.length)return;
+    const hunter=readActor?.()?.root;
     readMouth(mouth);
     for(let i=caught.length-1;i>=0;i--){
       const e=caught[i],r=e.actor.root;
       e.age+=dt;
-      const f=clamp(e.age/.31,0,1);
-      if(f>=1||mouth.distanceToSquared(e.origin)>85){
+      const a=e.age;
+      if(e.gain>0&&a>=.174){onCatch(e.gain);e.gain=0;}
+      if(a>=.53||mouth.distanceToSquared(e.origin)>400){
+        if(e.gain>0)onCatch(e.gain);
         retire(e);caught.splice(i,1);continue;
       }
-      r.position.lerpVectors(e.origin,mouth,1-(1-f)**3);
-      r.scale.setScalar(e.base*e.scale*(1-f*f));
-      e.actor.update(dt,1.4,t+e.phase,{turn:.3,pitch:0});
+      const take=ease(0,.277,a),swallow=ease(.172,.522,a),grip=1-swallow;
+      const beat=Math.sin(Math.PI*take);
+      hook.set(.095*e.side,-.034,.39-.51*swallow).multiplyScalar(e.length);
+      curl.setFromEuler(angles.set(-.12,Math.PI+e.side*.22,e.side*(.77+.22*Math.sin(a*23)*grip),"YXZ"));
+      if(hunter){hook.applyQuaternion(hunter.quaternion);curl.premultiply(hunter.quaternion);}
+      tip.copy(mouth).add(hook);
+      r.position.lerpVectors(e.origin,tip,take).addScaledVector(e.arc,beat);
+      r.quaternion.copy(e.tilt).slerp(curl,take);
+      const shrink=e.size*grip,fold=1-.48*ease(.105,.36,a);
+      r.scale.set(shrink*fold,shrink*fold,shrink);
+      e.state.pitch=-r.rotation.x;e.state.turn=e.side*(.6+1.2*beat)*grip;
+      e.actor.update(dt,1.92*grip,t+e.phase,e.state);
     }
   }
-  function selectTarget(pose){
+  function selectTarget(pose,confirm=false){
+    const stamp=now();
     const run=visiting;
     if(!run||run.losses)return null;
     from.set(pose.x,pose.y,pose.z);
@@ -281,6 +460,17 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
       if(!entry.clear)continue;
       delta.copy(entry.actor.root.position).sub(from);
       const distance=delta.length(),front=aim.dot(delta)/Math.max(.001,distance);
+      if(run.me.species===11&&distance<=run.me.reach&&clearPulse){
+        // Re-use very recent, stationary line-of-sight probes for the guide;
+        // gameplay always re-checks the exact path on the actual keypress.
+        const end=entry.actor.root.position;
+        if(confirm||stamp-entry.checkAt>75||entry.checkEye.distanceToSquared(from)>.014||
+           entry.checkEnd.distanceToSquared(end)>.014){
+          entry.pathClear=clearPulse(from,end);entry.checkAt=stamp;
+          entry.checkEye.copy(from);entry.checkEnd.copy(end);
+        }
+        if(!entry.pathClear)continue;
+      }
       entry.distance=distance;
       // In reach beats far away. Prefer the reticle, with a small sticky
       // margin so equally near members of a shoal don't flicker on aim.
@@ -297,7 +487,7 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
       const r=entry.actor.root;
       projected.copy(r.position);
       const d=camera.position.distanceTo(projected);
-      projected.y+=.07+species[entry.species].length*entry.scale*.22;
+      projected.y+=.07+species[entry.species].length*r.scale.x/entry.base*.22;
       projected.project(camera);
       const x=(1+projected.x)*w*.5,y=(1-projected.y)*h*.5-10;
       const hidden=d>66||projected.z>1||projected.z<-1||x<24||x>w-24||y<20||y>h-8;
@@ -324,28 +514,44 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
     const angle=edge?Math.atan2(dy,dx):Math.PI/2;
     let x=w/2+dx,y=h/2+dy-(edge?0:clamp(.028*h+14,24,46));
     if(y<Math.min(158,h*.4)&&x<Math.min(326,w*.6))y=Math.min(158,h*.4);
-    display.mark(focused,focused.distance<=run.me.reach&&stamp>=run.readyAt,x,Math.max(28,y),angle);
+    display.mark(focused,ready(run,stamp)&&focused.distance<=run.me.reach,x,Math.max(28,y),angle);
   }
   function frame(dt,time){
     if(!visiting)return;
     const stamp=now();
     for(const group of [players,prey])for(const entry of group.values())animateActor(entry,dt,time,stamp);
-    animateCatch(dt,time);
-    if(!visiting.paused)labels(stamp);
+    if(!visiting.paused){
+      visiting.gulpAge+=dt;
+      animateCatch(dt,time);
+      advanceLocal(visiting,dt);
+      labels(stamp);
+    }
   }
   function ingest(run,result,action,pose=null){
     const stamp=now(),me=result.me,old=run.me;
     if(action==="join"){
       run.visit=me.visit;run.seq=0;
-      if(old)removeAll();
+      if(old){
+        // Reconnects are replacement snapshots, not another level-up.
+        const previous=run.change&&!run.change.swapped?run.change.from:old.species;
+        removeAll();
+        if(previous!==me.species)onStage?.(me,takeWarm(run,me.species));
+        else cancelWarm(run);
+      }
+      run.change=null;run.queued=null;run.gulpAge=2;
     }
     run.me=me;run.losses=0;run.lastReply=stamp;
     run.online=Number.isSafeInteger(result.online)?Math.max(1,result.online):result.players.length+1;
     if(action==="bite"&&Number.isFinite(result.gain)&&result.gain>0){
       const eaten=prey.get(result.ate);
-      capture(eaten);
-      onCatch(result.gain);
+      capture(eaten,result.gain);
     }else if(action==="bite"&&!run.paused)ui.actionFeedback("Добыча ускользнула",840);
+    if(action==="join")warmNext(run);
+    else if(old&&me.species!==old.species&&onStage){
+      flow.end(run.change);
+      run.change=changeForm(old.species,me.species,old.scale,me.scale,true);
+      run.queued=null;
+    }
     if(old)onState(me,old,pose);
     syncActors(players,result.players,stamp,me);
     syncActors(prey,result.prey,stamp,me);
@@ -369,6 +575,7 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
       if(action==="bite")payload.preyId=queued.id;
     }
     const ctrl=run.inFlight=new AbortController();
+    run.claiming=action==="bite";
     try{
       const result=await request(payload,ctrl);
       if(visiting!==run){
@@ -388,7 +595,7 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
       run.queued=null;
       display.progress(run.me,run.online,true);
     }finally{
-      run.inFlight=null;
+      run.inFlight=null;run.claiming=false;
       if(visiting===run){
         // Only one request in flight. Missed frames or a slow link cannot
         // produce a burst of old positions behind the newest one.
@@ -403,6 +610,7 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
     const ctrl=pending=new AbortController();
     try{
       display.pending.showModal();
+      flow.warm();
       const result=await request({a:"join",session},ctrl);
       if(ctrl!==pending||ctrl.signal.aborted){depart(session,result.me.visit);return false;}
       const run=visiting={session,seq:0,readyAt:0,losses:0,paused:false};
@@ -420,17 +628,22 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
       }
     }
   }
+  function ready(run,stamp){
+    return !run.paused&&stamp>=run.readyAt&&!run.queued&&!run.claiming&&(!run.change||run.change.swapped);
+  }
   function bite(){
     const run=visiting,stamp=now();
-    if(!run||run.paused||stamp<run.readyAt||run.queued)return;
+    if(!run||!ready(run,stamp))return;
     if(run.losses||stamp-run.lastReply>5500){
       ui.actionFeedback("Восстанавливаем связь…",1000);return;
     }
-    const target=selectTarget(readPose());
+    const target=selectTarget(readPose(),true);
     if(!target||target.distance>run.me.reach){ui.actionFeedback("Подплыви ближе к добыче",720);return;}
-    run.readyAt=stamp+580;
+    run.readyAt=stamp+(run.me.species===11?2800:580);
+    target.startle=.32;
     run.queued={id:target.id,time:stamp};
     schedule(run,0);
+    if(run.me.species===11)return target.actor.root.position.clone();
   }
   function setView(view){
     if(!visiting)return;
@@ -443,7 +656,7 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
     const run=visiting;
     if(!run)return;
     visiting=null;
-    clearTimeout(run.timer);run.inFlight?.abort();
+    clearTimeout(run.timer);run.inFlight?.abort();cancelWarm(run);
     depart(run.session,run.visit);
     removeAll();display.active(false);
   }
@@ -458,10 +671,17 @@ export function makeEvolution({T,scene,camera,species,makeFish,makeSchoolFish,ui
     const {xp,rating,level,species,scale,reach}=me;
     return {online,xp,rating,level,species,scale,reach,seq,losses,paused,
       players:visible(players),prey:visible(prey),targetId:focused?.id??null,
-      canBite:!paused&&!losses&&!!focused&&focused.distance<=reach&&now()>=visiting.readyAt};
+      canBite:ready(visiting,now())&&!losses&&!!focused&&focused.distance<=reach,
+      swallowing:caught.length,jaw:jaw(),nextReady:!!visiting.warm?.actor,
+      transforming:visiting.change?{from:visiting.change.from,to:visiting.change.to,
+        age:visiting.change.age,swapped:visiting.change.swapped}:null,
+      remoteFlows:Array.from(players.values()).filter(e=>e.change).length};
   }
-  return {join,leave,bite,setView,frame,inspect,
-    get scale(){return visiting?.me.scale??1;},
+  return {join,leave,bite,jaw,setView,frame,inspect,
+    get scale(){
+      const c=visiting?.change;
+      return c&&!c.swapped?c.oldScale:visiting?.me.scale??1;
+    },
     get online(){return visiting?.online??0;},
     get busy(){return !!(pending||visiting);}
   };

@@ -7,8 +7,8 @@
 <meta name="description" content="Расти от кузовка до китовой акулы в общем океане. Исследуй риф в одиночку или пригласи друга по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=31">
-<link rel="stylesheet" href="./profile.css?v=31">
+<link rel="stylesheet" href="./style.css?v=32">
+<link rel="stylesheet" href="./profile.css?v=32">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -143,7 +143,7 @@
       <form id="joinForm" autocomplete="off">
         <label class="section-label" for="roomInput">Или введи код друга</label>
         <div class="code-entry">
-          <input id="roomInput" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" translate="no" placeholder="F31-XXXXXXXX" maxlength="24" inputmode="text" enterkeyhint="go">
+          <input id="roomInput" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" translate="no" placeholder="F32-XXXXXXXX" maxlength="24" inputmode="text" enterkeyhint="go">
           <button class="submit" type="submit" id="join" aria-label="Подключиться по коду"><svg class="icon"><use href="#next"/></svg></button>
         </div>
       </form>
@@ -242,7 +242,11 @@
       <div id="stick" role="group" aria-label="Двигай джойстик, чтобы плыть"><span></span></div>
       <div class="float-actions">
         <button type="button" id="stirBtn" aria-label="Взворошить песок" title="Взворошить песок"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M5 16c1.5-3.5 4.6-5.5 6.4-4.3 2.4-3.2 6.4-2.7 7.7 3.9M10 7v.1M17 7v.1M7 10v.1"/></svg></button>
-        <button type="button" id="biteBtn" aria-label="Укусить" title="Укусить"><svg class="icon seek-tag" aria-hidden="true"><use href="#seekMark"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c2-4 6-5 10-4l6 4-5 2 5 4-6 4c-4 1-8 0-10-4m2-5 3 2-3 2m5-2 3 2"/></svg></button>
+        <button type="button" id="biteBtn" aria-label="Укусить" title="Укусить">
+          <svg class="icon seek-tag" aria-hidden="true"><use href="#seekMark"/></svg>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c2-4 6-5 10-4l6 4-5 2 5 4-6 4c-4 1-8 0-10-4m2-5 3 2-3 2m5-2 3 2"/></svg>
+          <svg class="icon spark-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>
+        </button>
       </div>
       <div class="touch-buttons">
         <button id="sprintBtn" type="button" data-key="ShiftLeft" aria-label="Ускорение"><svg class="icon"><use href="#sprint"/></svg></button>
@@ -331,23 +335,31 @@
     <p id="accountStatus" role="status" aria-live="polite" aria-atomic="true"></p>
     <footer class="acct-foot"><button type="button" id="editLobbyNick">Изменить ник в лобби</button></footer>
   </section>
-  <section role="tabpanel" id="leadersPane" aria-labelledby="leadersTab" hidden>
+  <section role="tabpanel" id="leadersPane" aria-labelledby="leadersTab" data-metric="xp" hidden>
     <div class="acct-heading">
       <h2>Лидеры</h2>
       <button type="button" id="leadersRefresh" class="tool round" aria-label="Обновить список" title="Обновить список">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M4 10a8 8 0 0 1 15.7-1M20 14a8 8 0 0 1-15.7 1"/></svg>
       </button>
     </div>
-    <p class="acct-note">Топ-100 по времени в игре.</p>
+    <div class="acct-metrics" role="group" aria-label="Выбрать рейтинг">
+      <button type="button" id="leadersXp" data-metric="xp" aria-pressed="true" aria-controls="leaderScroll">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 15 9-6 9 6M3 21l9-6 9 6M3 9l9-6 9 6"/></svg>По XP
+      </button>
+      <button type="button" id="leadersTime" data-metric="time" aria-pressed="false" aria-controls="leaderScroll">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>По времени
+      </button>
+    </div>
+    <p class="acct-note" id="leaderTitle">Топ-100 по опыту в «Эволюции»</p>
     <div id="myPlace" hidden></div>
     <p id="leadersStatus" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="leaderScroll" role="region" aria-label="Рейтинг игроков" tabindex="0" hidden>
-      <table aria-label="Время в игре" class="acct-table">
-        <thead><tr><th scope="col" aria-label="Место">№</th><th scope="col">Игрок</th><th scope="col">В игре</th></tr></thead>
+      <table aria-labelledby="leaderTitle" class="acct-table">
+        <thead><tr><th scope="col" aria-label="Место">№</th><th scope="col">Игрок</th><th scope="col" id="leaderValue" aria-sort="descending">Опыт</th></tr></thead>
         <tbody id="leaderRows"></tbody>
       </table>
     </div>
-    <p class="reef-fine">Засчитывается игра во всех режимах после входа в профиль. Пауза и время в меню не учитываются.</p>
+    <p class="reef-fine" id="leaderNote">Учитывается весь накопленный опыт, а не только XP текущего уровня.</p>
   </section>
 </dialog>
 
@@ -360,7 +372,7 @@
     <div><dt>Нырнуть</dt><dd><kbd>C</kbd> или <kbd>Ctrl</kbd></dd></div>
     <div><dt>Ускориться за счёт энергии</dt><dd><kbd>Shift</kbd></dd></div>
     <div><dt>Взворошить песок возле дна</dt><dd><kbd>F</kbd></dd></div>
-    <div><dt>Укусить рыбу или риф</dt><dd><kbd>ЛКМ</kbd> или <kbd>X</kbd></dd></div>
+    <div><dt>Укусить или дать разряд</dt><dd><kbd>ЛКМ</kbd> или <kbd>X</kbd></dd></div>
     <div><dt>Осмотреться</dt><dd>Мышь · Esc возвращает курсор</dd></div>
     <div><dt>Приблизить / отдалить</dt><dd>Колесо мыши</dd></div>
     <div><dt>Прятки, способности, погода</dt><dd><kbd>Y</kbd></dd></div>
@@ -371,7 +383,7 @@
     <div><dt>Всплыть / нырнуть</dt><dd>Стрелки справа</dd></div>
     <div><dt>Ускориться</dt><dd><svg class="icon"><use href="#sprint"/></svg></dd></div>
     <div><dt>Осмотреться</dt><dd>Проведи по воде</dd></div>
-    <div><dt>Песок и укус</dt><dd>Две кнопки над стрелками</dd></div>
+    <div><dt>Песок и атака</dt><dd>Две кнопки над стрелками</dd></div>
     <div><dt>Прятки, способности, погода</dt><dd>Кнопка рядом с паузой</dd></div>
   </dl>
   <p>Для прыжка удерживай пробел при подъёме к поверхности. Рыба-попугай и кузовок также обгрызают риф. Размер, скорость и зрение своей рыбы можно менять и без лобби. Хозяин и админ могут менять погоду и давать способности другу.</p>
@@ -498,7 +510,7 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./update.mjs?v=31"></script>
-<script type="module" src="./main.mjs?v=31"></script>
+<script type="module" src="./update.mjs?v=32"></script>
+<script type="module" src="./main.mjs?v=32"></script>
 </body>
 </html>

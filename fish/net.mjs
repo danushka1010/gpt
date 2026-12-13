@@ -1,4 +1,4 @@
-import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=31";
+import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=32";
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/room";
 const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, MAKO_TAG=0xf00000, WHALE_TAG=0xc00000, SAIL_TAG=0xb00000, ACTION_MASK=15;
@@ -99,9 +99,10 @@ function decode(v){
     !Array.isArray(v.p)||v.p.length!==3||!v.p.every(a=>valid(a,-64,64))||
     !valid(v.y,-10,10)||!valid(v.g,1,2)||!valid(v.s,0,16)||typeof v.a!=="boolean")return null;
   // One additional model without changing the relay's accepted pose shape.
-  const stamp=parseInt(v.l[1].slice(1),16),tag=stamp>>>20,extended=tag>=7&&tag<=10;
+  const stamp=parseInt(v.l[1].slice(1),16),tag=stamp>>>20,extended=tag>=6&&tag<=10;
+  const eel=tag===13||tag===6;
   const mako=tag===(MAKO_TAG>>>20)||tag===9,whale=tag===(WHALE_TAG>>>20)||tag===8,sail=tag===(SAIL_TAG>>>20)||tag===7;
-  const withActions=tag===(TIME_TAG>>>20)||extended||mako||whale||sail,sectorized=withActions||tag===13;
+  const withActions=tag===(TIME_TAG>>>20)||extended||mako||whale||sail||eel,sectorized=withActions;
   const action=withActions?stamp&ACTION_MASK:0;
   if(!sectorized&&v.l[0]!==sign)return null;
   const meta=decodeMeta(v.l[2],sectorized);
@@ -110,7 +111,7 @@ function decode(v){
     pp[0]+=((packed>>>12)-SECTOR_BIAS)*SECTOR_SIZE;
     pp[2]+=((packed&4095)-SECTOR_BIAS)*SECTOR_SIZE;
   }
-  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:extended?v.s*3.25:sail?v.s/.60:whale?v.s*1.25:v.s,extended,species:sail?10:whale?9:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
+  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:extended?v.s*3.25:sail?v.s/.60:whale?v.s*1.25:v.s,extended,species:eel?11:sail?10:whale?9:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
     stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3,growth:noteGrowth(meta),powers:notePowers(meta),...lifeFrom(meta)};
 }
 function encode(x,clock,m=null){
@@ -125,8 +126,8 @@ function encode(x,clock,m=null){
   const basic=x.species===10?.60:x.species===9?.8:1;
   const standard=x.species===10?25.7:x.species===9?16.2:x.species===8?15.7:x.species===4?14.1:11.2;
   const fast=x.speed>standard||x.speed*basic>16;
-  const tag=fast?(x.species===10?7:x.species===9?8:x.species===8?9:10)<<20
-       :(x.species===10?SAIL_TAG:x.species===9?WHALE_TAG:x.species===8?MAKO_TAG:TIME_TAG);
+  const tag=fast?(x.species===11?6:x.species===10?7:x.species===9?8:x.species===8?9:10)<<20
+       :(x.species===11?0xd00000:x.species===10?SAIL_TAG:x.species===9?WHALE_TAG:x.species===8?MAKO_TAG:TIME_TAG);
   const v={k:"pose",p:local.map(n=>Math.round((n/WORLD_SCALE)*100)/100),y:unitAngle(x.yaw),g:1.5+bound(x.pitch,-Math.PI/2,Math.PI/2)/Math.PI,
     // Reuse the established 0–16 speed field, reserving new pose tags for bursts.
     s:bound(x.speed*(fast?1/3.25:basic),0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex(tag|(Math.floor(clock)&(WRAP-1)&~ACTION_MASK)|actions),encodeMeta(x,m??{i:31,value:0,weather:0}),(x.species>=8?0:bound(x.species|0,0,7)&3),0,0,0]};
@@ -263,7 +264,7 @@ const hideReceipt=(id,digest)=>HIDE_ACK+id+((digest&1)<<8);
 function hidePacket(cfg,now){
   const {roundId,hider,species,x,z,startAt}=cfg??{};
   if(!Number.isInteger(roundId)||roundId<1||roundId>255||(hider!=="host"&&hider!=="guest")||
-     !Number.isInteger(species)||species<0||species>10||!valid(x,-POSITION_LIMIT,POSITION_LIMIT)||
+     !Number.isInteger(species)||species<0||species>11||!valid(x,-POSITION_LIMIT,POSITION_LIMIT)||
      !valid(z,-POSITION_LIMIT,POSITION_LIMIT)||!valid(startAt,Math.max(0,now-1),now+30))return null;
   const X=Math.round(x*32)+0x2000000,Z=Math.round(z*32)+0x2000000,T=Math.round(startAt*62.5);
   const words=[X&4095,(X>>>12)&4095,Z&4095,(Z>>>12)&4095,(X>>>24)|((Z>>>24)<<2)|((T&255)<<4),
@@ -292,7 +293,7 @@ function hideUnpack(parts,now){
   // Match the nearest local epoch, including rooms older than one wire cycle.
   const stamp=((w[4]>>>4)|((w[5]&255)<<8))*16;
   const startAt=(stamp+Math.round((now*1000-stamp)/WRAP)*WRAP)*.001;
-  if(!roundId||species>10||Math.max(Math.abs(x),Math.abs(z))>POSITION_LIMIT||!valid(startAt,now-300,now+32))return null;
+  if(!roundId||species>11||Math.max(Math.abs(x),Math.abs(z))>POSITION_LIMIT||!valid(startAt,now-300,now+32))return null;
   return {cfg:{roundId,hider,species,x,z,startAt},ack:hideReceipt(roundId,digest)};
 }
 function freshHide(){
@@ -675,7 +676,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
         if(a){
           a.growth=confirmedSize(v.scale?.peer);
           if(a.powers)a.powers.size=a.growth;
-          if(Number.isInteger(v.peerSpecies)&&v.peerSpecies>=0&&v.peerSpecies<=10)a.species=v.peerSpecies;
+          if(Number.isInteger(v.peerSpecies)&&v.peerSpecies>=0&&v.peerSpecies<=11)a.species=v.peerSpecies;
         }
         if(a&&(`${a.tick}/${a.active}`!==lastTick)){
           lastTick=`${a.tick}/${a.active}`;

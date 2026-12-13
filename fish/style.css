@@ -507,7 +507,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 #captureControl[hidden]{display:none}
 @media(pointer:fine){body[data-view=play] #scene{cursor:none}}
 
-#fishTabs{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:4px}
+#fishTabs{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
 #fishTabs .specimen{min-width:0;width:auto;padding-inline:1px}
 #fishTrait{color:#ffe5ad;font:500 clamp(10px,1.05vw,13px)/1.21 system-ui;margin-top:4px;max-width:100%;text-wrap:balance}
 #combatHud{position:absolute;bottom:max(var(--hud-v),env(safe-area-inset-bottom));right:max(var(--hud-h),env(safe-area-inset-right));width:clamp(118px,17vw,174px);color:#e1f5ee}
@@ -813,6 +813,15 @@ body[data-hide-hud] :is(.mission,#peer), body[data-hide-active] :is(#peerBadge,#
 #biteBtn:not(.seek-mode) .seek-tag,#biteBtn.seek-mode .icon:not(.seek-tag) { display:none; }
 #biteBtn.seek-mode { border-color:#c8caff; color:#e7edff; background:#3b4188bd; }
 #biteBtn.seek-mode .icon { width:28px; height:28px; }
+#biteBtn:not(.electric) .spark-icon,#biteBtn.electric:not(.seek-mode) .icon:not(.spark-icon){display:none}
+#biteBtn.electric:not(.seek-mode){position:relative;color:#eeebff;border-color:#bdc6ff;background:#3a3965ab}
+#biteBtn.electric[data-charging]:not(.seek-mode){color:#bab7d5;border-color:#717997}
+#biteBtn.electric[data-charging]:not(.seek-mode)::before{
+  content:"";position:absolute;inset:-2px;border-radius:50%;pointer-events:none;
+  background:conic-gradient(#d5dcff var(--charge-rim,0deg),transparent 0deg);
+  mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
+}
+#reefActionHint[data-spark]{font-variant-numeric:tabular-nums;color:#efeaff;border-color:#cfc4fa67;background:#191e40ab}
 #hideHud {
   position:absolute; top:var(--hud-v); left:max(var(--hud-h),env(safe-area-inset-left));
   min-width:min(230px,58vw); max-width:min(300px,calc(100vw - 138px));

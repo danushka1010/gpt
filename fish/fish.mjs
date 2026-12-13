@@ -2,6 +2,7 @@ import {dermisGLSL} from "./skin.mjs?v=25";
 // Reef fish. Measured in game metres; forward +Z, dorsal +Y.
 // One shared loft and albedo/relief map per species and LOD. The caller owns
 // the root transform; only the skin and fin membranes move in the shader.
+import {makeEel} from "./eel.mjs?v=32";
 import {makeMako} from "./predator.mjs?v=25";
 import {makeSailfish} from "./sailfish.mjs?v=25";
 import {makeWhaleShark} from "./whale.mjs?v=25";
@@ -17,7 +18,8 @@ export const FISH_SPECIES = Object.freeze([
   {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:.35, latin:'Ostracion cubicus'},
   {id:8, name:'Акула-мако', color:'#538cc5', length:4.80, latin:'Isurus oxyrinchus'},
   {id:9, name:'Китовая акула', color:'#7aa6b0', length:10, latin:'Rhincodon typus'},
-  {id:10, name:'Парусник', color:'#2fa8cf', length:3.20, latin:'Istiophorus platypterus'}
+  {id:10, name:'Парусник', color:'#2fa8cf', length:3.20, latin:'Istiophorus platypterus'},
+  {id:11, name:'Электрический угорь', color:'#daa45f', length:2.25, latin:'Electrophorus electricus'}
 ].map(Object.freeze));
 
 // Total rest length in authoring units, from the tip of the caudal fin
@@ -1621,6 +1623,7 @@ function spawn(T,value,small){
   if(id===8)return makeMako(T);
   if(id===9)return makeWhaleShark(T);
   if(id===10)return makeSailfish(T);
+  if(id===11)return makeEel(T,small);
   const entry=entryFor(T,id);
   entry.advance();
   const geoKey=small?'school':'hero',geometries=entry[geoKey]??=makeGeometry(T,id,small);
@@ -1652,9 +1655,9 @@ function bakeStrand(T,g,id){
   if(a.aSandPosition)return;
   const shark=id===4||id===8||id===9,side=!shark&&id!==5&&id!==7;
   // Measurements in the authoring frame (root and mesh scale are external).
-  const length=heroExtent[id]||[0,0,0,0,3.51,2.51,2.31,0,6.02,7.50,3.2][id];
-  const depth=[.219,.171,.276,.160,.234,.120,.267,.345,.640,.640,.129][id];
-  const high=[.35,.415,.36,.51,0,0,.355,0,0,0,.202][id];
+  const length=heroExtent[id]||[0,0,0,0,3.51,2.51,2.31,0,6.02,7.50,3.2,2.25][id];
+  const depth=[.219,.171,.276,.160,.234,.120,.267,.345,.640,.640,.129,.099][id];
+  const high=[.35,.415,.36,.51,0,0,.355,0,0,0,.202,.105][id];
   const pos=a.position.clone(),breathing=new Float32Array(pos.count);
   const contact=new T.BufferAttribute(new Float32Array(pos.count*4),4);
   const probes=[];
@@ -1709,7 +1712,7 @@ function bakeStrand(T,g,id){
       if(a.sailFold){
         y+=a.sailFold.getX(i)*.90;z+=a.sailFold.getY(i)*.90;
       }
-      const paired=id===10?a.sailWeight.getZ(i):a.aFishRig.getX(i);
+      const paired=id===10?a.sailWeight.getZ(i):id===11?a.eelRig.getZ(i):a.aFishRig.getX(i);
       if(paired){
         const hinge=depth*.90,beyond=max(0,ax-hinge);
         const range=depth*(s>0?.086:.27);

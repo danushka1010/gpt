@@ -97,6 +97,15 @@ export function makeBites(T, scene, reef) {
     return result;
   }
   let lastReef=null;
+  // Unlike a reef bite, a discharge is blocked by all solid surfaces,
+  // including rock, wood, sand and coral. The visual uses the same limit.
+  const axis=vec();
+  function pulseLimit(from,to){
+    axis.subVectors(to,from);
+    const length=axis.length();
+    if(length<.01)return null;
+    return trace(from,axis.divideScalar(length),length-.008)?.point??null;
+  }
   function pickReef(origin,direction,reach){
     const p=read(origin),d=unit(direction);
     if(!p||!d||!Number.isFinite(reach)||reach<=0)return null;
@@ -373,5 +382,5 @@ export function makeBites(T, scene, reef) {
     clear();scene.remove(root);flakes.dispose();stone.dispose();flakes.material.dispose();
     foamGeo.dispose();foam.material.dispose();
   }
-  return {pickReef,pickFish,impactReef,impactFish,update,clear,inspect,dispose,anatomy:makeAnatomy(T,trace)};
+  return {pickReef,pickFish,pulseLimit,impactReef,impactFish,update,clear,inspect,dispose,anatomy:makeAnatomy(T,trace)};
 }

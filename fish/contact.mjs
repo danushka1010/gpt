@@ -1,4 +1,4 @@
-import {fishRigScale} from "./fish.mjs?v=30";
+import {fishRigScale} from "./fish.mjs?v=32";
 // Solid core in local metres [forward +Z, coral radius, floor clearance,
 // lateral offset, up]. This is a movement envelope, NOT bite or camera range.
 // Keep the head and trunk; the animated tail, fins, ray wings, sail and bill
@@ -16,6 +16,9 @@ const profiles=[
   [[-1.24,.10,.12],[-.97,.13,.15],[-.67,.17,.19],[-.31,.19,.26],[.06,.20,.29],[.45,.20,.29],[.84,.20,.26],[1.20,.18,.21],[1.52,.13,.15],[1.74,.09,.09]],
   [[-2.06,.11,.14],[-1.77,.15,.18],[-1.42,.20,.25],[-1.02,.22,.32],[-.60,.23,.37],[-.15,.24,.39],[.32,.24,.39],[.79,.24,.38],[1.26,.24,.36],[1.73,.24,.34],[2.18,.24,.30],[2.58,.20,.23],[2.86,.13,.15]],
   [[-.78,.05,.07],[-.57,.06,.09],[-.36,.075,.11],[-.14,.085,.13],[.09,.09,.14],[.32,.085,.13],[.52,.07,.10],[.70,.055,.07]],
+  // Electric eel: the rear half tapers quickly. The long ribbon brushes
+  // coral without becoming a broad invisible fin-shaped collider.
+  [[-.73,.031,.045],[-.54,.042,.055],[-.34,.048,.061],[-.13,.055,.068],[.09,.062,.074],[.30,.069,.078],[.51,.075,.085],[.72,.079,.092],[.91,.074,.081],[1.06,.046,.056]],
 ];
 for(const sign of [-1,1]){
   for(const z of [-.1,.45,.94])profiles[8].push([z,.09,.14,sign*.18]);

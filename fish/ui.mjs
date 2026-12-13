@@ -1,7 +1,7 @@
-import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=31";
+import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=32";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
 
-// These five hand-drawn profile plates follow the mesh order in fish.mjs.
+// Hand-drawn profile plates follow the mesh order in fish.mjs.
 const species = [
   ["Рыба-клоун","Amphiprion ocellaris",`
     <path fill="#f18532" stroke="#382836" stroke-width="2.8" d="M27 21C31 9 51 10 56 15Q69 13 72 25L69 39Q59 49 51 46L29 45Z"/>
@@ -75,10 +75,19 @@ const species = [
     <path fill="url(#prism10)" stroke="#174768" stroke-width="1.3" d="M19 34Q51 22 71 25Q80 26 83 30L100 31L83 34Q54 43 19 37Z"/>
     <path fill="#e0f5eb" d="M22 35Q48 36 65 34L79 31L82 33Q49 43 23 37Z"/>
     <path fill="none" stroke="#3debfa" stroke-width="1.7" d="M41 29l-2 6m9-7l-2 7m9-8l-2 8m9-9l-2 8m9-8l-2 7"/>
-    <circle cx="76" cy="29" r="1.65" fill="#172744"/>`]
+    <circle cx="76" cy="29" r="1.65" fill="#172744"/>`],
+  ["Электрический угорь","Electrophorus electricus",`
+    <path fill="#ac714e" d="M6 18C11 37 24 48 39 44S61 35 78 36L86 29C60 28 46 39 32 38S13 32 6 18Z"/>
+    <path fill="none" stroke="#e2ab73" stroke-width=".92" d="M17 34l2 4m3-2 2 5m3-3 2 5m3-5 2 6m2-7 2 6m2-7 2 6m2-7 2 6m2-8 2 6m2-8 2 6m2-7 2 6m2-7 2 6m2-7 2 6m2-7 2 6"/>
+    <path fill="url(#prism11)" stroke="#b3ae94" stroke-width="1.5" d="M5 14C11 29 21 37 35 32C52 26 57 14 80 15Q97 16 97 25Q97 32 86 32C56 31 47 41 32 41Q11 42 5 14Z"/>
+    <path fill="#f0af63" d="M43 36C59 29 72 24 97 25Q96 32 86 32Q63 31 43 36Z"/>
+    <path fill="none" stroke="#dfa970" stroke-width="1.6" stroke-dasharray="1.4 3" stroke-linecap="round" d="M34 36Q56 28 69 23L80 21"/>
+    <path fill="#b88359" stroke="#3e3330" stroke-width="1.3" d="M78 25Q69 21 66 28Q71 33 78 25Z"/>
+    <path fill="none" stroke="#4d3833" stroke-width="1.2" d="M86 26Q91 28 97 25"/>
+    <circle cx="88" cy="21.8" r="2.35" fill="#181718" stroke="#d1ad76" stroke-width=".95"/><circle cx="88.6" cy="21.2" r=".74" fill="white"/>`]
 ];
-const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"],["#3c6574","#789e9f"],["#174578","#449ac4"]];
-const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Быстрая охотница","Питается планктоном","Самый быстрый · складывает парус"];
+const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"],["#3c6574","#789e9f"],["#174578","#449ac4"],["#363230","#9f7e57"]];
+const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Быстрая охотница","Питается планктоном","Самый быстрый · складывает парус","Разряд до 3 м · перезарядка 2,8 с"];
 const $=id=>document.getElementById(id);
 const setText=(id,value)=>{
   if(value===undefined || value===null) return;
@@ -333,7 +342,7 @@ export function createUI(callbacks={}) {
     for(const el of hideLocks)el.inert=running;
     bite.classList.toggle("seek-mode",tag);
     bite.disabled=running&&(!seeker||s.phase!=="seek");
-    bite.title=tag?"Поймать рыбу":"Укусить";
+    bite.title=tag?"Поймать рыбу":active===11&&!running?"Дать разряд":"Укусить";
     bite.setAttribute("aria-label",bite.title);
     $("stirBtn").disabled=running&&(ready||!!blind||s.phase==="end");
     hidePanel.hidden=!s.connected;
@@ -426,6 +435,11 @@ export function createUI(callbacks={}) {
     const i=Number(index);
     if(!species[i] || i===active) return;
     active=i;
+    const bite=$("biteBtn");
+    bite.classList.toggle("electric",i===11);
+    bite.removeAttribute("data-charging");
+    bite.title=i===11?"Дать разряд":"Укусить";
+    bite.setAttribute("aria-label",bite.title);
     setText("species",species[i][0]);
     setText("latin",species[i][1]);setText("fishTrait",traits[i]);writeFishStats(i);
     Array.from($("fishTabs").children).forEach((button,n)=>button.setAttribute("aria-pressed",String(n===i)));
@@ -467,7 +481,7 @@ export function createUI(callbacks={}) {
     setText("waitLabel",state==="connecting"?"Подключение…":role==="guest"?"Ждём ведущего":"Ждём друга");
     if(state==="error" && (view==="play" || view==="pause")) notify(text);
   }
-  function setStatus({depth,speed,habitat,score,total,peer,goal,quality,sound:audio,health=null,energy=100,boosting=false,recharging=false,filter=false,canStir=false,canChew=false}={}){
+  function setStatus({depth,speed,habitat,score,total,peer,goal,quality,sound:audio,health=null,energy=100,boosting=false,recharging=false,filter=false,canStir=false,canChew=false,sparkWait=null}={}){
     $("combatHud").hidden=health==null;
     if(health!=null){
       $("healthFill").value=health;setText("healthNumber",health);
@@ -477,7 +491,11 @@ export function createUI(callbacks={}) {
     }
     else delete $("hud").dataset.life;
     $("stirBtn").classList.toggle("ready",!!canStir);
-    setText("reefActionHint",canStir?"F · Взворошить песок":filter?"ЛКМ · Фильтровать воду":canChew?"ЛКМ · Укусить / обгрызть риф":"ЛКМ · Укусить");
+    $("reefActionHint").toggleAttribute("data-spark",sparkWait!=null);
+    $("biteBtn").toggleAttribute("data-charging",sparkWait>0);
+    if(sparkWait>0)$("biteBtn").style.setProperty("--charge-rim",Math.round((1-sparkWait/2.8)*360)+"deg");
+    const spark=sparkWait>0?"Разряд через "+metric(sparkWait)+" с":"ЛКМ / X · Разряд";
+    setText("reefActionHint",sparkWait!=null?spark:canStir?"F · Взворошить песок":filter?"ЛКМ · Фильтровать воду":canChew?"ЛКМ · Укусить / обгрызть риф":"ЛКМ · Укусить");
     if(depth!=null){
       setText("depth",metric(depth));
       $("hud").dataset.depth=depth>=55?"deep":depth>=23?"slope":"shelf";
