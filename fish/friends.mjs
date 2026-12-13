@@ -1,5 +1,7 @@
+import {createLobbyInvites} from "./lobby-invites.mjs?v=45";
 const maybeKey=v=>typeof v==="string"&&/^[a-f0-9]{32}$/.test(v);
 const groups=["friends","incoming","outgoing"];
+const views=[...groups,"lobby"];
 const info={
   invalid_nick:"Укажи полный публичный ник: от 2 до 18 символов.",
   friend_not_found:"Такого публичного ника не найдено. Проверь написание.",
@@ -17,8 +19,8 @@ const info={
 };
 const emptyText={
   friends:["Пока никого","Введи точный ник друга и дождись, пока он примет заявку."],
-  incoming:["Нет входящих заявок","Здесь появятся приглашения от других игроков."],
-  outgoing:["Нет отправленных заявок","Здесь можно посмотреть и отменить свои приглашения."]
+  incoming:["Нет входящих заявок","Здесь появятся заявки в друзья от других игроков."],
+  outgoing:["Нет отправленных заявок","Здесь можно посмотреть и отозвать заявки в друзья."]
 };
 const saved={
   send:"Заявка отправлена. Друг появится в списке после подтверждения.",
@@ -46,7 +48,10 @@ function readRoster(data){
   return answer;
 }
 
-export function createFriendsPane({request,session,current,openAccount,expired}){
+export function createFriendsPane({
+  request,session,current,openAccount,expired,canOpenAccount,inviteEligible,
+  canAcceptLobbyInvite,onPrepareLobbyInvite,onAcceptLobbyInvite,onLobbyInviteSent,protocol
+}){
   const pane=document.getElementById("friendsPane"),$=id=>document.getElementById(id);
   const account=$("friendSignin"),guest=$("friendGuest"),content=$("friendMember");
   const form=$("friendForm"),input=$("friendNick"),send=$("sendFriend"),refresh=$("friendRefresh");
@@ -57,24 +62,48 @@ export function createFriendsPane({request,session,current,openAccount,expired})
     status.textContent=text;status.toggleAttribute("data-error",warning);
   }
   const member=()=>Boolean(session()&&current());
+  const lobbyInvites=createLobbyInvites({
+    request,session,current,eligible:inviteEligible,canAccept:canAcceptLobbyInvite,
+    prepare:onPrepareLobbyInvite,onAccept:onAcceptLobbyInvite,onSent:onLobbyInviteSent,
+    onExpired:expired,onChange:()=>{paintFilters();controls();},onOpen:()=>select("lobby"),
+    message,protocol
+  });
   function controls(){
     if(busy)pane.setAttribute("aria-busy","true");else pane.removeAttribute("aria-busy");
     [guest.hidden,content.hidden]=[member(),!member()];
     refresh.hidden=!member();
-    refresh.disabled=send.disabled=busy;
+    const accountHere=canOpenAccount();
+    account.hidden=!accountHere;
+    guest.querySelector("p").textContent=accountHere
+      ?"Войди в профиль, чтобы отправлять заявки в друзья и приглашения в лобби."
+      :"Для приглашений войди в профиль из главного меню.";
+    refresh.disabled=busy||lobbyInvites.busy();
+    send.disabled=busy;
     input.readOnly=busy;
-    for(const b of list.querySelectorAll("button"))b.disabled=busy;
+    for(const b of list.querySelectorAll("button"))
+      b.disabled=busy||(b.hasAttribute("data-lobby-send")&&lobbyInvites.busy());
   }
   function button(name,work,strong=false){
     const b=el("button",strong?"friend-action friend-primary":"friend-action",name);
     b.type="button";b.addEventListener("click",work);return b;
   }
-  function render(){
+  function paintFilters(){
     for(const b of filters){
-      const g=b.dataset.friendGroup,n=roster?.[g].length??0;
+      const g=b.dataset.friendGroup,n=g==="lobby"?lobbyInvites.count():roster?.[g]?.length??0;
       b.setAttribute("aria-pressed",String(g===tab));
       b.querySelector("span").textContent=String(n);
       b.querySelector("span").hidden=!n;
+    }
+  }
+  function render(){
+    paintFilters();
+    list.hidden=tab==="lobby";
+    form.hidden=tab==="lobby";
+    lobbyInvites.show(active&&tab==="lobby");
+    if(tab==="lobby"){
+      empty.hidden=true;
+      controls();
+      return;
     }
     const items=roster?.[tab]??[],bio=emptyText[tab];
     empty.hidden=Boolean(items.length)||busy&&!roster;
@@ -90,9 +119,13 @@ export function createFriendsPane({request,session,current,openAccount,expired})
         actions.append(button("Принять",()=>run("accept",row.key),true),
           button("Отклонить",()=>run("reject",row.key)));
       }else if(tab==="outgoing")actions.append(button("Отозвать",()=>run("cancel",row.key)));
-      else if(confirm!==row.key)actions.append(button("Удалить",()=>{
-        confirm=row.key;render();list.querySelector("[data-confirm-cancel]")?.focus({preventScroll:true});
-      }));
+      else if(confirm!==row.key){
+        const invite=button("Пригласить в лобби",()=>lobbyInvites.send(row),true);
+        invite.dataset.lobbySend="";
+        actions.append(invite,button("Удалить",()=>{
+          confirm=row.key;render();list.querySelector("[data-confirm-cancel]")?.focus({preventScroll:true});
+        }));
+      }
       else {
         const keep=button("Отмена",()=>{
           confirm=null;render();list.querySelector('[data-relation="'+row.key+'"] button')?.focus({preventScroll:true});
@@ -105,7 +138,7 @@ export function createFriendsPane({request,session,current,openAccount,expired})
     list.replaceChildren(...entries);
     controls();
   }
-  function select(next){if(!groups.includes(next)||next===tab)return;tab=next;confirm=null;render();}
+  function select(next){if(!views.includes(next)||next===tab)return;tab=next;confirm=null;message();render();}
   async function run(op,key=null){
     const token=session();
     if(!active||!member()||busy||!token)return;
@@ -156,6 +189,7 @@ export function createFriendsPane({request,session,current,openAccount,expired})
   }
   function identityChanged(){
     const key=member()?session():"";
+    lobbyInvites.update();
     if(key===owned){controls();return;}
     owned=key;clear();
     if(active&&key)run("list");
@@ -168,7 +202,10 @@ export function createFriendsPane({request,session,current,openAccount,expired})
   for(const b of filters)b.addEventListener("click",()=>select(b.dataset.friendGroup));
   input.addEventListener("input",()=>{input.removeAttribute("aria-invalid");if(!busy)message();});
   form.addEventListener("submit",event=>{event.preventDefault();run("send");});
-  refresh.addEventListener("click",()=>run("list"));
-  account.addEventListener("click",()=>openAccount());
-  return {show,identityChanged};
+  refresh.addEventListener("click",()=>{
+    if(tab==="lobby")lobbyInvites.refresh(true);
+    else{run("list");lobbyInvites.refresh();}
+  });
+  account.addEventListener("click",()=>{if(canOpenAccount())openAccount();});
+  return {show,identityChanged,setView:()=>{lobbyInvites.update();controls();}};
 }

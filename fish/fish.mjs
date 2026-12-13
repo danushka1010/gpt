@@ -3,7 +3,7 @@ import {dermisGLSL} from "./skin.mjs?v=25";
 // Reef fish. Measured in game metres; forward +Z, dorsal +Y.
 // One shared loft and albedo/relief map per species and LOD. The caller owns
 // the root transform; only the skin and fin membranes move in the shader.
-import {makeDiodon,DIODON_LENGTH,prewarmDiodon} from "./diodon.mjs?v=44";
+import {makeDiodon,DIODON_LENGTH,prewarmDiodon} from "./diodon.mjs?v=45";
 import {makePiranha} from "./piranha.mjs?v=39";
 import {makeEel} from "./eel.mjs?v=36";
 import {makeMako} from "./predator.mjs?v=36";

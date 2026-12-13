@@ -1,0 +1,374 @@
+/* Quiet Reef mobile shell. Menu layout uses primary touch / phone & tablet
+   breakpoints; the play overlay follows actual touch on convertible PCs too.
+   Desktop mouse and keyboard styling stays in the original stylesheets. */
+:root{
+  --mu-left:max(12px,env(safe-area-inset-left,0px));
+  --mu-right:max(12px,env(safe-area-inset-right,0px));
+  --mu-top:max(10px,env(safe-area-inset-top,0px));
+  --mu-bottom:max(12px,env(safe-area-inset-bottom,0px));
+  --mu-key:clamp(44px,13vmin,57px);
+  --mu-gap:7px;
+  --mu-stick:clamp(84px,25vmin,128px);
+  --mu-stack:calc(2 * var(--mu-key) + var(--mu-gap));
+  --mu-rim:#c2f4ed56;
+}
+@media (pointer:coarse) and (max-width:1050px){
+  /* Menu slots reflow rather than stacking independently calculated absolute
+     offsets. The open area between heading and picker leaves the 3D fish visible. */
+  body:is([data-view=title],[data-view=lobby],[data-view=pause]) #interface{
+    display:grid;min-height:0;height:100%;height:100dvh;
+    gap:8px 12px;padding:var(--mu-top) var(--mu-right) var(--mu-bottom) var(--mu-left);
+    overflow:auto;overscroll-behavior:contain;scrollbar-width:none;scroll-padding:8px;
+    pointer-events:auto;touch-action:pan-y;align-content:stretch;
+  }
+  body[data-view=title] #interface{
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:auto auto minmax(58px,1fr) auto auto;
+    grid-template-areas:"tools" "name" "." "fish" "modes";
+  }
+  body[data-view=lobby] #interface{
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:auto minmax(26px,1fr) auto auto;
+    grid-template-areas:"tools" "." "fish" "main";
+  }
+  body[data-view=pause] #interface{
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr) auto;
+    grid-template-areas:"tools" "." "main";
+  }
+  body:is([data-view=title],[data-view=lobby],[data-view=pause]) #interface::-webkit-scrollbar{display:none}
+  #interface #tools{
+    grid-area:tools;position:static;inset:auto;z-index:3;
+    grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"tools-left tools-right";
+    justify-content:stretch;align-items:start;justify-self:center;width:min(100%,790px);
+    gap:6px;text-shadow:none;--tools:44px;
+  }
+  body:is([data-view=title],[data-view=lobby],[data-view=pause]) #interface #tools{display:grid}
+  body[data-update] #interface #tools{grid-template-areas:"tools-left tools-right" "update update";--tools:44px}
+  #interface #tools .left-tools{grid-area:tools-left;flex-wrap:wrap;min-width:0}
+  #interface #tools .right-tools{grid-area:tools-right}
+  #interface #tools :is(.left-tools,.right-tools){display:flex;gap:5px}
+  #interface #tools .tool{min-width:44px;min-height:44px}
+  #interface #tools :is(#helpBtn,#qualityBtn,#soundBtn,#screenBtn){width:44px;height:44px;padding:0}
+  #interface #tools .tool{background:#052e3abd;border-color:var(--mu-rim)}
+  #interface #tools .tool .icon{width:20px;height:20px}
+  body[data-update][data-view=title] #interface #tools #leadersBtn{display:inline-flex}
+  #interface #releaseNotice:not([hidden]){
+    grid-area:update;display:flex;justify-content:space-between;gap:6px;min-width:0;
+    width:100%;padding:3px 3px 3px 10px;margin:0;border-radius:12px;border:1px solid #f3d89656;
+    background:#123b42f2;font-size:12px;
+  }
+  #interface #releaseText{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;color:#f8e7b8;font-weight:650}
+  #interface #releaseLink{min-height:44px;padding:0 12px;white-space:nowrap;border-radius:9px;font-size:13px}
+  body[data-view=title] #interface #title{display:contents}
+  body[data-view=title] #interface #gameName{
+    grid-area:name;position:static;inset:auto;justify-self:center;text-align:center;width:100%;
+    margin:0;color:#fff4df;font-size:clamp(38px,min(13.7vw,8.3dvh),78px);line-height:1.04;
+    text-shadow:0 3px 17px #001c2fbc;
+  }
+  #interface #title :is(.intro,.emblem){display:none}
+  body[data-view=title] #interface #title .actions{
+    grid-area:modes;position:static;inset:auto;transform:none;width:min(100%,390px);
+    justify-self:center;margin:0;gap:7px;grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  #interface :is(#title,#lobby,#pause,#fatal) .action{
+    box-sizing:border-box;min-height:46px;height:auto;padding:6px 12px;
+    font-size:14px;line-height:1.12;border-radius:12px;
+  }
+  #interface #title #evolutionBtn{
+    min-height:51px;grid-column:1/-1;justify-content:flex-start;padding-inline:13px;gap:10px;font-size:16px;text-align:left;
+  }
+  #interface #title #evolutionBtn .icon:first-child{display:block;width:25px;max-height:26px}
+  #interface #title #evolutionBtn .arrow{display:block;width:18px}
+  #interface #title #evolutionBtn small{font-size:11px}
+  #interface #title .short-mode{display:inline}
+  #interface #title .wide-mode{display:none}
+  #interface #title :is(#solo,#multi){justify-content:center;padding-inline:5px;gap:6px}
+  #interface #title :is(#solo,#multi) .icon:first-child{display:block;width:21px;height:19px}
+  #interface #title :is(#solo,#multi) .arrow{display:none}
+  body:is([data-view=title],[data-view=lobby]) #interface #picker{
+    grid-area:fish;display:block;position:static;inset:auto;translate:none;transform:none;align-self:end;justify-self:center;
+    width:min(100%,390px);min-width:0;margin:0;padding:8px 8px 9px;
+    border:1px solid #a4e4dc3e;border-radius:16px;background:#052b37d9;color:#f4fff9;
+    text-shadow:none;animation:none;
+  }
+  #interface #picker .fish-row{gap:4px}
+  #interface #picker .fish-info{min-width:0;padding:0}
+  #interface #picker :is(#prevFish,#nextFish){width:44px;height:44px;background:#123c46a6;border-color:#b4e9e263}
+  #interface #picker :is(#prevFish,#nextFish) svg{width:19px;height:19px}
+  #interface #picker #species{
+    overflow-wrap:anywhere;margin:0;font-size:clamp(19px,6.1vw,30px);line-height:1.08;
+  }
+  #interface #picker #latin{display:block;color:#c2dfdc;font-size:13px;line-height:1.1;margin-top:3px}
+  #interface #picker #fishTrait{display:block;font-size:10px;line-height:1.2;margin-block:3px 0}
+  #interface #picker #fishStats{
+    width:min(100%,280px);gap:3px;margin:5px auto 0;font-size:10px;
+  }
+  #interface #picker #fishStats > div{padding:3px 1px;gap:1px}
+  #interface #picker #fishStats dt{font-size:9px;overflow:hidden;text-overflow:ellipsis}
+  #interface #picker #chooseFish{min-height:44px;width:min(100%,270px);margin-top:7px;gap:8px;font-size:14px}
+  #interface #lobby,#interface #pause{
+    grid-area:main;position:static;inset:auto;translate:none;transform:none;justify-self:center;align-self:end;
+    width:min(100%,390px);margin:0;padding:10px 12px 12px;min-width:0;--actions:100%;
+    border:1px solid #b9e4df43;border-radius:16px;background:#082c37eb;animation:none;
+  }
+  #interface :is(#lobby,#pause) h2{
+    display:block;min-width:0;font-size:clamp(27px,7.2vw,42px);line-height:1.04;text-wrap:balance;
+  }
+  #interface :is(#lobby,#pause) .intro{font-size:13px;line-height:1.3;margin-top:5px}
+  #interface :is(#lobby,#pause) .actions{gap:7px;margin-top:9px;width:100%}
+  #interface #lobby .back{
+    min-height:44px;margin:0 0 3px;padding-inline:7px;font-size:13px;line-height:1.14;
+    background:#143d47; border:1px solid #c7f1ee43;border-radius:10px;
+  }
+  #interface #lobby :is(.section-label,.waiting){font-size:12px;line-height:1.3;margin-bottom:4px}
+  #interface #lobby .code-entry{height:48px;padding:2px 2px 2px 10px}
+  #interface #lobby .code-entry input{font-size:16px;min-width:0}
+  #interface #lobby .code-entry .submit{width:44px;height:44px;flex:none}
+  #interface #lobby #lobbySettings{min-height:44px;padding-inline:9px;border-radius:9px;font-size:12px}
+  #interface #lobby #roomActive .pulse{box-shadow:0 0 0 4px #88ead522}
+  #interface #pause .emblem{display:none}
+  #interface #pause #serverRosterBtn{min-height:44px}
+  body[data-view=lobby]:has(#roomInput:focus) #interface{scroll-padding-bottom:12px}
+
+  /* Each sheet fits the CSS viewport after browser chrome, safe insets, and
+     keyboard resizing. Use one scroll surface in account/settings menus. */
+  :is(#reefAccount,#fishCatalog,#serverRoster,#help,#profileDialog,#weatherDialog,#evoConnecting){
+    top:var(--mu-top);right:var(--mu-right);bottom:var(--mu-bottom);left:var(--mu-left);
+  }
+  #reefAccount{
+    --gutter:clamp(10px,3.7vw,20px);
+    max-height:calc(100dvh - var(--mu-top) - var(--mu-bottom));
+    width:min(470px,calc(100% - var(--mu-left) - var(--mu-right)));
+    max-width:none;border-radius:17px;overflow-x:hidden;scroll-padding-top:58px;
+    background:#092d3a;
+  }
+  #reefAccount::backdrop,#help::backdrop{background:#001622d1;backdrop-filter:none;-webkit-backdrop-filter:none}
+  #reefAccount .acct-nav{
+    display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px;
+    position:sticky;top:0;z-index:4;padding:4px var(--gutter);
+    background:#0b3743;
+  }
+  #reefAccount [role=tablist]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;min-width:0}
+  #reefAccount [role=tab]{height:46px;min-width:0;gap:4px;white-space:nowrap;font-size:clamp(11px,3.75vw,14px)}
+  #reefAccount [role=tab] .icon{width:16px;height:16px}
+  #reefAccount #closeAccount{width:44px;height:44px;justify-self:end}
+  #reefAccount [role=tabpanel]{padding:12px var(--gutter) 17px}
+  #reefAccount #leaderScroll{max-height:none;overflow:visible}
+  #reefAccount #leaderScroll thead{position:static}
+  #reefAccount :is(.acct-metrics button,.acct-link,.acct-field input,#showPassword,.friend-action,.friend-filter){
+    min-height:44px;
+  }
+  #reefAccount :is(.acct-field input,#friendNick,.friend-form input){font-size:16px}
+  #reefAccount #showPassword{min-width:44px}
+  #reefAccount .acct-link{padding-inline:8px}
+  #reefAccount .acct-table td:first-child{width:33px}
+  #reefAccount .acct-table tbody td{padding-top:9px;padding-bottom:9px}
+  #fishCatalog{
+    width:min(1080px,calc(100% - var(--mu-left) - var(--mu-right)));
+    height:min(790px,calc(100dvh - var(--mu-top) - var(--mu-bottom)));
+    border-radius:17px;max-width:none;
+  }
+  #fishCatalog .fc-x{width:44px;height:44px}
+  #fishCatalog .fc-search input{font-size:16px}
+  #fishCatalog :is(.fc-apply,.fc-back,.fc-empty button){min-height:44px}
+  #serverRoster{
+    width:min(845px,calc(100% - var(--mu-left) - var(--mu-right)));
+    height:min(750px,calc(100dvh - var(--mu-top) - var(--mu-bottom)));
+    max-width:none;border-radius:17px;
+  }
+  #serverRoster .sr-head .sr-icon-button{width:44px;height:44px}
+  #serverRoster .sr-head-tools{gap:4px;flex:none}
+  #serverRoster .sr-return>span{display:none}
+  #serverRoster .sr-search input{font-size:16px}
+  #serverRoster .sr-back{min-height:44px}
+  #serverRoster .sr-head .sr-online span{display:none}
+  :is(#help,#profileDialog,#weatherDialog){
+    max-height:calc(100dvh - var(--mu-top) - var(--mu-bottom));
+    width:min(580px,calc(100% - var(--mu-left) - var(--mu-right)));
+    max-width:none;margin:auto;overscroll-behavior:contain;scroll-padding:10px;
+  }
+  :is(#help,#profileDialog,#weatherDialog) button.tool{min-height:44px;min-width:44px}
+  #weatherDialog :is(select,input),#profileDialog input{font-size:16px}
+  #interface #fatal{max-width:calc(100% - var(--mu-left) - var(--mu-right));overflow-wrap:anywhere}
+  #interface #fatal h2{font-size:clamp(36px,10vw,55px);line-height:1.05;white-space:normal}
+  #interface #retry{width:min(100%,250px)}
+}
+
+@media (pointer:coarse) and (max-width:1050px) and (orientation:landscape){
+  body:is([data-view=title],[data-view=lobby]) #interface{
+    grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);
+    grid-template-rows:auto minmax(23px,1fr) auto;
+    grid-template-areas:"tools tools" "main ." "main fish";
+    gap:7px clamp(10px,3vw,36px);
+    padding-inline:max(var(--mu-left),3vw) max(var(--mu-right),3vw);
+  }
+  #interface #tools{width:min(100%,900px)}
+  body[data-view=title] #interface #title{
+    grid-area:main;display:grid;gap:12px;position:static;inset:auto;transform:none;translate:none;
+    width:min(100%,350px);justify-self:center;align-self:center;animation:none;padding:0;
+  }
+  body[data-view=title] #interface #gameName{
+    grid-area:auto;width:100%;text-align:left;white-space:nowrap;
+    font-size:clamp(30px,min(6.9vw,13dvh),64px);
+  }
+  body[data-view=title] #interface #title .actions{grid-area:auto;justify-self:start}
+  #interface #picker #species{font-size:clamp(18px,3.65vw,26px)}
+  #interface #picker :is(#latin,#fishTrait){font-size:10px}
+  #interface #lobby{align-self:center}
+  #interface #lobby h2{font-size:clamp(25px,5vw,35px)}
+  #interface #lobby .intro{font-size:12px}
+  #interface #lobby .back{min-height:44px}
+  #interface #lobby,#interface #pause{padding:8px 9px}
+  #interface #pause{align-self:center;margin-bottom:5px}
+  body[data-view=pause] #interface{grid-template-rows:auto minmax(0,1fr);grid-template-areas:"tools" "main"}
+  #interface #lobby .actions{margin-top:7px}
+  #interface #releaseNotice:not([hidden]){justify-self:center;width:min(100%,460px)}
+}
+@media (pointer:coarse) and (max-width:470px){
+  #interface #tools :is(#accountBtn,#leadersBtn,#profileBtn){width:44px;height:44px;padding:0}
+  #interface #tools :is(#accountLabel,#leadersBtn span,#menuNick){display:none}
+}
+@media (pointer:coarse) and (max-width:365px){
+  #reefAccount [role=tab] .icon{width:13px;height:13px}
+  #reefAccount [role=tab]{gap:3px}
+  #fishCatalog .fc-current strong{overflow-wrap:anywhere}
+}
+@media (pointer:coarse) and (max-width:345px){
+  :root{--mu-left:max(8px,env(safe-area-inset-left,0px));--mu-right:max(8px,env(safe-area-inset-right,0px));--mu-gap:5px}
+  #interface #tools :is(.left-tools,.right-tools){gap:4px}
+  #interface #picker{padding-inline:5px}
+  #serverRoster .sr-head{gap:4px;padding-inline:8px}
+  #serverRoster .sr-head .sr-online{padding-inline:4px}
+  #serverRoster #srTitle{font-size:18px}
+}
+@media (pointer:coarse) and (orientation:portrait) and (max-height:620px){
+  body[data-view=title] #interface{grid-template-rows:auto auto minmax(30px,1fr) auto auto}
+  body[data-view=lobby] #interface{grid-template-rows:auto minmax(2px,1fr) auto auto}
+  body:is([data-view=title],[data-view=lobby],[data-view=pause]) #interface{gap:5px;}
+  #interface #picker{padding-block:5px}
+  #interface #picker #species{font-size:clamp(18px,5.6vw,24px)}
+  #interface #picker #latin{display:none}
+  #interface #lobby{padding-block:6px}
+  /* Stats remain a tap away in the catalog; free a strip for the 3D lobby fish. */
+  body[data-view=lobby] #interface #picker #fishStats{display:none}
+}
+
+/* Touch mechanics stay in JS; only controls capture pointer input. */
+body[data-touch-input] #hud #touch{display:block!important;position:absolute;inset:0;pointer-events:none;touch-action:none}
+body[data-touch-input][data-hide-blind] #hud #touch{display:none!important}
+body[data-touch-input] :is(#hud,#help,#tools) .pointer{display:none!important}
+body[data-touch-input] :is(#help,#tools) :is(svg.touch,span.touch){display:block!important}
+body[data-touch-input] #interface #hud #stick,
+body[data-touch-input] #interface #hud #touch button{
+  position:relative;display:grid;place-items:center;pointer-events:auto;touch-action:none;
+  background:#062d3ba3;border:1px solid #bdf0e77f;border-radius:50%;
+  box-shadow:0 2px 12px #00182465,inset 0 1px #efffff21;
+  color:#e7f6f2;cursor:default;
+}
+body[data-touch-input] #interface #hud #stick{
+  position:absolute;left:var(--mu-left);bottom:var(--mu-bottom);width:var(--mu-stick);height:var(--mu-stick);
+  outline:1px solid #d5f8f43b;outline-offset:-6px;border-color:#a6e2de72;
+}
+body[data-touch-input] #hud #stick > span{
+  display:block;width:43%;aspect-ratio:1;border-radius:50%;background:#d4efecca;border:1px solid #effffaab;
+  box-shadow:0 3px 10px #0825217d;pointer-events:none;
+}
+body[data-touch-input] #hud #touch :is(.touch-buttons,.float-actions){
+  position:absolute;bottom:var(--mu-bottom);display:grid;pointer-events:none;
+  grid-template-rows:repeat(2,var(--mu-key));gap:var(--mu-gap);
+}
+body[data-touch-input] #hud #touch .touch-buttons{right:var(--mu-right);grid-template-columns:repeat(3,var(--mu-key))}
+body[data-touch-input] #hud #touch .float-actions{
+  right:calc(var(--mu-right) + var(--mu-key) + var(--mu-gap));grid-template-columns:repeat(2,var(--mu-key));
+}
+body[data-touch-input] #interface #hud #touch button{
+  width:var(--mu-key);height:var(--mu-key);padding:0;align-self:stretch;justify-self:stretch;
+}
+body[data-touch-input] #hud #stirBtn{grid-column:1;grid-row:1}
+body[data-touch-input] #hud #biteBtn{grid-column:2;grid-row:1}
+body[data-touch-input] #interface #hud #touch #biteBtn:not(.electric,.seek-mode){border-color:#ffe2a3ad;color:#ffe8b8}
+body[data-touch-input] #interface #hud #touch #biteBtn.seek-mode{border-color:#c8caff;color:#e7edff;background:#3b4188bd}
+body[data-touch-input] #interface #hud #touch #biteBtn.electric:not(.seek-mode){border-color:#bdc6ff;color:#eeebff;background:#3a3965ab}
+body[data-touch-input] #interface #hud #touch #biteBtn.electric[data-charging]:not(.seek-mode){border-color:#717997;color:#bab7d5}
+body[data-touch-input] #hud #sprintBtn{grid-column:1;grid-row:2;color:#ffe0a4!important}
+body[data-touch-input] #hud #touch [data-key=Space]{grid-column:3;grid-row:1}
+body[data-touch-input] #hud #touch [data-key=KeyC]{grid-column:3;grid-row:2}
+body[data-touch-input] #hud #touch button .icon{width:23px;height:23px}
+body[data-touch-input] #interface #hud #touch button.held,
+body[data-touch-input] #interface #hud #touch button:active{
+  background:#387271df;border-color:#d5fff0;transform:scale(.96);
+}
+body[data-touch-input] #interface #hud #stirBtn.ready{color:#ffe0ad;border-color:#ffe0ad}
+body[data-touch-input] #interface #hud #touch button:disabled{opacity:.5}
+body[data-touch-input] #interface #hud .hud-tools{
+  top:var(--mu-top);right:var(--mu-right);max-width:none;display:grid;
+  grid-template-columns:44px 44px;grid-template-rows:44px auto;gap:4px 6px;
+}
+body[data-touch-input] #hud #weatherBtn{grid-column:1;grid-row:1}
+body[data-touch-input] #hud #pauseBtn{grid-column:2;grid-row:1}
+body[data-touch-input] #hud .hud-tools .tool{width:44px;height:44px;background:#052e3ad2}
+body[data-touch-input] #hud #peer{
+  grid-column:1/-1;grid-row:2;max-width:100%;text-align:right;white-space:nowrap;
+  color:#d6efed;font-size:10px;
+}
+body[data-touch-input] #hud #peer:empty{display:none}
+body[data-touch-input][data-update] #hud #releaseHint{top:calc(100% + 20px);font-size:10px;padding:4px 6px}
+body[data-touch-input] #interface #hud :is(.mission,#evoHud,#hideHud){
+  top:var(--mu-top);left:var(--mu-left);max-width:calc(100% - var(--mu-left) - var(--mu-right) - 100px);
+  min-width:0;
+}
+body[data-touch-input] #interface #hud #evoHud{width:min(233px,calc(100% - var(--mu-left) - var(--mu-right) - 100px))}
+body[data-touch-input] #interface #hud .gauges{
+  left:var(--mu-left);bottom:calc(var(--mu-bottom) + var(--mu-stick) + 7px);
+  display:flex;max-width:47%;flex-wrap:wrap;gap:2px 8px;padding:4px 6px;border:1px solid #a8dcd32f;border-radius:9px;
+  background:#072b36bf;
+}
+body[data-touch-input] #interface #hud .gauges > span{font-size:11px;white-space:nowrap;gap:2px}
+body[data-touch-input] #interface #hud .gauges b{font-size:12px}
+body[data-touch-input] #interface #hud .gauges .icon{width:14px;height:14px;margin-right:1px}
+body[data-touch-input] #interface #hud #combatHud{
+  width:min(157px,45vw);right:var(--mu-right);
+  bottom:calc(var(--mu-bottom) + var(--mu-stack) + 8px);
+  padding:6px 8px;font-size:11px;
+}
+body[data-touch-input] #interface #hud .reef-puff{
+  top:auto;right:var(--mu-right);bottom:calc(var(--mu-bottom) + var(--mu-stack) + 79px);
+  min-height:44px;padding:6px 9px;
+}
+body[data-touch-input] #interface #hud .reef-puff kbd{display:none}
+body[data-touch-input] #interface #hud #actionFeed{
+  bottom:calc(var(--mu-bottom) + var(--mu-stack) + 79px);
+  max-width:min(80vw,310px);padding:4px 7px 4px 5px;font-size:12px;
+}
+body[data-touch-input] #interface #hud:has(.reef-puff:not([hidden])) #actionFeed{
+  bottom:calc(var(--mu-bottom) + var(--mu-stack) + 130px);
+}
+@media (orientation:landscape){
+  body[data-touch-input] #interface #hud #actionFeed{
+    bottom:calc(var(--mu-bottom) + var(--mu-stack) + 2px);max-width:min(43vw,285px);
+  }
+  body[data-touch-input] #interface #hud:has(.reef-puff:not([hidden])) #actionFeed{
+    bottom:calc(var(--mu-bottom) + var(--mu-stack) + 2px);
+  }
+}
+/* The thinnest phones still have room for the two real actions and the
+   selected fish. Keep the release CTA inline instead of spending another row. */
+@media (pointer:coarse) and (orientation:landscape) and (max-height:335px) and (min-width:540px){
+  body[data-update] #interface #tools{
+    grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+    grid-template-areas:"tools-left update tools-right";
+  }
+  #interface #tools .right-tools{justify-self:end}
+  #interface #releaseNotice:not([hidden]){width:auto;max-width:200px;padding:0 0 0 5px;gap:4px;font-size:10px}
+  #interface #releaseLink{padding-inline:7px;font-size:11px}
+  body:is([data-view=title],[data-view=lobby]) #interface{grid-template-rows:auto minmax(7px,1fr) auto}
+  #interface #picker{padding-block:5px}
+  #interface #picker #latin{display:none}
+  #interface #picker #fishStats{margin-top:3px}
+  #interface #picker #chooseFish{margin-top:5px}
+  body[data-touch-input] #interface #hud .reef-puff{
+    bottom:calc(var(--mu-bottom) + var(--mu-stack) + 10px);
+    right:calc(var(--mu-right) + min(157px,45vw) + 7px);
+  }
+}

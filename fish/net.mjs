@@ -740,7 +740,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
       if(v.build!==REEF_BUILD)throw Object.assign(Error("version"),{code:"version"});
       room={code:v.code,token:v.token,role};roomZero=performance.now();
       if(role==="host")tell("waiting","Передайте код другу. Он зайдёт по этой же ссылке.");
-      timerFor(id,0);
+      timerFor(id,0);return true;
     }catch(e){if(id===serial)fail(messages[e.code]||"Не удалось связаться с сервером. Проверьте интернет и попробуйте ещё раз.");}
   }
   async function step(id){
@@ -823,7 +823,9 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   }
   addEventListener("pagehide",()=>leave(false));
   return {create:()=>start("create"),join:v=>start("join",v),
-    leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,nickname:setNickname,weather:setWeather,admin:sendAdmin,powers:sendPowers,
+    leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,
+    inviteSeat:()=>room&&role==="host"&&room.role==="host"?{code:room.code,hostToken:room.token}:null,
+    nickname:setNickname,weather:setWeather,admin:sendAdmin,powers:sendPowers,
     grantAdmin,authorizeScale,worldTime,markEcology,islets:sendIslets,hideSupported,hideRound,hideEnd,hideTag,
     adminAllowed:()=>role==="host"||role==="guest"&&leased,granted:()=>role==="host"?grant:leased,
     pose:x=>{outbound=x;}};

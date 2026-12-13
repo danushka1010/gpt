@@ -1,4 +1,4 @@
-import {createFriendsPane} from "./friends.mjs?v=44";
+import {createFriendsPane} from "./friends.mjs?v=45";
 import {createPlayerCard,normalizePlayerCard,isReefCardSpecies,reefSpeciesBadge,reefSpeciesName} from "./player-card.mjs?v=44";
 import { REEF_BUILD } from "./build.mjs?v=44";
 
@@ -120,7 +120,9 @@ function paintFish(index) {
   host.replaceChildren(icon);
 }
 
-export function createReefProfile({ onEvolution, onLogout } = {}) {
+export function createReefProfile({
+  onEvolution,onLogout,onPrepareLobbyInvite,onLobbyInviteSent,onAcceptLobbyInvite,canAcceptLobbyInvite
+} = {}) {
   const dialog = $("reefAccount"), accountTab = $("accountTab"), leadersTab = $("leadersTab");
   const form = $("authForm"), login = $("accountLogin"), nick = $("accountNick"), password = $("accountPassword");
   const authStatus = $("accountStatus"), leadersStatus = $("leadersStatus");
@@ -138,7 +140,18 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   let playing = false, away = false, pulseTimer = 0, boardRequest = 0;
   let pendingPlay = false, lastHeartbeatError = "", identityStamp = "", rotatingFrom = "";
   const friends=createFriendsPane({
-    request,session:()=>token,current:()=>user,openAccount:()=>open(accountTab),expired
+    request,session:()=>token,current:()=>user,openAccount:()=>open(accountTab),expired,
+    canOpenAccount:()=>mode==="title",inviteEligible:()=>mode==="title"||mode==="lobby",
+    canAcceptLobbyInvite,onPrepareLobbyInvite,protocol:REEF_BUILD,
+    onLobbyInviteSent:info=>{
+      if(mode==="title"&&dialog.open&&typeof onLobbyInviteSent==="function")dialog.close();
+      onLobbyInviteSent?.(info);
+    },
+    onAcceptLobbyInvite:async payload=>{
+      const ok=await onAcceptLobbyInvite?.(payload);
+      if(ok===true&&dialog.open)dialog.close();
+      return ok===true;
+    }
   });
   function identityControls() {
     titleMenu.disabled = busy;
@@ -366,7 +379,10 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   }
   function setView(next) {
     mode = next;
-    if (mode !== "title" && dialog.open) dialog.close();
+    const inLobby=mode==="lobby";
+    accountTab.hidden=leadersTab.hidden=inLobby;
+    if(dialog.open&&mode!=="title"&&(!inLobby||friendsTab.getAttribute("aria-selected")!=="true"))dialog.close();
+    friends.setView();
     syncTime();
   }
   document.addEventListener("visibilitychange", () => {
@@ -494,7 +510,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     }
   }
   function selectTab(tab) {
-    if (tab.disabled) return;
+    if (tab.disabled||tab.hidden) return;
     for (const el of tabs) {
       el.setAttribute("aria-selected", String(el === tab));
       el.tabIndex = el === tab ? 0 : -1;
@@ -513,7 +529,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     }
   }
   function open(tab = accountTab, forPlay = false) {
-    if (mode !== "title" || launching) return;
+    if ((mode!=="title"&&(mode!=="lobby"||tab!==friendsTab))||launching) return;
     pendingPlay = forPlay;
     if (!user && !token && !busy) setAuthType(false);
     if (user && !busy) message(authStatus, lastHeartbeatError, !!lastHeartbeatError);
@@ -713,6 +729,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   $("evolutionBtn").onclick = $("enterEvolution").onclick = launch;
   $("accountBtn").onclick = () => open();
   $("leadersBtn").onclick = () => open(leadersTab);
+  $("openLobbyFriends").onclick = () => open(friendsTab);
   $("leadersRefresh").onclick = () => loadLeaders();
   for (const button of metrics) button.onclick = () => selectMetric(button);
   $("editLobbyNick").onclick = () => { dialog.close(); $("profileBtn").click(); };
@@ -737,8 +754,8 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
     if (tabs.includes(event.target)) {
       event.preventDefault();
-      const i=tabs.indexOf(event.target),step=event.key==="ArrowLeft"?-1:1;
-      const next=event.key==="Home"?tabs[0]:event.key==="End"?tabs.at(-1):tabs[(i+step+tabs.length)%tabs.length];
+      const visible=tabs.filter(el=>!el.hidden),i=visible.indexOf(event.target),step=event.key==="ArrowLeft"?-1:1;
+      const next=event.key==="Home"?visible[0]:event.key==="End"?visible.at(-1):visible[(i+step+visible.length)%visible.length];
       if (!next.disabled) { selectTab(next); next.focus(); }
     } else if (metrics.includes(event.target)) {
       event.preventDefault();
@@ -752,6 +769,6 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   if (token) restore();
   return {
     setView, setCurrent, updateEvolution, expired, session: () => token,
-    show: () => open(), current: () => user && { ...user }
+    show: () => open(), showFriends: () => open(friendsTab), current: () => user && { ...user }
   };
 }

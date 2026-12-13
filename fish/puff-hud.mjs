@@ -1,3 +1,4 @@
+import {bindTouchAction} from "./touch-controls.mjs?v=45";
 // Only created once; its text is updated on the existing HUD cadence.
 export function makePuffHud(parent,onActivate){
   const button=document.createElement("button"),style=document.createElement("style");
@@ -20,8 +21,7 @@ export function makePuffHud(parent,onActivate){
   button.setAttribute("aria-keyshortcuts","G");
   button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5v3m0 15v3M1.5 12h3m15 0h3M4.6 4.6l2.1 2.1m10.6 10.6 2.1 2.1m0-14.8-2.1 2.1M6.7 17.3l-2.1 2.1"/><circle cx="12" cy="12" r="7.1"/></svg><kbd>G</kbd><span>Надуться</span>';
   const text=button.lastElementChild;
-  button.addEventListener("pointerdown",e=>e.stopPropagation());
-  button.addEventListener("click",e=>{e.stopPropagation();e.preventDefault();onActivate();});
+  bindTouchAction(button,()=>onActivate(),()=>!button.hidden);
   parent.append(button);
   return (shown,amount,wait)=>{
     if(button.hidden===shown)button.hidden=!shown;

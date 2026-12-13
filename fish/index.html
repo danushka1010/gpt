@@ -5,7 +5,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://stone-cradle-lobbies.zestytern16384.chatgpt.site; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; frame-src 'none'; form-action 'none'">
 
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#063543">
 <meta name="description" content="Расти от кузовка до китовой акулы в общем океане. Исследуй риф в одиночку или пригласи друга по коду.">
 <title>Тихий риф</title>
@@ -13,11 +13,12 @@
 <link rel="stylesheet" href="./style.css?v=38">
 <link rel="stylesheet" href="./fish-catalog.css?v=44">
 <link rel="stylesheet" href="./profile.css?v=44">
-<link rel="stylesheet" href="./friends.css?v=44">
+<link rel="stylesheet" href="./friends.css?v=45">
 <link rel="stylesheet" href="./player-card.css?v=44">
 <link rel="stylesheet" href="./server-roster.css?v=44">
 <link rel="stylesheet" href="./vitals.css?v=42">
 <link rel="stylesheet" href="./exit-countdown.css?v=33">
+<link rel="stylesheet" href="./mobile-ui.css?v=45">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -93,6 +94,7 @@
     </button>
     <button id="accountBtn" type="button" class="tool" aria-label="Профиль" aria-haspopup="dialog" aria-controls="reefAccount" title="Профиль">
       <svg class="icon" aria-hidden="true"><use href="#accountPerson"/></svg><span id="accountLabel">Профиль</span>
+      <span id="friendLobbyBadge" class="friend-invite-badge" aria-hidden="true" hidden></span>
     </button>
     <button id="leadersBtn" type="button" class="tool" aria-label="Лидеры" aria-haspopup="dialog" aria-controls="reefAccount" title="Лидеры">
       <svg class="icon" aria-hidden="true"><use href="#accountCup"/></svg><span>Лидеры</span>
@@ -148,7 +150,13 @@
   </section>
 
   <section id="lobby" class="panel" aria-labelledby="lobbyName">
-    <button type="button" class="back" id="leave"><svg class="icon"><use href="#prev"/></svg>В меню</button>
+    <div class="lobby-friend-nav">
+      <button type="button" class="back" id="leave"><svg class="icon"><use href="#prev"/></svg>В меню</button>
+      <button type="button" id="openLobbyFriends" class="tool" aria-haspopup="dialog" aria-controls="reefAccount">
+        <svg class="icon" aria-hidden="true"><use href="#school"/></svg>Друзья
+        <span id="lobbyFriendBadge" class="friend-invite-badge" aria-hidden="true" hidden></span>
+      </button>
+    </div>
     <h2 id="lobbyName">Игра вдвоём</h2>
     <p id="lobbyText" class="intro" role="status"></p>
     <div class="actions" id="roomActions">
@@ -294,6 +302,7 @@
       </button>
       <button type="button" role="tab" id="friendsTab" aria-controls="friendsPane" aria-selected="false" tabindex="-1">
         <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"><circle cx="9" cy="7.5" r="3"/><path d="M3 19v-1.8c0-4.9 12-4.9 12 0V19m2.5-6.9h4m-2-2v4"/></svg>Друзья
+        <span id="friendTabLobbyBadge" class="friend-invite-badge" aria-hidden="true" hidden></span>
       </button>
     </div>
     <button id="closeAccount" type="button" aria-label="Закрыть" class="tool round"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
@@ -437,6 +446,11 @@
       <button id="friendSignin" type="button" class="friend-action friend-primary">Перейти в профиль</button>
     </div>
     <div id="friendMember" hidden>
+      <section id="friendLobbyBanner" class="friend-lobby-banner" aria-label="Новые приглашения в лобби" hidden>
+        <span class="friend-lobby-icon" aria-hidden="true"><svg class="icon"><use href="#school"/></svg></span>
+        <div><strong>Тебя зовут в лобби</strong><span>Приглашений: <b id="friendLobbyCount"></b></span></div>
+        <button type="button" id="friendLobbyOpen" class="friend-action" aria-controls="friendLobbyInbox">Открыть</button>
+      </section>
       <form id="friendForm" class="friend-form" method="post" novalidate>
         <label for="friendNick">Добавить по нику</label>
         <div class="friend-input-row">
@@ -450,10 +464,24 @@
         <button type="button" data-friend-group="friends" class="friend-filter" aria-pressed="true" aria-controls="friendRows">Друзья <span hidden></span></button>
         <button type="button" data-friend-group="incoming" class="friend-filter" aria-pressed="false" aria-controls="friendRows">Входящие <span hidden></span></button>
         <button type="button" data-friend-group="outgoing" class="friend-filter" aria-pressed="false" aria-controls="friendRows">Отправленные <span hidden></span></button>
+        <button type="button" data-friend-group="lobby" class="friend-filter" aria-pressed="false" aria-controls="friendLobbyInbox">Лобби <span hidden></span></button>
       </div>
       <p id="friendStatus" role="status" aria-live="polite" aria-atomic="true"></p>
       <ul id="friendRows" aria-label="Друзья и заявки"></ul>
       <div id="friendEmpty" hidden><strong></strong><p></p></div>
+      <section id="friendLobbyInbox" aria-label="Приглашения в лобби" hidden>
+        <p id="friendLobbyInboxNote" class="friend-caption"></p>
+        <div class="friend-lobby-group">
+          <h3>Тебя пригласили</h3>
+          <p id="friendLobbyIncomingEmpty" class="friend-caption">Новых приглашений нет.</p>
+          <ul id="friendLobbyIncoming" aria-label="Входящие приглашения в лобби"></ul>
+        </div>
+        <div class="friend-lobby-group">
+          <h3>Твои приглашения</h3>
+          <p id="friendLobbyOutgoingEmpty" class="friend-caption">Пока никого не пригласили.</p>
+          <ul id="friendLobbyOutgoing" aria-label="Отправленные приглашения в лобби"></ul>
+        </div>
+      </section>
     </div>
   </section>
 </dialog>
@@ -607,6 +635,6 @@
 </dialog>
 <script src="./three.min.js"></script>
 <script type="module" src="./update.mjs?v=44"></script>
-<script type="module" src="./main.mjs?v=44"></script>
+<script type="module" src="./main.mjs?v=45"></script>
 </body>
 </html>

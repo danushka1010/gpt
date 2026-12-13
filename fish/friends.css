@@ -74,3 +74,68 @@
   #friendsPane .friend-input-row { grid-template-columns:1fr; }
   #friendsPane .friend-input-row button { justify-self:start; }
 }
+
+/* Private lobby invites. Keep room credentials out of every visible element. */
+.friend-invite-badge {
+  display:inline-grid;place-items:center;min-width:19px;height:19px;padding:0 4px;
+  border:1px solid #fff4d8b3;border-radius:999px;background:#ffdfa5;color:#172f36;
+  font:750 10px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;flex:none;
+}
+.friend-invite-badge[hidden] { display:none !important; }
+#accountBtn[data-lobby-invited] { position:relative;border-color:#f2d08d8c; }
+#accountBtn #friendLobbyBadge { position:absolute;top:-5px;right:-4px; }
+#reefAccount #friendsTab .friend-invite-badge { min-width:16px;height:16px;padding:0 3px; }
+#reefAccount [role="tab"][hidden] { display:none; }
+#lobby .lobby-friend-nav {
+  display:flex;align-items:center;gap:10px;margin-bottom:clamp(11px,2.6vh,25px);
+  pointer-events:auto;
+}
+#lobby .lobby-friend-nav #leave { margin:0 auto 0 0; }
+#lobby #openLobbyFriends {
+  width:auto;height:auto;min-height:36px;gap:6px;padding:0 9px;border-radius:9px;
+  border:1px solid #a3e6d161;color:#e1f7f0;background:#0b3242be;
+  font-size:12px;font-weight:650;white-space:nowrap;
+}
+#lobby #openLobbyFriends .icon {width:21px;height:18px;color:#b4e8d8}
+#lobby #openLobbyFriends:is(:hover,:focus-visible) {background:#21515d}
+#friendsPane .friend-filters {grid-template-columns:repeat(4,minmax(0,1fr));}
+#friendsPane .friend-filter[data-friend-group=lobby][aria-pressed=true] {border-color:#efc982ab}
+#friendsPane .friend-lobby-banner {
+  display:grid;grid-template-columns:35px minmax(0,1fr) auto;gap:8px;align-items:center;
+  margin:12px 0 0;padding:9px;
+  color:#f6f9ef;border:1px solid #eac98863;border-radius:12px;
+  background:radial-gradient(ellipse at 87% -25%,#b89c5042,transparent 70%),linear-gradient(130deg,#173d46,#092d39);
+}
+#friendsPane :is(.friend-lobby-banner,.friend-lobby-banner .friend-invite-badge)[hidden] {display:none}
+#friendsPane .friend-lobby-icon {
+  display:grid;place-items:center;width:35px;height:35px;color:#ffe1a6;
+  border:1px solid #efd29566;border-radius:9px;background:#edd28d17;
+}
+#friendsPane .friend-lobby-icon .icon {width:24px;height:24px;}
+#friendsPane .friend-lobby-banner strong {display:block;font-size:13px;}
+#friendsPane .friend-lobby-banner div span {color:#d0e7e0;font-size:11px;}
+#friendsPane .friend-lobby-banner button {min-height:35px;}
+#friendsPane #friendLobbyInbox {margin-top:11px;}
+#friendsPane .friend-lobby-group {
+  margin:10px 0;padding:11px;border:1px solid #a9d7d643;border-radius:12px;
+  background:linear-gradient(155deg,#24515945,#052735ae);
+}
+#friendsPane .friend-lobby-group h3 {margin:0;font-size:13px;color:#effbf6;}
+#friendsPane .friend-lobby-group ul {margin:0;padding:0;list-style:none;}
+#friendsPane .friend-lobby-row {grid-template-columns:29px minmax(0,1fr) auto;}
+#friendsPane .friend-lobby-row:last-child {border-bottom:0;padding-bottom:1px;}
+#friendsPane .friend-lobby-row .friend-initial {width:29px;height:29px;}
+#friendsPane .friend-lobby-who {min-width:0;}
+#friendsPane .friend-lobby-who .friend-caption {margin:2px 0 0;font-size:10px;line-height:1.25;}
+#friendsPane #friendLobbyInboxNote {color:#cce9df;}
+#friendsPane .friend-action[data-lobby-send] {white-space:nowrap;}
+@media(max-width:530px) {
+  #friendsPane .friend-filters {grid-template-columns:repeat(2,minmax(0,1fr));}
+  #friendsPane .friend-lobby-row {grid-template-columns:29px minmax(0,1fr);}
+  #friendsPane .friend-lobby-row .friend-actions {grid-column:2/-1;justify-content:flex-start;}
+}
+@media(max-height:510px) {
+  #lobby .lobby-friend-nav {margin-bottom:5px;}
+  #lobby #openLobbyFriends {min-height:30px;padding-inline:6px;}
+}
+

@@ -115,22 +115,28 @@ function atlas(T){
       a:TAU*H(x,y,327),r:.112+.139*H(x,y,165),st:.74+.27*H(x,y,413),
       warm:.50+.50*H(x,y,514),omit:H(x,y,109)>.81};
   });
-  const tan=hex(0xbba382),pale=hex(0xeee7ce),olive=hex(0x9a8d65),brown=hex(0x564837),black=hex(0x201e1c);
+  const tan=hex(0xb69d80),pale=hex(0xe4e1cb),olive=hex(0x93866a),brown=hex(0x59463a),black=hex(0x25201b),umber=hex(0x775944);
   for(let y=0;y<h;y++){
     const t=(y+.5)/h,a=t*TAU,up=cos(a),ys=t*ny;
     const belly=smooth(-.20,-.82,up),back=smooth(.14,.94,up);
     for(let x=0;x<w;x++){
       const s=(x+.5)/w,xs=s*nx,xx=xs|0,yy=ys|0;
-      const sw=s+.011*sin(a*7.0+s*29)+.006*sin(a*13.0-s*18);
-      const warp=up+.043*sin(a*9.0+s*39)+.025*sin(a*14+s*42);
-      const shoulder=bell((sw-.590+.018*sin(4*a))/.108)*smooth(-.24,.37,warp);
-      const crown=bell((sw-.829+.020*cos(2*a))/.055)*smooth(-.58,-.18,warp)*smooth(.97,.74,sw);
-      const dorsal=bell((sw-.264)/.100)*smooth(.34,.79,warp);
-      const flank=bell((sw-.487)/.100)*bell((warp-.35)/.34)*.55;
-      const saddles=clamp(max(.83*shoulder,.93*crown,.77*dorsal,.78*flank));
-      const cloud=.50+.20*sin(a*5+34*s+.51*sin(a*17-15*s))+.13*cos(a*12-46*s)+.08*sin(a*23+107*s);
-      let q=vm(vm(tan,olive,back*.73),pale,belly*.92);
-      q=vm(q,brown,smooth(.12,.78,saddles)*(.77+.15*cloud));
+      const sw=s+.014*sin(a*7.0+s*29+.31*cos(a*4))+.009*sin(a*13.0-s*18)+.005*sin(a*23.0+s*43);
+      const warp=up+.049*sin(a*9.0+s*39)+.043*sin(a*14+s*42)+.028*sin(a*23-s*43);
+      const shoulder=bell((sw-.587+.024*sin(4*a+1.9)+.013*cos(9*a))/.092)*smooth(-.38,.47,warp);
+      const crown=bell((sw-.813+.026*cos(2*a)+.015*sin(3*a))/.047)*smooth(-.65,-.07,warp)*smooth(.966,.76,sw);
+      const dorsal=bell((sw-.228-.021*sin(a*6.3))/.088)*smooth(.36,.75,warp);
+      const flank=bell((sw-.477-.024*sin(8*a))/.087)*bell((warp-.30-.11*sin(a*3.0))/.26)*.82;
+      const saddles=clamp(max(.91*shoulder,crown,.91*dorsal,.90*flank));
+      const cloud=.50+.18*sin(a*5+34*s+.51*sin(a*17-15*s))+.12*cos(a*12-46*s)+.13*sin(a*23+107*s);
+      const curl=.51+.20*sin(5*a+62*s+1.64*cos(a*4.0+17.0*s))+.16*cos(a*11.0-s*43.6)+.11*sin(a*19.0+76.2*s);
+      const cloud2=.50+.20*sin(a*38.0+s*171.1+sin(a*6.0+s*28.2))+.17*cos(a*26.0-s*215.5)+.13*sin(a*58.0-155.9*s);
+      let q=vm(vm(tan,olive,back*(.59+.31*curl)),pale,belly*(.88+.07*cloud));
+      q=vm(q,umber,(.13+.13*curl+.12*cloud2)*(1-.91*belly));
+      q=vm(q,umber,smooth(.085,.62,saddles)*(.38+.10*curl));
+      q=vm(q,brown,smooth(.28,.76,saddles)*(.65+.27*curl));
+      const faceMask=bell((sw-.857)/.063)*bell((warp-.39)/.31);
+      q=vm(q,umber,faceMask*.37);
       let dot=0;
       if(up>-.70&&s>.06&&s<.969){
         for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
@@ -139,16 +145,18 @@ function atlas(T){
           const dx=xs-p.cx,dy=ys-p.cy+(b0<0?ny:b0>=ny?-ny:0);
           if(abs(dx)>.38||abs(dy)>.38)continue;
           const u=cos(p.a)*dx+sin(p.a)*dy,w0=(cos(p.a)*dy-sin(p.a)*dx)/p.st;
-          const d=hypot(u,w0)*(1+.12*sin(atan2(w0,u)*3+p.a)+.043*sin(atan2(w0,u)*5));
+          const ang=atan2(w0,u),d=hypot(u,w0)*(1+.16*sin(ang*3+p.a)+.067*sin(ang*5+.4*p.a)+.032*cos(ang*7));
           dot=max(dot,(1-smooth(p.r*.67,p.r*1.13,d))*p.warm);
         }
         dot*=smooth(-.73,-.36,up)*smooth(.065,.15,s)*smooth(.97,.91,s);
       }
-      const hash=H(x,y,721),silt=H(x>>2,y>>2,731),grit=.925+.091*cloud+.050*hash+.023*silt;
-      q=vm(q,black,dot*.89);
+      const hash=H(x,y,721),silt=H(x>>2,y>>2,731),grain=H(x>>1,y>>1,739);
+      const pore=(1-smooth(.17,.35,grain))*(.34+.66*H(x>>1,y>>1,715));
+      const grit=.923+.053*cloud+.035*cloud2+.046*hash+.023*silt-.038*pore;
+      q=vm(q,black,dot*(.86+.07*cloud2));
       const j=4*(y*w+x);data[j]=min(255,(q[0]*grit*255+.5)|0);data[j+1]=min(255,(q[1]*grit*255+.5)|0);
       data[j+2]=min(255,(q[2]*grit*255+.5)|0);
-      data[j+3]=clamp(125+30*(hash-.5)+22*(silt-.5)+23*(cloud-.5)-10*dot,0,255);
+      data[j+3]=clamp(132+26*(hash-.5)+25*(silt-.5)+27*(cloud2-.5)-34*pore-8*dot,0,255);
     }
   }
   const t=new T.DataTexture(data,w,h,T.RGBAFormat,T.UnsignedByteType);
@@ -184,22 +192,23 @@ function needles(B,small){
       const nr1=unit(add(mul(o.along,-1.07),add(mul(nr,.114+.120*ray),mul(o.a,offset*.32))));
       const nq1=unit(add(mul(nq,1.10),add(mul(o.A,offset*.34),mul(o.Along,-.19-.20*ray))));
       const radius=(.0061+.0034*ray)*(small?1.15:1);
-      const length=(.132+.050*rand+.022*ray)*(1+.172*bell((z-.32)*5.5)-.25*smooth(-.12,-.31,z));
+      const length=(.108+.071*pow(rand,.69)+.025*ray)*(1+.172*bell((z-.32)*5.5)-.25*smooth(-.12,-.31,z));
       const base=sub(o.p,mul(nr,.005)),infl=sub(o.q,mul(nq,.0065));
       const mid=vm(base,infl,.5),md=unit(vm(nr1,nq1,.5)),tint=H(i,j,345);
       const uFor=d=>unit(cross(d,abs(d[1])>.88?v(1,0,0):v(0,1,0)));
       const u0=uFor(nr1),u1=uFor(nq1),uM=uFor(md), f0=cross(nr1,u0),f1=cross(nq1,u1),fM=cross(md,uM);
-      const k0=vm(c(0x75644a),c(0xaa9777),tint),k1=vm(c(0xbba786),c(0xeee2c3),tint),k2=vm(c(0x8d795e),c(0xded3b9),rand);
+      const k0=vm(c(0x685442),c(0xa18a6a),tint),k1=vm(c(0xad9473),c(0xded0b4),tint),k2=vm(c(0x867961),c(0xd6c6a8),rand);
       const point=(p,d,u,v0,t,r0,r1,fall)=>[
         p[0]+d[0]*length*t+u[0]*(r0+.014*t*t*offset)+v0[0]*r1+nr[0]*fall,
         p[1]+d[1]*length*t+u[1]*(r0+.014*t*t*offset)+v0[1]*r1+nr[1]*fall,
         p[2]+d[2]*length*t+u[2]*(r0+.014*t*t*offset)+v0[2]*r1+nr[2]*fall
       ];
       B.grid(small?3:5,small?5:7,(t,s)=>{
-        const ang=s*TAU,r=radius*(.069+.931*pow(1-t,1.14))*(1+.24*bell((t-.12)*9));
+        const ang=s*TAU,r=radius*(.063+.937*pow(1-t,1.29))*(1+.37*bell((t-.095)*10));
         const w=r*cos(ang),h=r*.76*sin(ang),fall=-.016*t*t;
         const p=point(base,nr1,u0,f0,t,w,h,fall),q=point(infl,nq1,u1,f1,t,w,h,0),half=point(mid,md,uM,fM,t,w,h,fall*.50);
-        let tone=vm(k0,k1,smooth(.035,.48,t));tone=vm(tone,k2,smooth(.59,1,t)*(.55+.30*ray));
+        let tone=vm(k0,k1,smooth(.035,.48,t));tone=vm(tone,k2,smooth(.64,1,t)*(.66+.26*ray));
+        tone=vm(tone,k0,bell((t-.23-.04*rand)*5.9)*(.30+.19*ray));
         return [p,q,tone,[t,s,1,tint],[0,0,0,0],sub(half,vm(p,q,.5))];
       },{reverse:true,join:true});
     }
@@ -209,78 +218,95 @@ const acosSafe=Math.acos;
 
 function eyes(B,small){
   for(const side of [-1,1]){
-    const anchor=surfBasis(.390,1.085*side), axis=unit(v(side*.917,.102,.342)), horiz=unit(cross(v(0,1,0),axis)),vertical=unit(cross(axis,horiz));
-    const eyeBase=(p,n)=>add(p,mul(n,-.0085));
-    const cp=eyeBase(anchor.p,axis),cq=eyeBase(anchor.q,axis),r=.0945;
+    const anchor=surfBasis(.390,1.085*side), axis=unit(v(side*.945,.151,.286)), horiz=unit(cross(v(0,1,0),axis)),vertical=unit(cross(axis,horiz));
+    const eyeBase=(p,n)=>add(p,mul(n,-.0062));
+    const cp=eyeBase(anchor.p,axis),cq=eyeBase(anchor.q,axis),r=.0872;
     const point=(center,x,y,z)=>add(center,add(mul(horiz,x),add(mul(vertical,y),mul(axis,z))));
     B.grid(small?9:15,small?20:42,(r0,t)=>{
-      const a=t*TAU,X=cos(a)*r0,Y=sin(a)*r0,x0=X*r,y0=Y*r*.91;
-      const dome=.041*pow(max(0,1-.97*r0*r0),.66)-.008*r0*r0;
-      const c0=r0>.96?c(0x574535):c(0xffffff);
+      const a=t*TAU,X=cos(a)*r0,Y=sin(a)*r0,x0=X*r,y0=Y*r*.89;
+      const dome=.029*pow(max(0,1-.97*r0*r0),.76)-.007*r0*r0;
+      const c0=r0>.96?c(0x45392d):c(0xffffff);
       return [point(cp,x0,y0,dome),point(cq,x0,y0,dome),c0,[X,Y,3,side]];
     },{join:true,reverse:true});
     B.grid(small?6:10,small?20:42,(r0,t)=>{
-      const a=t*TAU,d=mix(.94,1.27,r0),x=cos(a)*r*d,y=sin(a)*r*.91*d;
-      const tube=.002+.009*bell((r0-.32)*3.8)-.051*smooth(.45,1,r0);
-      const dark=c(0x827054), grey=c(0xa18b68),shadow=c(0x4a382b);
-      const k=.46+.20*sin(a*2+.4)+.09*sin(a*7.0+.6)+.07*sin(a*11.0);
-      const tone=vm(vm(dark,grey,k),shadow,smooth(.41,1,r0)*(.52+.27*sin(a)));
+      const a=t*TAU,d=mix(.935,1.26,r0),x=cos(a)*r*d,y=sin(a)*r*.89*d;
+      const tube=.0017+.0071*bell((r0-.27)*4.2)-.049*smooth(.40,1,r0);
+      const dark=c(0x796251), grey=c(0x9f8868),shadow=c(0x46372c);
+      const k=.42+.23*sin(a*2+.4)+.12*sin(a*7.0+.6)+.11*sin(a*11.0);
+      const tone=vm(vm(dark,grey,k),shadow,smooth(.41,1,r0)*(.52+.34*sin(a)));
       return [point(cp,x,y,tube),point(cq,x,y,tube),tone,[d,t,4,.8]];
     },{join:true,reverse:true});
   }
 }
+// The maxillary rim follows the actual loft. The shader opens the matching
+// oval in the skin, revealing attached tissue and two smooth dental plates,
+// not a separate funnel stuck onto the front of the fish.
+function facialZ(x,y,inflated){
+  let lo=.402,hi=MAXZ;
+  for(let i=0;i<15;i++){
+    const z=(lo+hi)*.5,s=ring(z);
+    const w=inflated?s[3]:s[0],h=inflated?s[4]:s[1],dy=(y-(inflated?s[5]:s[2]))/(h||1);
+    const dx=x/(w*(1-.060*dy)||1);
+    if(dx*dx+dy*dy<1.)lo=z;else hi=z;
+  }
+  return inflated?ring(lo)[6]:lo;
+}
 function mouth(B,small){
-  const lips=[c(0xa88c6f),c(0xc0a688),c(0xb99c7d),c(0x755b4c),c(0x332923),c(0x48392b)];
-  const place=(r,a,dz=0)=>{
-    const x=.101*r*cos(a),y=-.063+.019*r*sin(a)+.007*r*pow(abs(cos(a)),2.5);
-    const z=.584-.079*x*x/.101-.034*smooth(.87,1.53,r)+dz;
-    return [v(x,y,z),v(.995*x,y-.005,z+.002)];
-  };
-  B.grid(small?5:11,small?24:50,(b,t)=>{
-    const a=t*TAU,r=mix(.54,1.60,b),lip=.0044*bell((b-.388)*6);
-    const [p,q]=place(r,a,lip-.001);
-    let tone=vm(lips[3],lips[0],smooth(0,.32,b));
-    tone=vm(tone,vm(lips[1],lips[2],.48+.29*sin(a)),bell((b-.49)*3.0)*.80);
-    tone=vm(tone,lips[0],smooth(.56,1,b)*.68);
-    const jaw=(sin(a)<0?-.88:.23)*(1-smooth(.63,1,b))*.95;
-    return [p,q,tone,[b,t,5,.26],[5,1,0,jaw]];
+  const pale=c(0xad997b),wet=c(0x8f7763),rim=c(0x765749),oral=c(0x1f1515),palate=c(0x442322);
+  function shape(r,a,depth=0){
+    const u=cos(a),x=.099*r*u,y=-.065+.0158*r*sin(a)+.0058*pow(abs(u)*r,1.78),yf=y-.005;
+    const z=facialZ(x,y,false)+depth,Z=facialZ(x,yf,true)+depth;
+    return [v(x,y,z),v(x,yf,Z)];
+  }
+  B.grid(small?5:10,small?23:44,(u,t)=>{
+    const a=t*TAU,s=sin(a),r=mix(.654,1.47,u);
+    const lip=.0062*bell((u-.34)*5.8)-.0029*smooth(.71,1,u);
+    const [p,q]=shape(r,a,lip);
+    let tone=vm(rim,wet,smooth(.05,.39,u));
+    tone=vm(tone,pale,smooth(.28,1,u)*.85);
+    tone=vm(tone,c(0xc1a98a),.16*bell((u-.45)*5.)*smooth(-.95,.70,s));
+    const role=mix(-.96,.28,smooth(-.39,.40,s))*(1-smooth(.24,.90,u));
+    return [p,q,tone,[u,t,5,.29],[5,1,0,role]];
   },{join:true,reverse:true});
-  B.grid(small?4:8,small?24:50,(r,t)=>{
-    const a=t*TAU,[p,q]=place(r*.69,a,-.0015+.0011*r);
-    // The mouth floor stretches behind the opening rather than becoming
-    // a gap through the body mesh; a short fused beak is normally hidden.
-    return [p,q,vm(lips[4],lips[5],r*.83),[r,t,5,.08],[5,1,0,clamp(r*sin(a),-.9,.8)]];
+  B.grid(small?4:8,small?23:44,(r,t)=>{
+    const a=t*TAU,s=sin(a),[p,q]=shape(r*.91,a,-.013+.011*pow(r,.75));
+    const j=mix(-.87,.26,smooth(-.62,.53,s));
+    return [p,q,vm(oral,palate,pow(r,.89)*(.41+.12*s)),[r,t,5,.093],[5,1,0,j*r]];
   },{join:true,reverse:true});
   for(const upper of [-1,1]){
-    B.grid(small?3:6,small?16:28,(u,t)=>{
-      const a=t*TAU, w=.044*sqrt(max(.001,1-(2*u-1)**2)), y=-.065+.014*upper+.007*sin(a);
-      const p=v(w*cos(a),y+.006*(2*u-1),.542+.010*u+.003*sin(a)),q=add(p,v(0,-.005,.002));
-      return [p,q,vm(c(0x776e57),c(0xd6cbb2),.5+.4*cos(a)),[u,t,5,.22],[6,1,0,upper<0?-1:.30]];
-    },{join:true,reverse:upper>0});
+    B.grid(small?4:7,small?14:22,(u,t)=>{
+      const k=2*t-1,roll=sqrt(max(0,1-k*k)),x=.062*k*(.83+.17*sin(PI*u));
+      const y=-.065+upper*(.004+.019*(u-.39)*roll)+.011*k*k;
+      const z=facialZ(x,y,false)-.020+.005*sin(PI*u)-.023*k*k;
+      const Z=facialZ(x,y-.005,true)-.020+.005*sin(PI*u)-.023*k*k;
+      const pigment=vm(c(0xa9977d),c(0xddd0af),.29+.55*sin(PI*u)*(1-.28*abs(k)));
+      return [v(x,y,z),v(x,y-.005,Z),pigment,[u,t,5,.19],[6,1,0,upper<0?-.96:.28]];
+    },{reverse:upper>0});
   }
-  // Nostrils and two soft tactile lobes just beneath the lower jaw.
   for(const side of [-1,1]){
-    const n=surfBasis(.522,.91*side),d=unit(n.n),D=unit(n.N),ux=unit(cross(v(0,1,0),d)),uq=unit(cross(v(0,1,0),D));
-    B.grid(4,small?9:17,(r,t)=>{
-      const a=t*TAU,x=.012*r*cos(a),y=.006*r*sin(a);
-      const h=.0022+.003*bell((r-.64)*7),p=add(n.p,add(mul(ux,x),add(mul(cross(d,ux),y),mul(d,h))));
+    // Two small, paired olfactory openings in a flat fleshy flap.
+    const n=surfBasis(.506,.92*side),d=unit(n.n),D=unit(n.N),ux=unit(cross(v(0,1,0),d)),uq=unit(cross(v(0,1,0),D));
+    B.grid(4,small?12:18,(r,t)=>{
+      const a=t*TAU,x=.0134*r*cos(a),y=.0084*r*sin(a);
+      const h=.0010+.0033*bell((r-.65)*5),p=add(n.p,add(mul(ux,x),add(mul(cross(d,ux),y),mul(d,h))));
       const q=add(n.q,add(mul(uq,x),add(mul(cross(D,uq),y),mul(D,h))));
-      return [p,q,vm(c(0x342922),c(0xb19a76),smooth(.38,.75,r)),[r,t,4,1]];
+      const pore1=bell((x-.0047)*220)*bell((y+.001)*360),pore2=bell((x+.0049)*230)*bell((y-.001)*340);
+      return [p,q,vm(c(0xa89574),c(0x35291f),max(pore1,pore2)*.8),[r,t,4,1]];
     },{reverse:true,join:true});
-    const n0=surfBasis(.510,2.72*side);
-    B.grid(small?3:7,small?6:10,(t,o)=>{
-      const a=o*TAU,r=.0086*pow(max(.015,1-t),.61),d=v(side*.009*t+r*sin(a),-.027*t,-.014*t*t+r*cos(a));
-      return [add(n0.p,d),add(n0.q,d),vm(c(0xb69f7e),c(0xd5c2a1),t),[t,o,4,.5]];
+    const b=surfBasis(.516,2.70*side);
+    B.grid(small?3:7,small?6:9,(t,o)=>{
+      const a=o*TAU,r=.0064*pow(max(.015,1-t),.74),d=v(side*.005*t+r*sin(a),-.018*t,-.009*t*t+r*cos(a));
+      return [add(b.p,d),add(b.q,d),vm(c(0x9c886c),c(0xbcab8e),t),[t,o,4,.5]];
     },{join:true});
   }
 }
 function gills(B,small){
   for(const s of [-1,1]){
     B.grid(small?12:22,small?4:8,(u,t)=>{
-      const a=(1.145+.791*u)*s,shade=pow(sin(u*PI),.70),area=(2*t-1);
-      const z=.168+.025*bell((u-.15)*2.5)+.015*u+.0115*area*shade;
-      const f=surfBasis(z,a),lip=.0037+.004*bell((area-.48)*3.3)*shade;
-      const tone=vm(c(0xb19a78),c(0x302921),bell((area+.18)*2.52)*shade*.94);
+      const a=(1.213+.666*u)*s,shade=pow(sin(u*PI),.76),area=(2*t-1);
+      const z=.165+.033*bell((u-.18)*2.4)+.012*u+.0097*area*shade;
+      const f=surfBasis(z,a),lip=.0024+.0056*bell((area-.54)*3.8)*shade;
+      const tone=vm(c(0xa48f72),c(0x36271f),bell((area+.16)*3.48)*shade*.88);
       return [add(f.p,mul(unit(f.n),lip)),add(f.q,mul(unit(f.N),lip)),tone,[u,t,4,.9]];
     },{reverse:s<0});
   }
@@ -288,15 +314,15 @@ function gills(B,small){
 
 function fins(B,small){
   const finColor=(u,t,i)=>{
-    const tone=vm(c(0x9e8d69),c(0xc8baa0),smooth(.065,.92,t));
-    const base=vm(tone,c(0x968362),u*.37+.27);
-    return vm(base,c(0xe0d4b5),smooth(.73,1,t)*(.29+.15*sin(i*1.04+u)));
+    const tone=vm(c(0x88795d),c(0xbab29b),smooth(.065,.92,t));
+    const base=vm(tone,c(0x8c7c65),u*.27+.22);
+    return vm(base,c(0xc4bfaa),smooth(.57,1,t)*(.40+.15*sin(i*.97+u)));
   };
   for(const side of [-1,1]){
     B.grid(small?9:18,small?20:43,(t,u)=>{
       const z=.126+.071*u,angle=(1.42+.36*u)*side,base=surfBasis(z,angle);
-      const T=sin(u*PI),span=.065+.141*pow(T,.71)+.028*u;
-      const d=v(side*span*t,(-.040+.028*cos(PI*u))*t-.039*pow(t,1.3)*T,-(.148+.103*u)*t+.012*sin(PI*t));
+      const T=sin(u*PI),span=.052+.151*pow(T,.82)+.018*u;
+      const d=v(side*span*t,(-.023+.033*cos(PI*u))*t-.030*pow(t,1.7)*T,-(.150+.096*u)*t+.016*sin(PI*t));
       const D=v(d[0]*.89,d[1]-.023*t,d[2]*.91);
       const p=add(sub(base.p,mul(unit(base.n),.016)),d),q=add(sub(base.q,mul(unit(base.N),.020)),D);
       return [p,q,finColor(u,t,1),[t,u,2,1],[1,t,side,u]];
@@ -306,7 +332,7 @@ function fins(B,small){
     B.grid(small?7:15,small?15:32,(t,u)=>{
       const z=mix(up>0?-.056:-.126,up>0?-.327:-.376,u),angle=up>0?0:PI;
       const f=hide(z,angle),arc=pow(sin(PI*u),.77);
-      const height=up>0?.025+.111*arc:.019+.094*arc;
+      const height=up>0?.022+.108*arc:.018+.090*arc;
       const p=add(f[0],v(0,up*(height*t-.013),-(.061+.075*u)*t));
       const q=add(f[1],v(0,up*(height*.81*t-.016),-(.058+.073*u)*t));
       const mode=up>0?2:3;
@@ -316,7 +342,7 @@ function fins(B,small){
   B.grid(small?10:21,small?18:40,(t,u)=>{
     const arc=pow(sin(PI*u),.62),y=(2*u-1)*.041;
     const ey=(2*u-1)*(.128+.056*arc),z=mix(-.413,-.746+.099*(1-arc),t);
-    const x=.020*sin(PI*t)*cos(PI*u);
+    const x=.018*sin(PI*t)*cos(PI*u)+.006*t*t*sin(u*PI);
     const p=v(x,mix(y,ey,t),z),q=v(x*.74,mix(y+.003,ey*.93,t),z-.0016*(1-t));
     return [p,q,finColor(u,t,4),[t,u,2,4],[4,t,1,u]];
   },{reverse:true});
@@ -354,6 +380,7 @@ export function prewarmDiodon(T,school=false){
 const vary=`
   varying vec4 vDioTex;
   varying vec3 vDioWorld;
+  varying vec3 vDioOral;
 `;
 const vertex=`
   attribute vec4 uvDio;
@@ -370,6 +397,8 @@ const vertex=`
     float steer=uDioMotion.x,rest=uDioMotion.y, air=uDioMotion.z;
     float mode=finDio.x,a=finDio.y,s=finDio.z,w=finDio.w;
     float swim=(1.-.82*rest)*(1.-.72*air),quiet=1.-.49*q;
+    float throat=(p.z-.185)*7.8;
+    p.x*=1.+.018*(1.-.76*q)*swim*(.46+.54*sin(m*.49-.51))*exp(-throat*throat);
     if(mode>4.5){
       p.y+=jaw*w*.064;
       p.z+=jaw*.019*(.40+.60*step(0.,w))*abs(w);
@@ -406,28 +435,45 @@ const mapColor=`
   vec4 dioSkin=vec4(1.,1.,1.,.5);
   float dioGloss=.43;
   float finHair=0.;
+  float finRelief=0.;
   if(dioKind<.5){
+    if(vDioOral.z>.498){
+      float mouthX=vDioOral.x/.0973;
+      float mouthY=(vDioOral.y+.065+.005*uDioPose.x+
+                    .022*uDioPose.w-.0055*pow(abs(mouthX),1.78))/
+                    (.0128+.035*uDioPose.w);
+      if(mouthX*mouthX+mouthY*mouthY<.91)discard;
+    }
     dioSkin=texture2D(uDioMap,dioUV);
     diffuseColor.rgb *= dioLinear(dioSkin.rgb);
-    dioGloss=.34+.20*(1.-dioSkin.a)+.068*uDioPose.x;
+    dioGloss=.38+.23*(1.-dioSkin.a)-.079*uDioPose.x;
   }else if(dioKind<1.5){
-    diffuseColor.rgb*=mix(.86,1.04,uDioPose.x)+.06*sin(dioUV.y*31.+dioUV.x*20.);
+    float fluted=.50+.50*sin(dioUV.y*28.2+1.82*dioUV.x+3.0*vDioTex.w);
+    float collagen=sin(dioUV.x*129.+dioUV.y*17.);
+    diffuseColor.rgb*=mix(.89,1.00,uDioPose.x)+.09*fluted-.044*collagen;
+    diffuseColor.rgb*=.83+.12*smoothstep(.0,.58,dioUV.x)+.06*fluted;
     dioGloss=.42-.12*dioUV.x;
   }else if(dioKind<2.5){
-    float radial=dioUV.y*mix(14.,22.,step(abs(vDioTex.w-1.),.2));
-    finHair=(.55+.45*cos(6.283185*radial+dioUV.x*.75))*(1.-smoothstep(.22,.69,fwidth(radial)));
-    float meshLine=.50+.50*sin(dioUV.x*100.+3.*sin(radial*2.3));
-    diffuseColor.rgb *= .84+.22*finHair+.039*meshLine;
-    dioGloss=.43+.16*(1.-finHair);
+    float radial=dioUV.y*mix(14.,23.,step(abs(vDioTex.w-1.),.2));
+    radial+=.11*sin(2.6*dioUV.x+vDioTex.w)+.095*sin(19.*dioUV.y)*dioUV.x;
+    float rayPhase=6.283185*radial+dioUV.x*.51;
+    float rays=pow(.50+.50*cos(rayPhase),2.63);
+    float branches=pow(.5+.5*cos(2.*rayPhase+.53*sin(13.*dioUV.x)),4.);
+    float aa=1.-smoothstep(.16,.57,fwidth(radial));
+    finHair=(rays+branches*.28*smoothstep(.45,.91,dioUV.x))*aa;
+    finRelief=finHair*.66;
+    float crosscut=.50+.50*sin(dioUV.x*119.+2.6*sin(radial*2.38));
+    diffuseColor.rgb *= .79+.28*finHair+.063*crosscut;
+    dioGloss=.37+.21*(1.-finHair);
   }else if(dioKind<3.5){
     float r=length(dioUV),p=atan(dioUV.y,dioUV.x),a=max(.003,fwidth(r));
-    float pupilAt=.703+.007*sin(p*3.0+.3)+.006*cos(p*7.0);
+    float pupilAt=.757+.009*sin(p*3.0+.3)+.007*cos(p*7.0);
     float iris=(.46+.17*sin(p*44.+r*5.196152)+.17*sin(p*66.+r*19.3)+.135*sin(p*157.-r*15.6));
-    vec3 amber=mix(vec3(.108,.058,.023),vec3(.51,.34,.128),clamp(iris,0.,1.)*smoothstep(.67,.90,r)+.13);
+    vec3 amber=mix(vec3(.078,.051,.029),vec3(.36,.247,.124),clamp(iris,0.,1.)*smoothstep(.67,.90,r)+.13);
     float edge=1.-smoothstep(.914,.988,r);
     float corona=exp(-pow((r-.823)/.046,2.))*edge;
-    vec3 inside=mix(vec3(.0050,.0092,.0092),vec3(.016,.026,.024),smoothstep(.19,.69,r));
-    vec3 pig=mix(vec3(.049,.035,.026),amber+vec3(.064,.039,.011)*corona,edge);
+    vec3 inside=mix(vec3(.0050,.0092,.0092),vec3(.013,.022,.023),smoothstep(.19,.69,r));
+    vec3 pig=mix(vec3(.049,.035,.026),amber+vec3(.034,.026,.016)*corona,edge);
     diffuseColor.rgb *= mix(inside,pig,smoothstep(pupilAt-a,pupilAt+a,r));
     dioGloss=mix(.131,.249,smoothstep(.67,.97,r));
   }else{
@@ -435,13 +481,14 @@ const mapColor=`
   }
 `;
 const shade=`
-  if(dioKind<.5){
+  if(dioKind<.5||(dioKind>1.5&&dioKind<2.5)){
+    float dioHeight=dioKind<.5?dioSkin.a:finRelief;
     vec3 q0=dFdx(-vViewPosition),q1=dFdy(-vViewPosition);
     vec3 w0=cross(q1,normal),w1=cross(normal,q0);
     float det=dot(q0,w0);
     if(abs(det)>1.e-16){
-      vec3 perturb=-(w0*dFdx(dioSkin.a)+w1*dFdy(dioSkin.a))*sign(det);
-      normal=normalize(normal*abs(det)+perturb*.000040);
+      vec3 perturb=-(w0*dFdx(dioHeight)+w1*dFdy(dioHeight))*sign(det);
+      normal=normalize(normal*abs(det)+perturb*(dioKind<.5?.000068:.000073));
     }
   }
 `;
@@ -453,13 +500,15 @@ const optical=`
   float caustic=pow(clamp(ray,0.,1.),6.2)*exp(min(0.,ocean.y)*.09)*water;
   if(dioKind<2.5)outgoingLight *= 1.+.083*caustic;
   if(dioKind>1.5&&dioKind<2.5){
-    float thin=smoothstep(.18,.82,dioUV.x)*(.60+.40*(1.-finHair));
-    outgoingLight+=diffuseColor.rgb*vec3(.135,.161,.141)*thin;
+    float thin=smoothstep(.12,.86,dioUV.x)*(.45+.55*(1.-finHair));
+    vec3 membrane=outgoingLight*.68+diffuseColor.rgb*vec3(.139,.194,.166);
+    membrane+=vec3(.060,.116,.111)*water;
+    outgoingLight=mix(outgoingLight,membrane,thin*.58);
   }
   if(dioKind>2.5&&dioKind<3.5){
-    vec2 fp=(dioUV-vec2(-.244,.294))*vec2(6.9,10.0);
+    vec2 fp=(dioUV-vec2(-.19*vDioTex.w,.326))*vec2(9.4,12.0);
     vec2 fb=(dioUV-vec2(.195,-.075))*vec2(7.4,14.5);
-    float sparkle=exp(-dot(fp,fp)*3.25)*.29+exp(-dot(fb,fb)*.86)*.028;
+    float sparkle=exp(-dot(fp,fp)*3.35)*.20+exp(-dot(fb,fb)*1.11)*.027;
     outgoingLight+=vec3(.71,.82,.91)*sparkle;
   }
   #include <opaque_fragment>
@@ -467,7 +516,7 @@ const optical=`
 
 function surface(T,map,pose,motion,time,small){
   const mat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,metalness:.0,roughness:.47});
-  mat.name='Diodon • spotted hide, ivory spines, amber eyes';mat.customProgramCacheKey=()=>small?'diodon-low-v44':'diodon-hero-v44';
+  mat.name='Diodon • spotted hide, ivory spines, amber eyes';mat.customProgramCacheKey=()=>small?'diodon-low-v45':'diodon-hero-v45';
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{uDioMap:{value:map},uDioPose:{value:pose},uDioMotion:{value:motion},uDioT:time});
     shader.vertexShader=vertex+shader.vertexShader
@@ -483,6 +532,7 @@ function surface(T,map,pose,motion,time,small){
         vDioTex=uvDio;
         float dioPuff=uDioPose.x;
         transformed=dioMove(transformed+(puffedDio-position)*dioPuff+swingDio*(4.*dioPuff*(1.-dioPuff)));
+        vDioOral=transformed;
         vDioWorld=(modelMatrix*vec4(transformed,1.)).xyz;
       `);
     shader.fragmentShader=frag+shader.fragmentShader
@@ -530,7 +580,8 @@ export function makeDiodon(T,{school=false}={}){
     const steer=motion.x,rest=motion.y,air=motion.z,swim=(1-.82*rest)*(1-.72*air),quiet=1-.49*q,middle=4*q*(1-q);
     for(let i=0,j=0;i<out.length;i+=3,j+=4){
       let x=mix(pAttr[i],qAttr[i],q)+mAttr[i]*middle,y=mix(pAttr[i+1],qAttr[i+1],q)+mAttr[i+1]*middle,z=mix(pAttr[i+2],qAttr[i+2],q)+mAttr[i+2]*middle;
-      const mode=fAttr[j],a=fAttr[j+1],s=fAttr[j+2],w=fAttr[j+3];
+      const mode=fAttr[j],a=fAttr[j+1],s=fAttr[j+2],w=fAttr[j+3],throat=(z-.185)*7.8;
+      x*=1+.018*(1-.76*q)*swim*(.46+.54*sin(m*.49-.51))*exp(-throat*throat);
       if(mode>4.5){y+=jaw*w*.064;z+=jaw*.019*(.40+.60*(w>=0?1:0))*abs(w);if(mode>5.5)z+=smooth(.17,.76,jaw)*.039;}
       else if(mode>.5&&mode<1.5){
         const phase=m*.93+s*.211+a*.96+.39*w,flap=(sin(phase)+.18*sin(2.52*phase+1.28))*a*a;

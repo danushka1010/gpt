@@ -1,4 +1,4 @@
-import {fishRigScale} from "./fish.mjs?v=44";
+import {fishRigScale} from "./fish.mjs?v=45";
 import {PORCUPINE} from "./puff-state.mjs?v=44";
 // Solid core in local metres [forward +Z, coral radius, floor clearance,
 // lateral offset, up]. This is a movement envelope, NOT bite or camera range.

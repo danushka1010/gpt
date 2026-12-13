@@ -1,6 +1,7 @@
 import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=44";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
 import {createFishCatalog,formatFishStats} from "./fish-catalog.mjs?v=44";
+import {bindTouchAction} from "./touch-controls.mjs?v=45";
 
 // Hand-drawn profile plates follow the mesh order in fish.mjs.
 const species = [
@@ -122,8 +123,7 @@ const metric=n=>(Number.isFinite(n)?Math.abs(n):0).toFixed(1).replace(".",",");
 
 export function createUI(callbacks={}) {
   let fishStats=[];
-  let view="loading", active=-1, phase="idle", toastTimer, sound, grade, mobilePointer=null;
-  const pressed=new Set();
+  let view="loading", active=-1, phase="idle", toastTimer, sound, grade;
   const help=$("help"), input=$("roomInput"), output=$("roomCode");
   const profileDialog=$("profileDialog"), weatherDialog=$("weatherDialog"), nickInput=$("nickInput");
   let savedNick="",actionTimer,rewardTimer=0,rewardMotion=null;
@@ -164,8 +164,10 @@ export function createUI(callbacks={}) {
     if(miss)delete marker.dataset.flash;else marker.dataset.flash=hurt?"hurt":"hit";
     actionTimer=setTimeout(dismiss,duration);
   }
-  $("stirBtn").onclick=()=>callbacks.onStir?.();
-  $("biteBtn").onclick=()=>callbacks.onBite?.();
+  const inPlay=()=>view==="play"&&!weatherDialog.open;
+  bindTouchAction($("stirBtn"),()=>callbacks.onStir?.(),inPlay);
+  bindTouchAction($("biteBtn"),()=>callbacks.onBite?.(),inPlay);
+  bindTouchAction($("pauseBtn"),()=>callbacks.onPause?.(),inPlay,true);
   function setNickname(n){
     savedNick=n||"";
     setText("menuNick",savedNick||"Ник");
@@ -375,7 +377,7 @@ export function createUI(callbacks={}) {
     if(!s.connected&&!s.active&&s.phase!=="end"&&!prev.connected&&!prev.active&&prev.phase!=="end")return;
     const stamp=[view,s.connected,s.supported,s.host,s.eligible,s.active,s.phase,s.role,s.remaining,
       Math.round(s.side),s.nextShrink,s.outside,s.damageRate,s.winner,s.reason,s.blind,s.hiderRole,
-      s.selfLength,s.peerLength,touchQuery.matches,s.peerName].join("|");
+      s.selfLength,s.peerLength,(touchQuery.matches||document.body.hasAttribute("data-touch-input")),s.peerName].join("|");
     if(hideStamp===stamp)return;
     hideStamp=stamp;
     const running=!!s.active, done=!running&&s.phase==="end", seeker=s.role==="seeker";
@@ -384,12 +386,12 @@ export function createUI(callbacks={}) {
     const bite=$("biteBtn"), tag=running&&seeker;
     if(running&&!prev.active){
       if(weatherDialog.open)weatherDialog.close();
-      stopTouch(); hideError="";
+      callbacks.onClearInput?.(); hideError="";
       if(s.hiderRole==="host"||s.hiderRole==="guest")hideHider.value=s.hiderRole;
     }
     if(!s.connected||s.eligible!==prev.eligible)hideError="";
     if(!s.connected)hideHider.value="guest";
-    if(!hideBlind.hidden&&!blind)stopTouch();
+    if(!hideBlind.hidden&&!blind)callbacks.onClearInput?.();
     document.body.toggleAttribute("data-hide-active",running);
     document.body.toggleAttribute("data-hide-blind",!!blind);
     document.body.toggleAttribute("data-hide-hud",running||done);
@@ -414,7 +416,7 @@ export function createUI(callbacks={}) {
       setText("hideTask",instruction);
       const shrink=s.nextShrink!=null?"Сужение через "+seconds(s.nextShrink)+" с":ready?"До старта":"Последняя зона";
       setText("hideShrink",shrink);
-      const tagHint=touchQuery.matches?"Подплыви и нажми на прицел":"Подплыви и нажми ЛКМ или X";
+      const tagHint=(touchQuery.matches||document.body.hasAttribute("data-touch-input"))?"Подплыви и нажми на прицел":"Подплыви и нажми ЛКМ или X";
       setText("hideHint",ready?"У тебя будет 18 с на укрытие":hiding?"Искатель пока не видит риф":
         s.phase==="end"?"Ждём итог раунда":seeker?tagHint:"Не попадись до конца раунда");
       if(blind){
@@ -424,7 +426,7 @@ export function createUI(callbacks={}) {
         setText("blindTime",String(left));
         $("blindArc").style.strokeDashoffset=String(100*(1-Math.min(1,left/blindTotal)));
         setText("blindTitle",ready?"Скоро начнём":"Друг прячется");
-        setText("blindGuide",touchQuery.matches?
+        setText("blindGuide",(touchQuery.matches||document.body.hasAttribute("data-touch-input"))?
           "Когда откроется риф, подплыви к рыбе друга, наведи на неё прицел и нажми кнопку с прицелом.":
           "Когда откроется риф, подплыви к рыбе друга, наведи на неё прицел и нажми ЛКМ или X.");
       }
@@ -464,7 +466,8 @@ export function createUI(callbacks={}) {
   });
   $("closeWeather").onclick=()=>weatherDialog.close();
   weatherDialog.addEventListener("close",()=>callbacks.onWeatherClosed?.());
-  $("lobbySettings").onclick=$("weatherBtn").onclick=()=>callbacks.onWeatherMenu?.();
+  $("lobbySettings").onclick=()=>callbacks.onWeatherMenu?.();
+  bindTouchAction($("weatherBtn"),()=>callbacks.onWeatherMenu?.(),inPlay,true);
   for(const opt of weatherCards)opt.onclick=()=>callbacks.onWeather?.(+opt.dataset.weather);
   for(const d of [profileDialog,weatherDialog])d.addEventListener("click",e=>{
     if(e.target!==d)return;
@@ -531,7 +534,7 @@ export function createUI(callbacks={}) {
     $("enter").hidden=!connected;
     if(state==="idle") input.value="";
     output.value=code;
-    const readyHint=touchQuery.matches?"Друг в лобби. Прятки появятся в настройках после погружения.":"Друг в лобби. Для пряток нажми Y после погружения.";
+    const readyHint=(touchQuery.matches||document.body.hasAttribute("data-touch-input"))?"Друг в лобби. Прятки появятся в настройках после погружения.":"Друг в лобби. Для пряток нажми Y после погружения.";
     setText("lobbyText",state==="idle"?"Создайте лобби или введите код друга.":connected?readyHint:text);
     const settingsLabel=connected?"Прятки, способности и погода":"Способности и погода";
     $("weatherBtn").setAttribute("aria-label",settingsLabel);
@@ -601,7 +604,7 @@ export function createUI(callbacks={}) {
     if(profileDialog.open)profileDialog.close();
     if(weatherDialog.open)weatherDialog.close();
     document.activeElement?.blur?.();
-    stopTouch(); notify("");
+    notify("");
     // Move the same non-interactive status into the pause panel, rather
     // than covering its resume/menu buttons on a narrow screen.
     if(mode==="pause")$("pausedState").after(resultSlot);
@@ -615,7 +618,7 @@ export function createUI(callbacks={}) {
   }
   const handlers={
     solo:"onStart",multi:"onOpenLobby",leave:"onLeave",create:"onCreate",enter:"onEnter",
-    pauseBtn:"onPause",resume:"onResume",menu:"onMenu",qualityBtn:"onQuality",soundBtn:"onSound",weatherSound:"onSound"
+    resume:"onResume",menu:"onMenu",qualityBtn:"onQuality",soundBtn:"onSound",weatherSound:"onSound"
   };
   for(const [id,key] of Object.entries(handlers)){
     $(id).addEventListener("click",()=>{
@@ -713,56 +716,6 @@ export function createUI(callbacks={}) {
     $("screenBtn").setAttribute("aria-label",label);
   });
 
-  // The stick owns only its pointer. A second thumb can still orbit the camera or dive.
-  const stick=$("stick"), thumb=stick.firstElementChild;
-  function press(key,on){
-    on=!!on;
-    if(pressed.has(key)===on) return;
-    if(on) pressed.add(key);else pressed.delete(key);
-    callbacks.onTouch?.(key,on);
-  }
-  function moveStick(e){
-    if(e.pointerId!==mobilePointer) return;
-    const b=stick.getBoundingClientRect(), size=b.width*.38;
-    const dx=e.clientX-b.x-b.width/2, dy=e.clientY-b.y-b.height/2;
-    const scale=Math.max(size,Math.hypot(dx,dy));
-    const x=dx/scale, y=dy/scale;
-    thumb.style.transform="translate("+x*size+"px,"+y*size+"px)";
-    press("KeyW",y<-.31);press("KeyS",y>.31);
-    press("KeyA",x<-.31);press("KeyD",x>.31);
-  }
-  function releaseStick(e){
-    if(e && e.pointerId!==mobilePointer) return;
-    mobilePointer=null;thumb.style.transform="";
-    for(const k of ["KeyW","KeyA","KeyS","KeyD"]) press(k,false);
-  }
-  stick.addEventListener("pointerdown",e=>{
-    if(mobilePointer!==null) return;
-    e.preventDefault();stick.setPointerCapture(e.pointerId);mobilePointer=e.pointerId;moveStick(e);
-  });
-  stick.addEventListener("pointermove",moveStick);
-  const end_events=["pointerup","pointercancel","lostpointercapture"];
-  for(const type of end_events) stick.addEventListener(type,releaseStick);
-  const heldButtons=new Map();
-  for(const button of document.querySelectorAll("[data-key]")){
-    button.addEventListener("pointerdown",e=>{
-      e.preventDefault();
-      if(heldButtons.has(button)) return;
-      heldButtons.set(button,e.pointerId);button.setPointerCapture(e.pointerId);
-      button.classList.add("held");press(button.dataset.key,true);
-    });
-    for(const type of end_events) button.addEventListener(type,e=>{
-      if(heldButtons.get(button)!==e.pointerId) return;
-      button.classList.remove("held");heldButtons.delete(button);press(button.dataset.key,false);
-    });
-  }
-  function stopTouch(){
-    releaseStick();
-    for(const [button] of heldButtons){ button.classList.remove("held");press(button.dataset.key,false); }
-    heldButtons.clear();
-  }
-  window.addEventListener("blur",stopTouch);
-  document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
   setLobby();setSpecies(7);setView("title");
   return {actionFeedback,xpReward,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setIslandAccess,setPowers,setAdminEvents,setHideAndSeek,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
 }
