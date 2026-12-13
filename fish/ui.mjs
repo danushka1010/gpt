@@ -124,14 +124,14 @@ export function createUI(callbacks={}) {
     const disabled=!allow;
     for(const card of weatherCards)if(card.disabled!==disabled)card.disabled=disabled;
   }
-  const riverBtn=$("riverBtn");
-  function setRiverAccess(allowed,canReturn){
-    if(riverBtn.hidden===allowed)riverBtn.hidden=!allowed;
-    setText("riverTitle",canReturn?"Вернуться из теста":"Попробовать реку");
-    setText("riverHint",canReturn?"К месту, откуда ты приплыл":"Перейти к устью и заплыть в реку");
+  const islandBtn=$("islandBtn");
+  function setIslandAccess(allowed,canReturn){
+    if(islandBtn.hidden===allowed)islandBtn.hidden=!allowed;
+    setText("islandTitle",canReturn?"Вернуться из теста":"Попробовать островок");
+    setText("islandHint",canReturn?"К месту, откуда ты приплыл":"Подплыть к песчаному берегу");
   }
-  riverBtn.onclick=()=>{
-    if(!riverBtn.hidden&&callbacks.onRiver?.()&&weatherDialog.open)weatherDialog.close();
+  islandBtn.onclick=()=>{
+    if(!islandBtn.hidden&&callbacks.onIsland?.()&&weatherDialog.open)weatherDialog.close();
   };
   const quakeBtn=$("quakeBtn"),quakeControls=$("quakeControls"),quakeLevel=$("quakeLevel");
   let quakeRetryUntil=0;
@@ -525,5 +525,5 @@ export function createUI(callbacks={}) {
   window.addEventListener("blur",stopTouch);
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
   setLobby();setSpecies(7);setView("title");
-  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setRiverAccess,setPowers,setAdminEvents,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
+  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setIslandAccess,setPowers,setAdminEvents,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
 }

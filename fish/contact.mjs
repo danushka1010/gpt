@@ -1,4 +1,4 @@
-import {fishRigScale} from "./fish.mjs?v=22";
+import {fishRigScale} from "./fish.mjs?v=23";
 // Solid core in local metres [forward +Z, coral radius, floor clearance,
 // lateral offset, up]. This is a movement envelope, NOT bite or camera range.
 // Keep the head and trunk; the animated tail, fins, ray wings, sail and bill

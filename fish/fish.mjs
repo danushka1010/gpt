@@ -13,7 +13,7 @@ export const FISH_SPECIES = Object.freeze([
   {id:4, name:'Рифовая акула', color:'#8fa7b2', length:3.51, latin:'Carcharhinus melanopterus'},
   {id:5, name:'Синепятнистый скат', color:'#39caff', length:2.51, latin:'Taeniura lymma'},
   {id:6, name:'Рыба-попугай', color:'#39dcaf', length:2.31, latin:'Scarus quoyi'},
-  {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:.06, latin:'Ostracion cubicus'},
+  {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:.15, latin:'Ostracion cubicus'},
   {id:8, name:'Акула-мако', color:'#538cc5', length:4.80, latin:'Isurus oxyrinchus'},
   {id:9, name:'Китовая акула', color:'#7aa6b0', length:10, latin:'Rhincodon typus'},
   {id:10, name:'Парусник', color:'#2fa8cf', length:3.20, latin:'Istiophorus platypterus'}
@@ -24,8 +24,8 @@ export const FISH_SPECIES = Object.freeze([
 // animation and rest-space wound coordinates in the original rig frame,
 // and put the metre conversion on each mesh, *not* on the actor's root:
 // network growth and the prey lifecycle both own the latter.
-// IDs 0–3 are slightly larger for readability in play; the yellow
-// boxfish remains the smallest. Nominal lengths: 15, 35, 42, 28 and 6 cm.
+// Small playable fish use fixed lengths for readability. Nominal
+// lengths for IDs 0, 1, 2, 3 and 7: 15, 35, 42, 28 and 15 cm.
 const heroExtent=[1.89553708,2.16132766,2.14700282,1.95374137,0,0,0,1.60323000];
 const schoolExtent=[1.88200003,2.15099996,2.13399994,1.94293892,0,0,0,1.59567577];
 export function fishRigScale(id,school=false){
@@ -1571,8 +1571,10 @@ outgoingLight+=mineral*(irid*(.064+.110*shallow+.25*glimmer)
   +pearlescent*(.105+.23*shallow+.62*glimmer));
 `;
 function material(T,tex,uniforms,fin,small){
+  // The sea surface is composited after the fins. Keep their depth so
+  // a wave behind a translucent membrane cannot erase its silhouette.
   const m=new T.MeshStandardMaterial({map:tex,vertexColors:true,side:T.DoubleSide,roughness:fin?.57:.49,metalness:.035,
-    transparent:fin,depthWrite:!fin});
+    transparent:fin,depthWrite:true});
   m.forceSinglePass=true;
   m.customProgramCacheKey=()=>small?'reef-school-skin-v21':'reef-hero-skin-v21';
   m.onBeforeCompile=shader=>{

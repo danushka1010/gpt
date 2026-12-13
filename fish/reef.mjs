@@ -15,7 +15,6 @@ function tex(T,bytes,n,repeat=true){
   map.generateMipmaps=true; map.needsUpdate=true;
   return map;
 }
-import {riverAt,riverFresh,riverBed,riverTerrain,riverRegion,nearRiver,riverSchool} from "./river.mjs?v=21";
 import {makeRefuges} from "./refuges.mjs?v=11";
 import {makeKelpBrush} from "./kelp.mjs?v=10";
 
@@ -307,8 +306,7 @@ void main(){
   // Keep the distant silhouettes solid longer and transfer their fade to
   // the optical path. Opaque depth testing still occludes fish behind them.
   float transmission=1.;
-  bool floodplain=(K.z<-.02||K.x>3.5)&&P.y>-.50&&cameraPosition.y>-.19;
-  if(reveal<1.&&!floodplain){
+  if(reveal<1.){
     float cover=mix(reveal,min(1.,8.*reveal),uVision*smoothstep(23.,45.,d));
     if(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))>=cover)discard;
     transmission=reveal/max(.00001,cover);
@@ -382,17 +380,6 @@ void main(){
     }
     shade*=silt*mix(.75+.27*smoothstep(.09,.31,lum),1.,sand);
     albedo*=mix(max(rock,vec3(.004)),grit,sand);
-    if(K.z<-.001){
-      // Thin films of dark silt collect between gravel bars. Above the tidal
-      // line the same scanned sand turns to damp loam, then ground cover.
-      float drift=smoothstep(.30,.78,.35*wide.r+.35*pores.r+.30*wide.a);
-      float grass=smoothstep(.27,1.46,P.y+.64*(wide.a-.5)+.49*(pores.r-.54));
-      float wet=smoothstep(-1.57,.0,P.y);
-      vec3 delta=mix(vec3(.38,.337,.257),vec3(.90,.843,.64),drift);
-      delta=mix(delta,vec3(.55,.466,.37)*(.83+.52*pores.g),wet*.71);
-      delta=mix(delta,mix(vec3(.057,.109,.032),vec3(.37,.474,.151),drift)*(.51+.73*pores.g),grass);
-      albedo*=mix(vec3(1.),delta,-K.z);
-    }
   }else{
     float polyp=(crust.r-.45)*nearDetail;
     float reefKind=1.-smoothstep(2.3,2.8,K.x);
@@ -427,15 +414,13 @@ void main(){
     beach*=mix(vec3(1.03,.997,.96),vec3(.67,.605,.53),strand);
     color=mix(color,beach+sheen,exposed);
   }
-  if(K.x>3.5){
-    float exposed=smoothstep(-.30,.16,P.y);
-    float translucence=.29*max(0.,-dot(n,toSun))*smoothstep(4.4,4.9,K.x);
-    vec3 air=albedo*(vec3(.50,.57,.68)+vec3(.93,.89,.73)*(facing+translucence))*shade;
-    color=mix(color,air,exposed);
-  }
-  if(floodplain){
-    float airDepth=smoothstep(22.,79.,d);
-    color=mix(color,vec3(.18,.288,.191),airDepth*.78);
+  if(K.x>=6.){
+    // Warm fibrous bark and thin, backlit leaves above the waterline.
+    float leaf=step(6.5,K.x);
+    float fiber=sin(P.y*48.+2.9*pores.a+.7*sin(P.x*19.+P.z*15.));
+    float rind=1.-.22*smoothstep(.45,.96,fiber)*(1.-smoothstep(.65,2.7,fwidth(P.y*48.)));
+    vec3 air=C*mix(.72+.55*pores.g,.79+.44*pores.r,leaf)*mix(rind,1.,leaf);
+    color=air*(vec3(.48,.52,.58)+vec3(.93,.84,.63)*(facing+.42*leaf*max(0.,-dot(n,toSun))))*shade;
   }
   color*=exp(-depth*vec3(.047,.026,.017));
   gl_FragColor=vec4(medium(color,ray,d),1.);
@@ -467,6 +452,18 @@ const oceanSpan = 16, oceanSteps = 28, oceanStep = oceanSpan/oceanSteps;
 const rockWhite=[1,1,1];
 // The lagoon landmark is a small spur in the reef, not a wall in the shallows.
 const archBase=-12.0,archRise=4.45,archSpan=5.66,archTube=1.32,archRatio=archSpan/archRise;
+// Three small cays off the east shelf double as the Y waypoint. They live
+// in the same grid as natural islands: jumping here doesn't re-seed the world.
+const palmKeys=[
+  {x:264,z:-168,a:8.8,b:5.7,h:1.21,angle:0,phase:1.7,lee:true},
+  {x:242.5,z:-141.4,a:6.9,b:4.2,h:1.12,angle:.71,phase:3.9},
+  {x:287.4,z:-137.7,a:6.4,b:4.7,h:1.06,angle:-.31,phase:5.4}
+];
+const markedCays=new Map(palmKeys.map(c=>[Math.floor(c.x/16)+Math.floor(c.z/16)*131072,c]));
+function islandDemo(){
+  const c=palmKeys[0];
+  return {x:c.x,y:-.34,z:c.z-c.b-2.1,yaw:0};
+}
 // A cay belongs to a 16 m map tile. The coordinate hash, not the order in
 // which clients discover tiles, rolls a 1 in 5,000 chance. Leave the
 // home lagoon, passages, wreck and active vent mouths open for exploration.
@@ -476,15 +473,33 @@ function cayAt(i,j){
   if(cayCache.has(key))return cayCache.get(key);
   let s=Math.imul(i^0x5c417d,0x9e3779b1)^Math.imul(j^0x3d1227,0x85ebca77);
   s=Math.imul(s^(s>>>16),0x7feb352d);s=Math.imul(s^(s>>>15),0x846ca68b);s^=s>>>16;
-  let island=null;
-  if((s>>>0)<4294967296*.0002){
+  const marker=markedCays.get(key);
+  let island=marker?{...marker,c:cos(marker.angle),s:sin(marker.angle)}:null;
+  if(!island&&(s>>>0)<4294967296*.0002){
     const r=rng(s^0x769ca6),x=(i+.5)*16+r(-2.6,2.6),z=(j+.5)*16+r(-2.6,2.6);
     const angle=r(0,tau);
-    if(x*x+z*z>66*66&&!nearRiver(x,z,26)&&!(Math.abs(x+85)<32&&Math.abs(z)<25)
+    if(x*x+z*z>155*155&&(x-264)**2+(z+154)**2>59**2&&!(Math.abs(x+85)<32&&Math.abs(z)<25)
       && !(Math.abs(x)<30&&z>50&&z<117)&&!(Math.abs(x-128)<25&&Math.abs(z-86)<24)
       && !(Math.abs(x-5)<51&&(Math.abs(z-150)<25||Math.abs(z+156)<33))
       && !(Math.abs(x+149)<23&&Math.abs(z+10)<23)){
-      island={x,z,c:cos(angle),s:sin(angle),a:r(5.3,8.5),b:r(3.6,5.2),h:r(1.18,2.01),phase:r(0,tau)};
+      island={x,z,c:cos(angle),s:sin(angle),a:r(5.9,8.8),b:r(4.1,5.8),h:r(.97,1.34),phase:r(0,tau)};
+    }
+  }
+  if(island){
+    const c=island,r=rng(s^0x19f67);
+    c.seed=s;
+    // Keep the low, sandy approach open. A raised root ball and tufts of
+    // salt-tolerant ground cover sit behind the high-tide line.
+    const u=c.lee?-1.45:r(-.35,.35)*c.a,v=c.lee?.56:r(-.24,.24)*c.b;
+    const a=c.lee?3.4:c.phase+r(-1,1),d=r(.62,1.46);
+    c.palm={x:c.x+u*c.c-v*c.s,z:c.z+u*c.s+v*c.c,
+      dx:cos(a)*d,dz:sin(a)*d,h:c.lee?3.55:r(2.97,4.22)};
+    c.tufts=[];
+    for(let k=0;k<6;k++){
+      const t=k*tau/6+c.phase+r(-.22,.22),d=r(.30,.66);
+      let u=cos(t)*d*c.a,v=sin(t)*d*c.b;
+      if(c.lee&&v<-.7)v*=.25;
+      c.tufts.push({x:c.x+u*c.c-v*c.s,z:c.z+u*c.s+v*c.c,size:r(.38,.83)});
     }
   }
   if(cayCache.size>=1024)cayCache.delete(cayCache.keys().next().value);
@@ -506,13 +521,154 @@ function cayHeight(c,x,z){
   const dx=x-c.x,dz=z-c.z,r2=dx*dx+dz*dz;
   if(r2>=24*24)return -256;
   const u=dx*c.c+dz*c.s,v=dz*c.c-dx*c.s;
-  const U=u-.46*sin(v*.81+c.phase),V=v-.78*sin(u*.52+c.phase)-.22*cos(u*1.1+v);
-  const q=Math.sqrt((U/c.a)**2+(V/c.b)**2),r=Math.sqrt(r2);
-  const outer=Math.max(0,r-9.5);
-  const height=c.h*(1-q*(.58+.42*Math.min(q,1)))+.147*cos(.75*u+.48*v+c.phase)+.072*sin(1.26*v-.32*u);
-  // A broad buried foundation joins the actual sea floor, not a floating disc.
-  return height-.073*outer*outer-.013*outer**3;
+  // The lee side of the waypoint has a straight, sheltered run of sand
+  // for two swimmers. The rest meanders with the original wind and swell.
+  const lee=c.lee?smooth(1.2,4.6,-v)*(1-smooth(2.5,6.2,Math.abs(u))):0;
+  const U=u-(1-lee)*.46*sin(v*.81+c.phase);
+  const V=v-(1-lee)*(.52*sin(u*.52+c.phase)+.19*cos(u*1.1+v));
+  const q=Math.sqrt((U/c.a)**2*(1-.87*lee)+(V/c.b)**2);
+  const dune=smooth(.02,.76,1-q)*(.11*cos(.75*u+.48*v+c.phase)+.064*sin(1.26*v-.32*u));
+  if(q<1)return c.h*(1-q*q*(1.6-.6*q))+dune;
+  // Shallow sloping strand, not a vertical lip or a disc floating above
+  // the shelf. Curvature increases only under water, beyond the swash.
+  const shore=(q-1)*c.b;
+  return -shore*(1.4*c.h/c.b+.185*shore)-.028*Math.max(0,Math.sqrt(r2)-11)**3;
 }
+// Soft baked shade follows the tilt of the sun and the crown. Its edge is
+// broken up by the long leaves; no shadow pass on phones or older GPUs.
+function palmShadow(c,x,z,col){
+  const p=c.palm,dx=x-p.x,dz=z-p.z;
+  if(dx*dx+dz*dz>15*15)return 1;
+  const sx=p.dx+.558*p.h,sz=p.dz-.547*p.h;
+  const t=clamp((dx*sx+dz*sz)/Math.max(.01,sx*sx+sz*sz));
+  const stem=1-smooth(.01,.22,(dx-t*sx)**2+(dz-t*sz)**2);
+  const u=dx-sx,v=dz-sz;
+  const edge=2+.41*sin(Math.atan2(v,u)*9+c.phase);
+  const crown=1-smooth(.02,edge*edge,u*u+v*v);
+  let cover=1-smooth(.03,1.28,dx*dx+dz*dz);
+  for(const b of c.tufts)cover=Math.max(cover,1-smooth(.01,b.size*b.size*1.82,(b.x-x)**2+(b.z-z)**2));
+  col[0]*=1-.47*cover;col[1]*=1-.30*cover;col[2]*=1-.57*cover;
+  return (1-.59*cover)*(1-.47*crown)*(1-.22*stem);
+}
+function plantCay(b,c,floor){
+  const p=c.palm,r=rng(c.seed^0x4b2d3),root=floor(p.x,p.z)-.16;
+  const bark=rgb(0x96633e),bone=rgb(0xcab97d),stem=rgb(0x849536);
+  // Ringed, tapered trunk. The tree grows out over the sea then bends
+  // up again at its crown. The old leaf scars are in the silhouette.
+  let prev;
+  const sides=11;
+  for(let i=0;i<=54;i++){
+    const t=i/54,lean=t*(1.72-.72*t),arch=.107*sin(Math.PI*t);
+    const x=p.x+lean*p.dx-arch*p.dz,z=p.z+lean*p.dz+arch*p.dx;
+    const y=root+t*p.h,rad=(.145-.055*t+.14*(1-t)**9+.093*t**11)*(i%2?.949:1.03);
+    const a=b.p.length/3;
+    for(let j=0;j<sides;j++){
+      const q=j*tau/sides+.45*t,ux=cos(q),uz=sin(q),w=rad*(1+.041*sin(3*q+2*t));
+      const mark=(i%2?.72:1.12)*r(.84,1.23);
+      b.add(x+ux*w,y+.019*sin(q*2+t*28),z+uz*w,ux,.16-.44*t,uz,
+        tint(bark,bone,.18+.29*t+.08*sin(2.1*q)),mark,6,.73+.27*smooth(0,.35,t));
+    }
+    if(i)b.join(prev,a,sides);prev=a;
+  }
+  const X=p.x+p.dx,Y=root+p.h,Z=p.z+p.dz;
+  const light=rgb(0x9eb336),dark=rgb(0x2b662d),dry=rgb(0x9d8336);
+  // Long, naturally drooping feather leaves: each leaflet has its own
+  // profile and a swept, split tip. A thin rachis connects them to the crown.
+  for(let j=0;j<16;j++){
+    const angle=j*2.399963+c.phase+r(-.12,.12),ax=cos(angle),az=sin(angle);
+    const layer=j/15,L=r(1.95,2.57)*(1-.60*layer**4);
+    const arch=r(.52,.83),height=-1.2+2.68*layer+r(-.24,.24),twist=r(-.37,.37);
+    const blade=tint(j===0?dry:dark,light,.08+.52*layer+r(0,.19));
+    const n=16;
+    let last;
+    for(let i=0;i<=n;i++){
+      const t=i/n,f=t*(1.28-.28*t),bend=twist*f*f,reach=L*f;
+      const x=X+ax*reach-az*bend,z=Z+az*reach+ax*bend;
+      const y=Y+height*t+4*t*(1-t)*arch-.1;
+      const width=.031*(1-.84*t),wind=.025+.235*t*t;
+      const a=b.p.length/3;
+      for(const sign of [-1,1])b.add(x+az*sign*width,y,z-ax*sign*width,0,1,0,stem,1,7,.79,wind);
+      if(i)b.i.push(last,last+1,a,a,last+1,a+1);
+      last=a;
+      if(i<1||i===n)continue;
+      const span=.15+.26*Math.sin(Math.PI*t)**.61;
+      for(const side of [-1,1]){
+        const wing=span*r(.81,1.1)*(1-.52*t**4);
+        const drop=r(.55,1.24)*wing,forward=(.22+.21*t)*L*.63;
+        const offset=.065*L*(1-.52*t)*r(.8,1.09),tipLight=r(.83,1.23);
+        const ny=.65+.26*layer,nx=-az*side*.49, nz=ax*side*.49;
+        const first=b.p.length/3;
+        for(let k=0;k<3;k++){
+          const u=k*.5,ahead=forward*u;
+          const outward=side*wing*u;
+          const x1=x+ax*ahead-az*outward,z1=z+az*ahead+ax*outward;
+          const y1=y-drop*u*u+.061*sin(u*Math.PI)+.38*height*forward*u/L;
+          const half=offset*(k===2?.03:k===1?.44:.51);
+          for(const sign of [-1,1]){
+            const s=sign*half;
+            b.add(x1+ax*s,y1+s*(height+4*(1-2*t)*arch)/L,z1+az*s,
+              nx*u,ny,nz*u,blade,(.68+.38*u+.12*sign)*tipLight,7,.85+.15*u,wind+.15*u);
+          }
+        }
+        for(let k=0;k<2;k++){const a=first+2*k;b.i.push(a,a+1,a+2,a+2,a+1,a+3);}
+      }
+    }
+  }
+  function pebble(x,y,z,w,h,col){
+    let prev;
+    for(let k=0;k<=5;k++){
+      const angle=(k/5-.5)*Math.PI,ring=b.p.length/3;
+      for(let j=0;j<7;j++){
+        const a=j*tau/7,u=cos(a)*cos(angle),v=sin(a)*cos(angle);
+        b.add(x+u*w,y+sin(angle)*h,z+v*w*.84,u,sin(angle),v,col,.80+.18*sin(angle),6);
+      }
+      if(k)b.join(prev,ring,7);prev=ring;
+    }
+  }
+  for(let i=0;i<6;i++){
+    const a=i*tau/6;
+    pebble(X+.16*cos(a),Y-r(.13,.31),Z+.16*sin(a),r(.093,.133),.149,tint(stem,dry,r()));
+  }
+  // Seaside rosettes and small clumps of grass, concentrated at the back
+  // of the dry strand. Leave a wide patch of open sand for landing.
+  const grass=rgb(0xa6bc57),brush=rgb(0x336739);
+  for(const tuft of c.tufts){
+    const {x,z,size}=tuft,base=floor(x,z)-.058;
+    if(base<.19)continue;
+    const main=tint(brush,grass,r(.05,.51));
+    for(let j=0;j<19;j++){
+      const a=j*2.399963+c.phase,u=cos(a),v=sin(a),t=j/19;
+      const len=size*r(.62,1.03)*(1-.51*t),h=size*(.09+.94*t)*r(.74,1.2);
+      const w=size*r(.052,.128),leaf=tint(main,grass,r(.02,.47));
+      const first=b.p.length/3;
+      for(let k=0;k<=4;k++){
+        const f=k/4,g=len*f*f,tip=f*h+.29*len*sin(f*Math.PI);
+        const width=w*(.09+.91*sin(Math.PI*f));
+        for(let side=-1;side<=1;side++){
+          const d=width*side;
+          b.add(x+g*u-v*d,base+tip+(side===0?.41:0)*width,z+g*v+u*d,
+            -u*(1-f)-v*side*.55,.32+.66*f,-v*(1-f)+u*side*.55,leaf,
+            .65+.44*f+(side===0?.19:0),7,.63+.37*f,.11*f*f);
+        }
+        if(k)for(let side=0;side<2;side++){
+          const h=first+(k-1)*3+side;b.i.push(h,h+1,h+3,h+3,h+1,h+4);
+        }
+      }
+    }
+    for(let j=0;j<11;j++){
+      const a=r(0,tau),u=cos(a),v=sin(a),d=r(.57,1.1)*size,xx=x+u*d,zz=z+v*d;
+      const y=floor(xx,zz)-.058;
+      if(y<.12)continue;
+      if(j===0){pebble(xx,y,zz,.24*size,.18*size,bone);continue;}
+      const i=b.p.length/3,l=r(.19,.56)*size;
+      b.add(xx-.025*v,y,zz+.025*u,u,.4,v,main,.5,7);
+      b.add(xx+.025*v,y,zz-.025*u,u,.4,v,main,.5,7);
+      b.add(xx+.41*l*u,y+l,zz+.41*l*v,u,.4,v,grass,1,7,1,.081);
+      b.i.push(i,i+1,i+2);
+    }
+  }
+}
+
 function withCoast(y,x,z,nearby){
   // First take a commutative union, so crossing two adjacent islands
   // never changes a vertex when the tiles enumerate candidates differently.
@@ -526,41 +682,19 @@ function withCoast(y,x,z,nearby){
   return Math.max(cap,y)+.25*overlap*overlap;
 }
 function coastMap(T){
-  // RGBA packs shore height, fresh-water fraction and horizontal surface
-  // flow. Cache the overlap when the camera crosses a tile; a straight
-  // swim normally regenerates only one 16 by 128 strip, not the whole map.
-  const n=128,pixels=new Uint8Array(n*n*4),old=pixels.slice(),probe={},origin=new T.Vector2(-1e9,-1e9);
-  const map=new T.DataTexture(pixels,n,n,T.RGBAFormat,T.UnsignedByteType);
+  const n=128,pixels=new Uint8Array(n*n),origin=new T.Vector2(-1e9,-1e9);
+  const map=new T.DataTexture(pixels,n,n,T.RedFormat,T.UnsignedByteType);
   map.wrapS=map.wrapT=T.ClampToEdgeWrapping;
   map.minFilter=map.magFilter=T.LinearFilter;map.generateMipmaps=false;
   function update(x,z){
     const ox=Math.floor(x/16)*16-56,oz=Math.floor(z/16)*16-56;
     if(origin.x===ox&&origin.y===oz)return;
-    const dx=ox-origin.x,dz=oz-origin.y,copy=Math.abs(dx)<n&&Math.abs(dz)<n;
-    if(copy)old.set(pixels);
-    origin.set(ox,oz);
-    const river=nearRiver(ox+64,oz+64,68);
-    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-      const index=4*(i+n*j),xx=i+dx,zz=j+dz;
-      if(copy&&xx>=0&&xx<n&&zz>=0&&zz<n){
-        const k=4*(xx+n*zz);
-        pixels[index]=old[k];pixels[index+1]=old[k+1];pixels[index+2]=old[k+2];pixels[index+3]=old[k+3];
-      }else if(river){
-        const px=ox+i+.5,pz=oz+j+.5;
-        const h=riverBed(px,pz,-23),r=riverAt(px,pz,0,0,probe);
-        pixels[index]=Math.round(clamp((h+4)/7)*255);
-        pixels[index+1]=Math.round(r.fresh*255);
-        pixels[index+2]=128+Math.round(r.flowX*63);
-        pixels[index+3]=128+Math.round(r.flowZ*63);
-      }else{
-        pixels[index]=0;pixels[index+1]=0;pixels[index+2]=128;pixels[index+3]=128;
-      }
-    }
+    origin.set(ox,oz);pixels.fill(0);
     for(const c of islandsNear(ox+64,oz+64,110)){
       const x1=Math.min(n,Math.ceil(c.x-ox+16)),z1=Math.min(n,Math.ceil(c.z-oz+16));
       const x0=Math.max(0,Math.floor(c.x-ox-16)),z0=Math.max(0,Math.floor(c.z-oz-16));
       for(let j=z0;j<z1;j++)for(let i=x0;i<x1;i++){
-        const h=cayHeight(c,ox+i+.5,oz+j+.5),index=4*(i+n*j);
+        const h=cayHeight(c,ox+i+.5,oz+j+.5),index=i+n*j;
         if(h> -4)pixels[index]=Math.max(pixels[index],Math.round(clamp((h+4)/7)*255));
       }
     }
@@ -605,7 +739,7 @@ function shelfDrop(a,b,x,z,r2,offshore,deep,wall){
   return mix(channel,5.6+basin+Math.max(trough,.22*channel),offshore);
 }
 
-function outerBed(x,z,nearby,raw=false,alluvium,index){
+function outerBed(x,z,nearby,raw=false){
   const a=x+3.37*sin(z*.082)+1.54*cos(z*.216+x*.073)+.34*sin(z*.74+x*.64),
     b=z+3.4*sin(x*.112)+1.38*cos(x*.252-z*.115)+.43*sin(x*.74-z*.54);
   const curl=.51*sin(a*.142+b*.223)+.40*cos(b*.314-a*.067)+.31*sin(a*.389+b*.118);
@@ -643,8 +777,7 @@ function outerBed(x,z,nearby,raw=false,alluvium,index){
   y=-2.42-Math.log1p(Math.exp(-1.26*(y+2.42)))/1.26;
   if(raw)return y;
   y-=shelfDrop(a,b,x,z,r2,offshore,deep,wall);
-  y=withCoast(y,x,z,nearby);
-  return alluvium?riverTerrain(x,z,y,alluvium,index):alluvium===null?y:riverBed(x,z,y);
+  return withCoast(y,x,z,nearby);
 
 }
 function reefRock(x,z,y){
@@ -652,8 +785,6 @@ function reefRock(x,z,y){
   return (1.-smooth(-4.5,-2.41,y))*clamp(.23+.73*sin(x*.256+z*.129+cos(z*.515))+.37*cos(z*.7-x*.318)+.10*sin(x*1.07+z*3.9)+smooth(-9,-4.9,y)*.4);
 }
 function region(x,z){
-  const river=riverRegion(x,z);
-  if(river)return river;
   const r=Math.hypot(x,z);
   if(r>48){
     const c=islandsNear(x,z,17)[0];
@@ -689,12 +820,9 @@ function outerBath(){
     const id=cx+cz*65536;
     if(grids.has(id))return grids.get(id);
     const Y=new Float32Array(w*w),nearby=islandsNear(cx*16+8,cz*16+8,37);
-    const alluvium=nearRiver(cx*16+8,cz*16+8,10)?new Uint8Array(w*w):null;
-    for(let j=-1;j<=n+1;j++)for(let i=-1;i<=n+1;i++){
-      const index=(j+1)*w+i+1;
-      Y[index]=outerBed((cx*n+i)*oceanStep,(cz*n+j)*oceanStep,nearby,false,alluvium,index);
-    }
-    const data={cx,cz,Y,alluvium};
+    for(let j=-1;j<=n+1;j++)for(let i=-1;i<=n+1;i++)
+      Y[(j+1)*w+i+1]=outerBed((cx*n+i)*oceanStep,(cz*n+j)*oceanStep,nearby);
+    const data={cx,cz,Y,nearby};
     grids.set(id,data);
     return data;
   }
@@ -709,7 +837,7 @@ function outerBath(){
     if(grids.size>270)for(const [id,b] of grids)if(Math.hypot((b.cx+.5)*oceanSpan-x,(b.cz+.5)*oceanSpan-z)>174)grids.delete(id);
   }
   function seabed(batch,cx,cz){
-    const {Y:A,alluvium}=grid(cx,cz),col=[1,1,1];
+    const {Y:A,nearby}=grid(cx,cz),col=[1,1,1];
     for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
       const x=(cx*n+i)*oceanStep,z=(cz*n+j)*oceanStep,q=i+1+(j+1)*w,y=A[q],dx=A[q-1]-A[q+1],dz=A[q-w]-A[q+w];
       const dy=2*oceanStep,f=1/Math.sqrt(dx*dx+dy*dy+dz*dz);
@@ -732,11 +860,16 @@ function outerBath(){
       // Gentle depth tint, not a contour line across the rolling shelf.
       const shade=smooth(-19,-30,y);
       col[0]=1-.18*shade;col[1]=1-.05*shade;col[2]=1+.03*shade;
-      const land=alluvium?alluvium[q]/255:0;
-      const material=mix(k,.04+.39*k+.14*sin(.47*x+.31*z),land);
-      const a=batch.add(x,y,z,dx*f,dy*f,dz*f,col,grain,clamp(material+.68*(1-dy*f)),shadow,-land);
+      if(y>-.35)for(const island of nearby){
+        shadow*=palmShadow(island,x,z,col);
+      }
+      const a=batch.add(x,y,z,dx*f,dy*f,dz*f,col,grain,clamp(k+.68*(1-dy*f)),shadow);
       if(i&&j)batch.i.push(a-n-2,a-1,a-n-1,a-1,a,a-n-1);
     }
+    // The palm and brush live in the same streamed GPU batch as their
+    // patch of sand. No extra draw call, texture, collider or frame loop.
+    const owner=cayAt(cx,cz);
+    if(owner)plantCay(batch,owner,floor);
   }
   return {floor,seabed,trim};
 }
@@ -1412,177 +1545,11 @@ function buildWorld(T,scene,sun,mat,kelp){
     b.cap(prev,b.add(x+lean,y+h,z+tilt,0,1,0,ink,.82,1,.91),m);
     return [x+lean,y+h-.05,z+tilt];
   }
-  // Sand bars, smooth river stones, washed-up snags and wetland vegetation
-  // share the terrain batches. No extra alpha cards or per-plant draw calls.
-  const reedTones=[0x688f31,0x4e8032,0x829346,0x92a047,0x427237,0x7d9c4e].map(rgb);
-  const leafTones=[0x427334,0x53843b,0x3c7637,0x628735,0x357143,0x4d7340].map(rgb);
-  const riverWood=[0x806048,0x74553b,0x614634,0x96724d,0x6d5237].map(rgb);
-  const shingle=[0xddc5a0,0xa7a68f,0x928a74,0x747d70,0xbca77d,0x968977,0x8c7960].map(rgb);
-  const amber=rgb(0xd8ae69),pollen=rgb(0x975120);
-  function limb(b,p,q,r,s,col,hard=false){
-    const [x,y,z]=p,[X,Y,Z]=q,dx=X-x,dy=Y-y,dz=Z-z,w=Math.hypot(dx,dz);
-    const len=Math.hypot(w,dy)||1,ux=w?dz/w:1,uz=w?-dx/w:0;
-    const vx=dy*uz/len,vy=w/len,vz=-dy*ux/len;
-    const sides=r>.105?7:r>.045?5:4,start=b.p.length/3;
-    for(let j=0;j<2;j++)for(let k=0;k<sides;k++){
-      const a=k*tau/sides,cs=cos(a),sn=sin(a),R=j?s:r;
-      const nx=cs*ux+sn*vx,ny=sn*vy,nz=cs*uz+sn*vz;
-      b.add((j?X:x)+nx*R,(j?Y:y)+ny*R,(j?Z:z)+nz*R,nx,ny,nz,col,.86+.17*j+.10*cs,4);
-    }
-    b.join(start,start+sides,sides);
-    if(s>.026)b.cap(start+sides,b.add(X,Y,Z,dx/len,dy/len,dz/len,col,1.26,4),sides);
-    if(hard&&Math.min(y,Y)<.3&&r>.084)hardTube(b,x,y,z,X,Y,Z,.70*r,.70*s);
-  }
-  function roundStone(b,x,y,z,r,c){
-    const a=angle(),w=r*rand(.49,.93),u=cos(a),v=sin(a),h=r*rand(.32,.86);
-    const n=r>.21?8:6;
-    let prev;
-    for(const [f,j] of [[-.67,.71],[.21,1],[.78,.62]]){
-      const first=b.p.length/3;
-      for(let i=0;i<n;i++){
-        const t=tau*i/n,k=cos(t),l=sin(t),scale=j*(1+.077*sin(t*3+a));
-        const dx=scale*(r*k*u-w*l*v),dz=scale*(r*k*v+w*l*u);
-        const py=f<0?Math.min(ground(x+dx,z+dz)-.02,y+h*f):y+h*f;
-        b.add(x+dx,py,z+dz,u*k-v*l,f*1.55,v*k+u*l,c,.79+.32*f,3.85,.84+.165*f);
-      }
-      if(prev!==undefined)b.join(prev,first,n);
-      prev=first;
-    }
-    b.cap(prev,b.add(x,y+h,z,0,1,0,c,1.18,3.85),n);
-  }
-  function riverRush(b,x,y,z,h,sedges){
-    const first=b.p.length/3,n=5,count=sedges?11:7,base=pick(reedTones);
-    const end=tint(base,sedges?amber:ivory,sedges?.41:.18);
-    const r=riverAt(x,z,Math.min(0,y+h*.83)),flow=sedges?.073:.72;
-    for(let i=0;i<count;i++){
-      const phi=i*2.399+rand(-.22,.22),u=cos(phi),v=sin(phi),len=h*rand(.58,1.17);
-      const reach=rand(.13,.57),w=rand(.018,.046)*(sedges?1:1.37),ox=x+u*.067,oz=z+v*.067;
-      for(let j=0;j<=n;j++){
-        const f=j/n,d=len*reach*f*f+.021,twist=phi+.41+1.04*f;
-        const X=ox+u*d+flow*r.flowX*f*f*len,Z=oz+v*d+flow*r.flowZ*f*f*len;
-        const Y=y-.086+len*(f-.27*reach*f*f*f);
-        const tip=w*(1.-.96*f*f),nx=cos(twist),nz=sin(twist),c=tint(base,end,f);
-        const m=b.p.length/3;
-        for(const side of [-1,1]){
-          b.add(X+nz*tip*side,Y,Z-nx*tip*side,nx+.33*side*nz,.25+.58*f,nz-.33*side*nx,c,.40+f*.97,5,1,f*f*len*(sedges?.154:.29));
-        }
-        if(j)b.i.push(m-2,m,m+1,m-2,m+1,m-1);
-      }
-    }
-    (b.weeds??=[]).push({x,y,z,h,first,end:b.p.length/3,n,count});
-    if(sedges&&y<.39&&rand()<.76){
-      const p=[x+rand(-.20,.20),y+1.1*h,z+rand(-.21,.21)],q=[p[0]+.031,p[1]+.18*h,p[2]+.022];
-      limb(b,[x,y-.08,z],p,.016,.011,base);
-      limb(b,p,q,.039,.031,pollen);
-    }
-  }
-  function crown(b,x,y,z,r,c){
-    // Offset whorls, scalloped outer shoots and hanging leaf tips. The
-    // darker underside remains readable against the sky from inside water.
-    const n=9,phi=angle(),sx=rand(.82,1.28),sz=rand(.76,1.28),sy=rand(.53,.84);
-    let prev;
-    for(const [f,extent] of [[-.75,.48],[-.22,1],[.43,.87],[.78,.52]]){
-      const first=b.p.length/3;
-      for(let i=0;i<n;i++){
-        const a=i*tau/n+phi+.31*f,dx=cos(a),dz=sin(a);
-        const s=r*extent*rand(.82,1.16),py=y+sy*r*(f+rand(-.14,.12));
-        b.add(x+dx*s*sx,py,z+dz*s*sz,dx,f*1.35,dz,c,rand(.74,1.17)*(.94+.55*f),5,.86+.15*f,.082);
-      }
-      if(prev!==undefined)b.join(prev,first,n);
-      else b.cap(first,b.add(x,y-sy*r*.83,z,0,-1,0,c,.39,5),n);
-      prev=first;
-    }
-    b.cap(prev,b.add(x,y+sy*r,z,0,1,0,c,1.32,5,1,.092),n);
-    for(let j=0;j<17;j++){
-      const f=rand(-.61,.71),a=j*2.399+phi,u=cos(a),v=sin(a),s=r*(.87-.24*f*f);
-      const px=x+s*sx*u,pz=z+s*sz*v,py=y+r*sy*f;
-      const reach=rand(.34,.73)*r,w=reach*rand(.19,.44);
-      const m=b.p.length/3,light=.91+.54*f;
-      b.add(px-.28*u*r,py+.12*r,pz-.28*v*r,u,.53,v,c,.54*light,5,1,.063);
-      b.add(px+w*v,py,pz-w*u,u+v,.72,v-u,c,light,5,1,.121);
-      b.add(px-w*v,py+.085*r,pz+w*u,u-v,.58,v+u,c,light*1.16,5,1,.121);
-      b.add(px+reach*u,py+rand(-.51,.19)*r,pz+reach*v,u,.26,v,c,light*1.18,5,1,.169);
-      b.i.push(m,m+1,m+2,m+2,m+1,m+3);
-    }
-  }
-  function riparian(b,x,y,z,h){
-    const c=pick(riverWood),leaf=pick(leafTones),angle0=angle();
-    const p=[x,y-.39,z],q=[x+h*rand(-.105,.105),y+h*.48,z+h*rand(-.13,.13)];
-    const r=rand(.022,.041)*h;
-    limb(b,p,q,r*1.39,r*.72,c,true);
-    const tree=3+Math.floor(rand(0,2));
-    for(let i=0;i<tree;i++){
-      const a=angle0+i*2.399,dist=h*rand(.15,.38),u=cos(a),v=sin(a);
-      const U=[q[0]+dist*u,y+h*rand(.71,1.03),q[2]+dist*v];
-      limb(b,q,U,r*.75,.16*r,c);
-      crown(b,...U,h*rand(.20,.34),i%2?leaf:pick(leafTones));
-    }
-    if(y<1.73)for(let i=0;i<6;i++){
-      const a=angle0+i*1.047,ux=cos(a),uz=sin(a),d=rand(.68,1.82);
-      const ex=x+ux*d,ez=z+uz*d,foot=ground(ex,ez)-.19;
-      const toe=[x+ux*d*.61,y+rand(.24,.72),z+uz*d*.61];
-      limb(b,[x,y+1.33,z],toe,r*.74,.48*r,c,true);
-      limb(b,toe,[ex,foot,ez],.48*r,.21*r,c,true);
-    }
-  }
-  function snag(b,x,y,z){
-    const col=pick(riverWood),span=rand(1.2,3.27),phi=angle(),u=cos(phi),v=sin(phi);
-    const p=[x,y-.15,z],q=[x+span*u,y+rand(.034,.67),z+span*v];
-    limb(b,p,q,.158,.098,col,true);
-    for(const side of [-1,1]){
-      const k=rand(.24,.88),pt=[mix(x,q[0],k),mix(p[1],q[1],k),mix(z,q[2],k)];
-      const bough=[pt[0]+.61*side*v+.33*u,pt[1]+rand(.18,.71),pt[2]-.61*side*u+.33*v];
-      limb(b,pt,bough,.072,.027,col);
-      limb(b,bough,[bough[0]+.32*u,bough[1]+.17,bough[2]+.32*v],.029,.007,col);
-    }
-  }
-  function riverGarden(b,px,pz){
-    // Spatially correlated gravel bars and dark cobbles, not a uniform
-    // texture of isolated monoliths. First layer retains distant silhouettes.
-    for(let j=0;j<20;j++){
-      const cx=px+rand(0,16),cz=pz+rand(0,16),cy=ground(cx,cz);
-      if(cy>.08||cy< -13.6)continue;
-      const patch=.5+.24*cos(.62*cx+.21*cz)+.26*sin(.43*cz-.17*cx);
-      if(rand()>patch+.28)continue;
-      const n=3+Math.floor(rand(0,6));
-      for(let k=0;k<n;k++){
-        const x=cx+rand(-1.43,1.43),z=cz+rand(-1.63,1.63),y=ground(x,z);
-        const rad=k===0?rand(.19,.46):rand(.033,.21);
-        b.i=b.layers[k===0?0:k<3?1:2];
-        roundStone(b,x,y-.086*rad,z,rad,pick(shingle));
-      }
-      if(j%3===0&&cy<-.86&&cy> -8.72){
-        b.i=b.layers[1];
-        riverRush(b,cx,cy,cz,rand(.39,.91),false);
-      }
-    }
-    let trees=0,reeds=0;
-    for(let i=0;i<80;i++){
-      const x=px+rand(.08,15.92),z=pz+rand(.08,15.92),y=ground(x,z);
-      if(y>=.31&&trees<8&&i<61&&rand()<.39){
-        b.i=b.layers[0];
-        riparian(b,x,y,z,rand(3.7,8.1)*(.78+.27*smooth(0,4,y)));trees++;
-      }else if(y> -2.95&&y<.93&&reeds<28){
-        b.i=b.layers[reeds%3===0?1:0];
-        const sedge=y>-.85,H=sedge?rand(1.05,2.55):rand(.44,1.39);
-        riverRush(b,x,y,z,H,sedge);reeds++;
-        if(i<24&&y<-.51&&rand()<.19)snag(b,x,y,z);
-      }else if(y>1&&i<26){
-        b.i=b.layers[1];
-        riverRush(b,x,y,z,rand(.36,1.06),true);
-      }
-    }
-  }
-
   function habitat(cx,cz){
     const id=Math.imul(cx,66038929)^Math.imul(cz,24737383)^0x7acb394;
     rand=rng(id);
     const b=new Batch(),px=cx*oceanSpan,pz=cz*oceanSpan;
     const near=px+8,pole=pz+8;
-    if(nearRiver(near,pole,13)&&riverAt(near,pole).influence>.29){
-      riverGarden(b,px,pz);
-      return b.p.length?b:null;
-    }
     const forest=1-smooth(.53,1.53,((near-91)/35)**2+(pole/46)**2);
     const smoke=smooth(-119,-157,pole)*smooth(86,34,Math.abs(near-10));
     const copper=near< -39&&pole< -30;
@@ -1891,66 +1858,7 @@ function buildWorld(T,scene,sun,mat,kelp){
       scene.add(t.life);
     }
   }
-  // Across an air/water crossing the submarine fog no longer hides distant
-  // tiles. Continue the real, winding banks with one light, coarse terrain
-  // skirt; it recedes under the nearby mesh instead of ending in open sea.
-  function riverDistance(){
-    const count=107,stride=4,half=(count-1)*.5;
-    let mesh=null,ox=Infinity,oz=Infinity,pos,shade;
-    function create(){
-      const geometry=new T.BufferGeometry(),indices=[];
-      pos=new T.BufferAttribute(new Float32Array(count*count*3),3);
-      shade=new T.BufferAttribute(new Float32Array(count*count),1);
-      geometry.setAttribute('position',pos);geometry.setAttribute('shade',shade);
-      for(let j=1;j<count;j++)for(let i=1;i<count;i++){
-        const k=i+j*count;
-        indices.push(k-count-1,k-1,k-count,k-1,k,k-count);
-      }
-      geometry.setIndex(indices);
-      const material=new T.ShaderMaterial({uniforms:mat.uniforms,side:T.DoubleSide,
-        vertexShader:`
-          attribute float shade;
-          varying float depthShade,tone,altitude;
-          void main(){
-            vec3 p=position;
-            float d=length(cameraPosition.xz-p.xz);
-            p.y-=14.*(1.-smoothstep(31.,75.,d));
-            depthShade=smoothstep(34.,199.,d);tone=shade;altitude=p.y;
-            gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-          }`,
-        fragmentShader:`
-          varying float depthShade,tone,altitude;
-          uniform vec3 uMood;
-          void main(){
-            if(altitude<-.38)discard;
-            vec3 forest=mix(vec3(.052,.117,.037),vec3(.194,.279,.101),tone);
-            vec3 air=mix(forest,vec3(.34,.51,.56),.19+.60*depthShade);
-            air*=vec3(1.)+uMood.x*vec3(-.69,-.57,-.43)+uMood.y*vec3(-.92,-.87,-.76)+uMood.z*vec3(.32,-.23,-.53);
-            gl_FragColor=vec4(air,1.);
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
-          }`});
-      mesh=new T.Mesh(geometry,material);mesh.frustumCulled=false;
-      mesh.name='Река · дальняя пойма';scene.add(mesh);
-    }
-    return eye=>{
-      if(eye.y<-.14||!nearRiver(eye.x,eye.z,72)){if(mesh)mesh.visible=false;return;}
-      if(!mesh)create();mesh.visible=true;
-      const x0=Math.round(eye.x/32)*32,z0=Math.round(eye.z/32)*32;
-      if(ox===x0&&oz===z0)return;
-      ox=x0;oz=z0;
-      for(let j=0;j<count;j++)for(let i=0;i<count;i++){
-        const k=j*count+i,x=ox+(i-half)*stride,z=oz+(j-half)*stride,y=riverBed(x,z,-24);
-        const noise=.50+.24*sin(1.75*x+.49*z)+.25*cos(1.43*z+.341*x);
-        const canopy=smooth(.08,1.64,y)*(2.7+3.84*noise+1.87*sin(.173*x+.141*z));
-        pos.setXYZ(k,x,y+canopy-.51,z);shade.setX(k,noise);
-      }
-      pos.needsUpdate=shade.needsUpdate=true;
-    };
-  }
-  const distantBank=riverDistance();
   function stream(cam,low,t,dt,swimmer,reach,extra,vision){
-    distantBank(cam.position);
     const {x,z}=cam.position;
     requestTiles(x,z,low,swimmer);
     // Limit background work by time as well as job count. At low FPS a
@@ -2118,18 +2026,6 @@ function roamingShoals(T,scene,floor,canSwim,quake){
         const id=Math.imul(i^0x42d83,0x7feb352d)^Math.imul(j^0xfac13,0x846ca68b);
         const young=rng(id),u=i*span+young(-10,10),v=j*span+young(-10,10);
         if(Math.hypot(u,v)>58&&young()<.38)local.push(nursery(u,young(-10.9,-3.6),v,id^0xdb531c));
-        // A river is much narrower than the offshore spawning grid. Anchor
-        // small schools inside the channel, rather than on the dry floodplain.
-        if(nearRiver(xx,zz,72)){
-          for(let k=local.length-1;k>=0;k--){
-            const g=local[k];
-            if(riverAt(g.x,g.z).influence>.44)local.splice(k,1);
-          }
-          for(let n=0;n<2;n++){
-            const axis=riverSchool(i,j,span,n,id);
-            if(axis)local.push(nursery(axis.x,axis.y,axis.z,id^(n?0x27d4eb2d:0x15a3d51b)));
-          }
-        }
         farSchools.set(key,local);
       }
       farNearby.push(...farSchools.get(key));
@@ -2514,6 +2410,6 @@ export function createReef(THREE,scene){
     setFishVision,setQuakeStrength,get fishVision(){return fishVision;},get visionStrength(){return uniforms.uVision.value;},
     animateLobbyFauna:(dt,t,camera)=>menuShoals(camera,t,uniforms.uLow.value,dt),
     refugeAt:refuges.at,findRefuge:refuges.closest,refuges:refuges.locations,
-    islandsNear,shallows:shore.map,shoreOrigin:shore.origin};
+    islandsNear,islandDemo,shallows:shore.map,shoreOrigin:shore.origin};
   return api;
 }

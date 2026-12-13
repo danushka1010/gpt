@@ -739,16 +739,16 @@ body:not([data-view=play]) #peerBadge { display:none; }
 }
 
 
-#riverBtn {
+#islandBtn {
   flex:1 1 230px; gap:12px; margin-top:13px; padding:10px 13px;
   text-align:left; justify-content:flex-start; font-size:14px;
   color:#e3ffed; background:#5993692c; border:1px solid #88d7a477; border-radius:12px;
 }
-#riverBtn[hidden] { display:none; }
-#riverBtn .icon { stroke:#ace2bd; width:26px; height:24px; flex:none; }
-#riverBtn small { display:block; margin-top:3px; font-size:12px; font-weight:400; color:#cae6d1; }
-#riverBtn:hover:enabled { background:#59936955; border-color:#ace2bdd9; }
-@media(max-width:680px){#riverBtn{margin-top:6px;padding-block:7px;}}
+#islandBtn[hidden] { display:none; }
+#islandBtn .icon { stroke:#ace2bd; width:26px; height:24px; flex:none; }
+#islandBtn small { display:block; margin-top:3px; font-size:12px; font-weight:400; color:#cae6d1; }
+#islandBtn:hover:enabled { background:#59936955; border-color:#ace2bdd9; }
+@media(max-width:680px){#islandBtn{margin-top:6px;padding-block:7px;}}
 
 
 .quake-controls { flex:1 1 100%; display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin-top:10px; }
