@@ -1,3 +1,4 @@
+import {mountOwnerConsole} from "./owner-console.mjs?v=53";
 import {makeLeaderCards,mountBonusFrames} from "./leader-cards.mjs?v=50";
 import {createFriendsPane} from "./friends.mjs?v=45";
 import {createPlayerCard,normalizePlayerCard,earnedReefThemes,isReefCardSpecies,REEF_CARD_THEMES,reefSpeciesName} from "./player-card.mjs?v=46";
@@ -21,10 +22,10 @@ const validKillCount=n=>Number.isSafeInteger(n)&&n>=0;
 const integer = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
 const TITLE_LABELS = Object.freeze({ creator:"Создатель", admin:"Админ", developer:"Разработчик", player:"Игрок", fisher:"Рыбак" });
 const FISHER_PLAY_MS = 15 * 60_000;
-const canUseTitle = (title, role, playMs) => title === "" || title === "player" ||
-  (title === "fisher" ? playMs >= FISHER_PLAY_MS : role === "admin" && Object.hasOwn(TITLE_LABELS, title));
+const canUseTitle = (title, role, playMs, fisherUnlocked = false) => title === "" || title === "player" ||
+  (title === "fisher" ? fisherUnlocked || playMs >= FISHER_PLAY_MS : role === "admin" && Object.hasOwn(TITLE_LABELS, title));
 const errors = Object.freeze({
-  moderated: "Доступ к общему океану приостановлен на 60 секунд. XP сохранён.",
+  moderated: "Доступ к общему океану ограничен. XP сохранён.",
   invalid_title: "Такой подписи нет. Выбери одну из списка.",
   locked_title: "Титул «Рыбак» открывается после 15 минут в игре.",
   forbidden: "Эта подпись доступна только администратору.",
@@ -146,6 +147,16 @@ export function createReefProfile({
   let register = false, busy = false, restoring = false, launching = false;
   let playing = false, away = false, pulseTimer = 0, boardRequest = 0;
   let pendingPlay = false, lastHeartbeatError = "", identityStamp = "", rotatingFrom = "";
+  const ownerPanel=mountOwnerConsole({
+    account:dialog,anchor:$("enterEvolution"),request,session:()=>token,
+    allowed:()=>mode==="title"&&dialog.open&&accountTab.getAttribute("aria-selected")==="true"&&user?.ownerConsole===true&&!busy&&!launching,
+    onExpired:key=>expired(key),
+    onDenied:()=>{
+      if(user)user.ownerConsole=false;
+      ownerPanel.setOwner(false);
+      message(authStatus,"Панель доступна только владельцу.",true);
+    }
+  });
   const friends=createFriendsPane({
     request,session:()=>token,current:()=>user,openAccount:()=>open(accountTab),expired,
     canOpenAccount:()=>mode==="title",inviteEligible:()=>mode==="title"||mode==="lobby",
@@ -162,7 +173,7 @@ export function createReefProfile({
   });
   function identityControls() {
     titleMenu.disabled = busy;
-    setTitleButton.disabled = busy || !user || !canUseTitle(titleMenu.value,user.role,user.playMs) || titleMenu.value === user.title;
+    setTitleButton.disabled = busy || !user || !canUseTitle(titleMenu.value,user.role,user.playMs,user.fisherUnlocked) || titleMenu.value === user.title;
   }
   function resetIdentityForm() {
     if (user) titleMenu.value = user.title;
@@ -173,7 +184,7 @@ export function createReefProfile({
     const isAdmin = user.role === "admin";
     $("accountRole").hidden = !isAdmin;
     if (fisherOption && titleUnlock) {
-      const unlocked = canUseTitle("fisher",user.role,user.playMs);
+      const unlocked = canUseTitle("fisher",user.role,user.playMs,user.fisherUnlocked);
       fisherOption.disabled = !unlocked;
       const label = unlocked ? "Рыбак" : "Рыбак · 15 минут в игре";
       if (fisherOption.textContent !== label) fisherOption.textContent = label;
@@ -189,7 +200,7 @@ export function createReefProfile({
     if (identityStamp !== stamp) {
       identityStamp = stamp;
       for (const option of titleMenu.options) {
-        if (option !== fisherOption) option.disabled = option.hidden = !canUseTitle(option.value,user.role,user.playMs);
+        if (option !== fisherOption) option.disabled = option.hidden = !canUseTitle(option.value,user.role,user.playMs,user.fisherUnlocked);
       }
       titleMenu.value = user.title;
       const subtitle = $("accountDisplayTitle");
@@ -243,6 +254,7 @@ export function createReefProfile({
     $("enterEvolution").disabled = value || launching;
     $("evolutionBtn").disabled = value || launching;
     cardEditor.setDisabled(value);
+    ownerPanel.setDisabled(value||launching);
     securityForm.setAttribute("aria-busy", String(value && Boolean(rotatingFrom)));
     $("saveGamePassword").disabled = value;
     for (const input of securityFields) input.readOnly = value;
@@ -311,6 +323,7 @@ export function createReefProfile({
     cardEditor.setProfile(user);
     renameControls();
     bonusFrames(user?.bonusFrames);
+    ownerPanel.setOwner(!!token&&user?.ownerConsole===true);
     $("accountLabel").textContent = user?.nick || "Профиль";
     const label = user ? "Профиль: " + user.nick : "Профиль";
     $("accountBtn").setAttribute("aria-label", label);
@@ -324,8 +337,12 @@ export function createReefProfile({
     const role = readIdentity && Object.hasOwn(next,"role") ? (next.role === "admin" ? "admin" : "") : previous?.role ?? "";
     const title = readIdentity && Object.hasOwn(next,"title") ? next.title : previous?.title ?? "";
     const playMs = Math.max(previous?.playMs || 0, next.playMs);
-    user = { id: next.id, nick: next.nick, playMs,
-      role, title: typeof title === "string" && canUseTitle(title,role,playMs) ? title : "" };
+    const ownerConsole=next.ownerConsole===true||
+      (!readIdentity&&!Object.hasOwn(next,"ownerConsole")&&previous?.ownerConsole===true);
+    const fisherUnlocked=next.fisherUnlocked===true||
+      (!readIdentity&&!Object.hasOwn(next,"fisherUnlocked")&&previous?.fisherUnlocked===true);
+    user = { id: next.id, nick: next.nick, playMs, ownerConsole, fisherUnlocked,
+      role, title: typeof title === "string" && canUseTitle(title,role,playMs,fisherUnlocked) ? title : "" };
     user.fishKills=validKillCount(next.fishKills)
       ?Math.max(previous?.fishKills??0,next.fishKills):previous?.fishKills;
     user.bonusFrames=Array.isArray(next.bonusFrames)?next.bonusFrames:readIdentity?[]:previous?.bonusFrames??[];
@@ -413,6 +430,7 @@ export function createReefProfile({
   }
   function setView(next) {
     mode = next;
+    if(mode!=="title")ownerPanel.close();
     const inLobby=mode==="lobby";
     accountTab.hidden=leadersTab.hidden=inLobby;
     if(dialog.open&&mode!=="title"&&(!inLobby||friendsTab.getAttribute("aria-selected")!=="true"))dialog.close();
@@ -420,10 +438,10 @@ export function createReefProfile({
     syncTime();
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { clearPassword(); clearSecurity(); }
+    if (document.hidden) { clearPassword(); clearSecurity(); ownerPanel.clear(); }
     syncTime();
   });
-  window.addEventListener("pagehide", () => { away = true; clearPassword(); clearSecurity(); syncTime(); });
+  window.addEventListener("pagehide", () => { away = true; clearPassword(); clearSecurity(); ownerPanel.close(); syncTime(); });
   window.addEventListener("pageshow", () => { away = false; syncTime(); });
 
   const leaderCards=makeLeaderCards({account:dialog,duration,titles:TITLE_LABELS});
@@ -540,6 +558,7 @@ export function createReefProfile({
   }
   function selectTab(tab) {
     if (tab.disabled||tab.hidden) return;
+    if(tab!==accountTab)ownerPanel.close();
     for (const el of tabs) {
       el.setAttribute("aria-selected", String(el === tab));
       el.tabIndex = el === tab ? 0 : -1;
@@ -688,7 +707,7 @@ export function createReefProfile({
   }
   $("titleControl").addEventListener("submit",event => {
     event.preventDefault();
-    if (busy || !user || !canUseTitle(titleMenu.value,user.role,user.playMs) || titleMenu.value===user.title) return;
+    if (busy || !user || !canUseTitle(titleMenu.value,user.role,user.playMs,user.fisherUnlocked) || titleMenu.value===user.title) return;
     saveTitle(titleMenu.value);
   });
 

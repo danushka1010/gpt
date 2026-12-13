@@ -6,9 +6,9 @@ import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=45";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=45";
 import {createUI} from "./ui.mjs?v=48";
-import {createReefProfile} from "./profile.mjs?v=52";
+import {createReefProfile} from "./profile.mjs?v=53";
 import {makeEvolution,fishUnlockLevel} from "./evolution.mjs?v=48";
-import {makePublicMod} from "./admin.mjs?v=45";
+import {makePublicMod} from "./admin.mjs?v=53";
 import {installOptics} from "./optics.mjs?v=44";
 import {makePublicDayCycle} from "./daynight.mjs?v=52";
 import {makeSplashes} from "./splash.mjs?v=13";
@@ -1821,7 +1821,7 @@ async function setup(){
     onDisconnect:(reason,connectedSession)=>{
       goHome();
       if(reason==="session"){profile.expired?.(connectedSession);return;}
-      if(reason==="moderated"){ui.notify("Доступ к общему океану приостановлен на 60 секунд. XP сохранён.",6200);return;}
+      if(reason==="moderated"){ui.notify("Доступ к общему океану ограничен. XP сохранён.",6200);return;}
       ui.notify(({version:"Вышла новая версия. Обнови страницу.",full:"Сейчас океан заполнен. Зайди чуть позже.",
         replaced:"Этот профиль вошёл в океан в другой вкладке."})[reason]||"Связь с океаном прервалась. Подтверждённый прогресс сохранён.",4500);
     }

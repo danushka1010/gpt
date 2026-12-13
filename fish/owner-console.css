@@ -1,0 +1,145 @@
+/* The owner panel shares account colours, but has its own review surface. */
+#reefAccount .oc-launch,#reefOwnerConsole{
+  --oc-ink:#eef8f6;--oc-sub:#c3d8dc;--oc-line:#acd8d435;
+  --oc-gold:#fadd9d;--oc-mint:#a7eddd;--oc-coral:#ffbca7;
+}
+#reefAccount .oc-launch{
+  width:100%;margin:13px 0 0;min-height:57px;display:grid;
+  grid-template-columns:35px minmax(0,1fr) 17px;align-items:center;gap:10px;
+  text-align:left;padding:8px 10px;border-radius:12px;
+  border:1px solid #efcc8950;background:linear-gradient(124deg,#5b4a2f40,#152c34 65%);
+  color:var(--oc-ink);
+}
+#reefAccount .oc-launch:hover{background:linear-gradient(124deg,#73562f73,#203942 65%)}
+#reefAccount .oc-launch:active{transform:scale(.992)}
+#reefAccount .oc-launch-copy{display:grid;gap:3px;min-width:0}
+#reefAccount .oc-launch-copy strong{font-size:14px;color:#ffe3ac}
+#reefAccount .oc-launch-copy small{font-size:11px;color:#ccdad6}
+#reefAccount .oc-launch-icon,#reefOwnerConsole .oc-heading-icon{
+  width:34px;height:34px;display:grid;place-items:center;border:1px solid #f0ca8457;
+  border-radius:10px;color:var(--oc-gold);background:#c5a16516;
+}
+#reefAccount .oc-launch svg,#reefOwnerConsole svg{
+  width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round;pointer-events:none;
+}
+#reefAccount .oc-launch > svg{width:16px;height:16px;color:#ffdead}
+#reefAccount #reefOwnerConsole{
+  padding:0;margin:auto;inset:0;width:min(540px,94vw);max-width:none;
+  max-height:calc(100dvh - max(15px,env(safe-area-inset-top)) - max(15px,env(safe-area-inset-bottom)));
+  border:1px solid #8bd3cd58;border-radius:20px;
+  color:var(--oc-ink);font-size:14px;line-height:1.43;
+  background:radial-gradient(ellipse at 96% 0%,#31575575,transparent 53%),#071f2c;
+  box-shadow:0 28px 110px #000e18ed;
+  overscroll-behavior:contain;scrollbar-color:#9cd9ce88 transparent;scrollbar-width:thin;
+  scroll-padding-block-start:83px;
+}
+#reefOwnerConsole::backdrop{background:#001520ab;backdrop-filter:blur(4px)}
+#reefOwnerConsole :focus-visible{outline:2px solid var(--oc-gold);outline-offset:2px}
+#reefOwnerConsole :is(h2,h3)[tabindex]:focus{outline:none}
+#reefOwnerConsole .oc-head{
+  position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:9px;
+  padding:13px 16px;border-bottom:1px solid var(--oc-line);
+  background:linear-gradient(122deg,#153b40,#0b2a37 84%);
+}
+#reefOwnerConsole .oc-heading{display:flex;min-width:0;align-items:center;gap:10px}
+#reefOwnerConsole .oc-heading-icon{flex:none;width:39px;height:39px}
+#reefOwnerConsole .oc-heading-icon svg{width:23px;height:23px}
+#reefOwnerConsole .oc-kicker{
+  color:var(--oc-gold);font-size:9px;font-weight:700;letter-spacing:.15em;
+}
+#reefAccount #reefOwnerConsole h2{
+  margin:3px 0 0;font:600 clamp(20px,5.8vw,26px)/1.1 system-ui,sans-serif;letter-spacing:-.025em;
+}
+#reefOwnerConsole .oc-close{
+  width:42px;height:42px;flex:none;background:#0d2c39;border:1px solid #b7ebe453;border-radius:50%;
+}
+#reefOwnerConsole .oc-close:hover{background:#29505a}
+#reefOwnerConsole .oc-body{padding:14px 16px max(16px,env(safe-area-inset-bottom))}
+#reefOwnerConsole :is(#ocIntro,.oc-summary,.oc-confirm-extra,#ocSecretHelp){color:var(--oc-sub);font-size:12px}
+#reefOwnerConsole .oc-search{margin-top:13px}
+#reefOwnerConsole label{font-weight:650;font-size:12px}
+#reefOwnerConsole .oc-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;margin-top:4px}
+#reefOwnerConsole :is(input:not([type=checkbox]),select){
+  min-width:0;width:100%;min-height:43px;padding:0 10px;border-radius:9px;
+  color:#f1f8fa;background:#041925;border:1px solid #b4e4dd55;
+  color-scheme:dark;font-family:inherit;font-size:16px;
+}
+#reefOwnerConsole input[aria-invalid=true]{border-color:var(--oc-coral)}
+#reefOwnerConsole input::placeholder{color:#a5c4ce;opacity:1}
+#reefOwnerConsole .oc-btn{
+  min-height:43px;padding:0 11px;border-radius:9px;color:#e9f8f5;
+  border:1px solid #9accc34f;background:#2047505c;font-size:12px;font-weight:650;
+}
+#reefOwnerConsole .oc-btn:not(:disabled):hover{background:#295360}
+#reefOwnerConsole .oc-primary,#reefOwnerConsole .oc-primary:not(:disabled):hover{
+  background:linear-gradient(120deg,#fff0bd,var(--oc-gold));color:#172d31;border-color:#ffe9ad;
+}
+#reefOwnerConsole .oc-warn,#reefOwnerConsole .oc-warn:not(:disabled):hover{
+  color:#ffddcf;background:#652e32;border-color:#ffb09957;
+}
+#reefOwnerConsole .oc-status{padding:9px 10px;margin-top:9px;border-radius:8px;color:#b9eee0;background:#74dbc118;font-size:12px}
+#reefOwnerConsole .oc-status:empty{display:none}
+#reefOwnerConsole .oc-status[data-error]{color:#ffcfbf;background:#b8554628}
+#reefOwnerConsole .oc-target{display:grid;gap:10px;margin-top:12px}
+#reefOwnerConsole .oc-match{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;
+  padding:10px 11px;border-radius:10px;border:1px solid var(--oc-line);
+  background:linear-gradient(125deg,#1c5153,#0d2b38 82%);
+}
+#reefOwnerConsole .oc-match .oc-kicker{color:#bde9de}
+#reefOwnerConsole .oc-found{overflow-wrap:anywhere;font:650 17px/1.16 system-ui,sans-serif;margin:2px 0 0}
+#reefOwnerConsole .oc-ban-current{
+  border:1px solid #abe5d353;border-radius:7px;padding:4px 6px;
+  max-width:172px;color:#baf1e2;background:#052834a8;font-size:11px;line-height:1.3;
+}
+#reefOwnerConsole .oc-ban-current[data-banned]{color:#ffdbcb;background:#5c282ead;border-color:#f7a08958}
+#reefOwnerConsole .oc-group{
+  padding:10px 11px 11px;border:1px solid var(--oc-line);border-radius:11px;background:#0a2836;
+}
+#reefOwnerConsole .oc-group h3,#reefOwnerConsole .oc-confirm h3{margin:0;font:650 15px/1.3 system-ui,sans-serif}
+#reefOwnerConsole .oc-summary{margin-top:3px}
+#reefOwnerConsole .oc-frames{margin:6px 0 0}
+#reefOwnerConsole .oc-line-item{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;
+  min-height:49px;padding:3px 0;border-top:1px solid #b3e0dc20;
+}
+#reefOwnerConsole .oc-frame{grid-template-columns:27px minmax(0,1fr) auto}
+#reefOwnerConsole .oc-line-item b{font-size:12px;font-weight:650}
+#reefOwnerConsole .oc-line-item small{display:block;color:#bcdae0;font-size:11px;line-height:1.27}
+#reefOwnerConsole .oc-frame[data-granted] small{color:var(--oc-mint)}
+#reefOwnerConsole .oc-frame-gem{
+  display:grid;place-items:center;width:27px;height:27px;border-radius:50%;
+  background:#00172478;color:var(--oc-frame);border:1px solid #d2e7e343;
+}
+#reefOwnerConsole .oc-frame-gem svg{width:20px;height:20px}
+#reefOwnerConsole .oc-line-item .oc-btn{min-width:72px}
+#reefOwnerConsole .oc-moderation{background:linear-gradient(135deg,#482b3440,#102a36)}
+#reefOwnerConsole .oc-ban-form{
+  margin-top:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 7px;
+}
+#reefOwnerConsole .oc-ban-form label{grid-column:1/-1}
+#reefOwnerConsole .oc-unban{margin-top:7px;width:100%}
+#reefOwnerConsole .oc-confirm h3{margin:4px 0 8px;font-size:19px}
+#reefOwnerConsole .oc-confirm-target{
+  padding:9px;background:#153b41aa;border:1px solid var(--oc-line);border-radius:9px;overflow-wrap:anywhere;
+}
+#reefOwnerConsole .oc-confirm-extra{margin:6px 0 0}
+#reefOwnerConsole .oc-confirm-fields{display:grid;gap:5px;margin-top:12px}
+#reefOwnerConsole .oc-agree{
+  display:flex;gap:8px;align-items:center;min-height:43px;margin:4px 0 0;cursor:pointer;
+}
+#reefOwnerConsole .oc-agree input{width:17px;height:17px;accent-color:#ffdfa1}
+#reefOwnerConsole .oc-confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:9px}
+@media(max-width:370px){
+  #reefOwnerConsole :is(.oc-body,.oc-head){padding-left:10px;padding-right:10px}
+  #reefOwnerConsole .oc-ban-current{max-width:122px}
+  #reefOwnerConsole .oc-group{padding-inline:8px}
+  #reefOwnerConsole .oc-frame{gap:6px;grid-template-columns:23px minmax(0,1fr) auto}
+  #reefOwnerConsole .oc-frame-gem{width:23px;height:23px}
+}
+@media(max-height:440px){
+  #reefOwnerConsole .oc-head{padding-block:6px}
+  #reefOwnerConsole .oc-body{padding-top:9px}
+  #reefAccount #reefOwnerConsole{scroll-padding-block-start:60px}
+}
