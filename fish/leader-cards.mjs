@@ -126,6 +126,43 @@ function cells(container,term,value) {
   dt.textContent=term;dd.append(value);
   container.append(dt,dd);
 }
+function framePrizes(container, frames, awarded=false){
+  container.replaceChildren();
+  if(!frames)return;
+  for(let rank=1;rank<=3;rank++){
+    const prize=document.createElement("div"),name=document.createElement("span");
+    const earned=frames.has(rank);
+    prize.toggleAttribute("data-locked",!earned);
+    name.textContent=medals[rank][0];
+    prize.append(bezel(rank),name);
+    prize.setAttribute("role","img");
+    prize.setAttribute("aria-label",name.textContent+" · "+(awarded?"открыта":rank+" место · "+(earned?"открыта":"закрыта")));
+    prize.title=prize.getAttribute("aria-label");
+    container.append(prize);
+  }
+}
+
+// This comes from the signed-in account response, never from local storage
+// or a guessed identity. Ranking appearances still depend on actual place.
+export function mountBonusFrames(anchor){
+  const section=document.createElement("section");
+  section.id="reefBonusFrames";section.hidden=true;
+  section.setAttribute("aria-labelledby","reefBonusFramesTitle");
+  section.dataset.cardTheme="lagoon";
+  section.innerHTML='<div class="lb-bonus-top"><h3 id="reefBonusFramesTitle">Коллекция рамок</h3><span></span></div><div class="lb-prizes"></div><p>В таблице лидеров рамка соответствует текущему месту.</p>';
+  anchor.before(section);
+  const tally=section.querySelector(".lb-bonus-top span"),prizes=section.querySelector(".lb-prizes");
+  let previous="";
+  return values=>{
+    const frames=new Set([1,2,3].filter(rank=>Array.isArray(values)&&values.includes(rank)));
+    const key=Array.from(frames).join(",");
+    section.hidden=!frames.size;
+    if(key===previous)return;
+    previous=key;
+    tally.textContent=frames.size+" из 3 открыто";
+    framePrizes(prizes,frames.size?frames:null,true);
+  };
+}
 export function makeLeaderCards({account, duration, titles}) {
   // Kept inside #reefAccount for its shared theme palette, promoted to the
   // top layer by showModal so a long table never crops the detail view.
@@ -136,7 +173,7 @@ export function makeLeaderCards({account, duration, titles}) {
     '<span class="lb-ranking"></span><button type="button" class="lb-close" aria-label="Закрыть карточку игрока" autofocus><svg class="icon"><use href="#close"/></svg></button>'+
     '</div><div class="lb-main"><div class="lb-port"></div><div class="lb-byline"><h2 id="lbPlayerName" dir="auto"></h2><span class="lb-title"></span><p class="lb-fish"></p></div></div></header>'+
     '<div class="lb-info"><dl class="lb-stats"></dl><div class="lb-frames"><h3>Открытые рамки</h3><span class="lb-tally"></span></div>'+
-    '<div class="lb-prizes"></div><p class="lb-note">Рамка действует, пока игрок в тройке лидеров по опыту или времени. В «Эволюции» учтены победы в PvP и дикие рыбы, пойманные с этого обновления.</p></div>';
+    '<div class="lb-prizes"></div><p class="lb-note">Рамка в таблице показывает текущее место по опыту или времени. В «Эволюции» учтены победы в PvP и дикие рыбы, пойманные с этого обновления.</p></div>';
   account.append(panel);
   const find=s=>panel.querySelector(s);
   const close=()=>{if(panel.open)panel.close();};
@@ -167,18 +204,8 @@ export function makeLeaderCards({account, duration, titles}) {
     const ranks=row.stats?.frames;
     const frames=Array.isArray(ranks)?new Set(ranks.filter(n=>Number.isInteger(n)&&n>=1&&n<=3)):null;
     find(".lb-tally").textContent=frames?frames.size+" из 3":"Нет данных";
-    const prizes=find(".lb-prizes");prizes.replaceChildren();
-    if(frames){
-      for(let i=1;i<=3;i++){
-        const prize=document.createElement("div"),name=document.createElement("span");
-        const earned=frames.has(i);
-        prize.toggleAttribute("data-locked",!earned);
-        name.textContent=medals[i][0];prize.append(bezel(i),name);
-        prize.setAttribute("role","img");prize.setAttribute("aria-label",name.textContent+" · "+i+" место · "+(earned?"открыта":"закрыта"));
-        prize.title=prize.getAttribute("aria-label");
-        prizes.append(prize);
-      }
-    }
+    const prizes=find(".lb-prizes");
+    framePrizes(prizes,frames);
     prizes.hidden=!frames;
     panel.showModal();
     panel.scrollTop=0;

@@ -10,7 +10,7 @@
 <meta name="description" content="Расти от кузовка до китовой акулы в общем океане. Исследуй риф в одиночку или пригласи друга по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=38">
+<link rel="stylesheet" href="./style.css?v=47">
 <link rel="stylesheet" href="./fish-catalog.css?v=46">
 <link rel="stylesheet" href="./profile.css?v=44">
 <link rel="stylesheet" href="./friends.css?v=45">
@@ -19,7 +19,7 @@
 <link rel="stylesheet" href="./vitals.css?v=42">
 <link rel="stylesheet" href="./exit-countdown.css?v=33">
 <link rel="stylesheet" href="./mobile-ui.css?v=45">
-<link rel="stylesheet" href="./leader-cards.css?v=46">
+<link rel="stylesheet" href="./leader-cards.css?v=47">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -57,6 +57,7 @@
     <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></symbol>
     <symbol id="kbd" viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15.5h8"/></symbol>
     <symbol id="pad" viewBox="0 0 24 24"><path d="M10 5h4c6-2 7 4 8 11 .5 4-2 5-5 2l-2-2H9l-2 2c-3 3-5.5 2-5-2C3 9 4 3 10 5ZM5 11h5M7.5 8.5v5M15 11.5h.2M18 9.5h.2"/></symbol>
+    <symbol id="fpsIcon" viewBox="0 0 24 24"><path d="M3 5v14h18M6 14l4-5 4 3 6-8"/></symbol>
     <symbol id="quality" viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
     <symbol id="settingsIcon" viewBox="0 0 24 24"><path d="M3 6h4m5 0h9M3 12h11m5 0h2M3 18h2m5 0h11"/><circle cx="9.5" cy="6" r="2.5"/><circle cx="16.5" cy="12" r="2.5"/><circle cx="7.5" cy="18" r="2.5"/></symbol>
     <symbol id="sound-on" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
@@ -265,6 +266,7 @@
     <div class="gauges">
       <span title="Глубина"><svg class="icon"><use href="#depthIcon"/></svg><b id="depth">0,0</b> м</span>
       <span title="Скорость"><svg class="icon"><use href="#speedIcon"/></svg><b id="speed">0,0</b> м/с</span>
+      <span id="fpsCounter" title="Кадры в секунду" aria-live="off" hidden><svg class="icon" aria-hidden="true"><use href="#fpsIcon"/></svg><b id="fpsValue">…</b> FPS</span>
     </div>
     <div id="touch" class="touch">
       <div id="stick" role="group" aria-label="Двигай джойстик, чтобы плыть"><span></span></div>
@@ -490,6 +492,11 @@
 <dialog id="help" aria-labelledby="helpTitle">
   <button class="tool round" id="closeHelp" type="button" aria-label="Закрыть"><svg class="icon"><use href="#close"/></svg></button>
   <h2 id="helpTitle">Управление</h2>
+  <label class="power-vision fps-setting">
+    <svg class="icon" aria-hidden="true"><use href="#fpsIcon"/></svg>
+    <span>Счётчик FPS<small>Во время игры, рядом со скоростью</small></span>
+    <input type="checkbox" role="switch" class="fps-control" id="helpFps" aria-label="Счётчик FPS">
+  </label>
   <dl class="pointer">
     <div><dt>Плыть по взгляду / в стороны</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dd></div>
     <div><dt>Всплыть и выпрыгнуть</dt><dd><kbd>Пробел</kbd></dd></div>
@@ -531,6 +538,11 @@
     <h2 id="weatherTitle">Настройки рифа</h2>
   </header>
   <div class="reef-settings-body">
+    <label class="power-vision fps-setting">
+      <svg class="icon" aria-hidden="true"><use href="#fpsIcon"/></svg>
+      <span>Счётчик FPS<small>Во время игры, рядом со скоростью</small></span>
+      <input type="checkbox" role="switch" class="fps-control" id="showFps" aria-label="Счётчик FPS">
+    </label>
     <section id="hidePanel" aria-labelledby="hideTitle" hidden>
       <div class="hide-copy">
         <div class="hide-head">
@@ -636,6 +648,6 @@
 </dialog>
 <script src="./three.min.js"></script>
 <script type="module" src="./update.mjs?v=44"></script>
-<script type="module" src="./main.mjs?v=46"></script>
+<script type="module" src="./main.mjs?v=47"></script>
 </body>
 </html>

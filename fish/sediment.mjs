@@ -312,6 +312,13 @@ export function makeSediment(T,scene,reef){
     return true;
   }
 
+  // Each update packs a fresh prefix. Keep the persistent bed stamps
+  // separate: unlike the particles they are not rewritten every frame.
+  function upload(attr,vertices){
+    attr.clearUpdateRanges();
+    if(vertices<attr.count)attr.addUpdateRange(0,vertices*attr.itemSize);
+    attr.needsUpdate=true;
+  }
   function update(dt,t,camera){
     if(!awake)return;
     if(Number.isFinite(dt))time+=Math.max(0,dt);
@@ -366,8 +373,8 @@ export function makeSediment(T,scene,reef){
       grainPos.setXYZ(gCount,x,y,z);grainStyle.setXYZ(gCount++,a.width,.9*fade,a.brightness);
     }
     wash.visible=mCount>0;dust.visible=gCount>0;
-    if(mCount){puffs.setDrawRange(0,mCount*6);mistPos.needsUpdate=mistShape.needsUpdate=true;}
-    if(gCount){grains.setDrawRange(0,gCount);grainPos.needsUpdate=grainStyle.needsUpdate=true;}
+    if(mCount){puffs.setDrawRange(0,mCount*6);upload(mistPos,mCount*4);upload(mistShape,mCount*4);}
+    if(gCount){grains.setDrawRange(0,gCount);upload(grainPos,gCount);upload(grainStyle,gCount);}
   }
   function setLowQuality(value){
     low=!!value;

@@ -2593,6 +2593,7 @@ function roamingShoals(T,scene,floor,canSwim,quake){
   const school=new T.InstancedMesh(geo,material,capacity);
   school.name='Стаи ставрид';school.count=0;school.frustumCulled=false;
   school.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  const streams=[school.instanceMatrix,stroke];
   scene.add(school);
   return (camera,t,low,dt,swimmer,otherSwimmer,vision=0)=>{
     // The public world draws its own server-owned fish and already
@@ -2648,7 +2649,13 @@ function roamingShoals(T,scene,floor,canSwim,quake){
       }
     }
     school.count=n;school.visible=n!==0;
-    if(n){school.instanceMatrix.needsUpdate=true;stroke.needsUpdate=true;}
+    // Slots [0,n) are rebuilt together every frame, even after a skipped
+    // render. No draw or bite ever samples the unused end of either array.
+    if(n)for(const attr of streams){
+      attr.clearUpdateRanges();
+      if(n<capacity)attr.addUpdateRange(0,n*attr.itemSize);
+      attr.needsUpdate=true;
+    }
   };
 }
 

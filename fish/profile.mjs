@@ -1,4 +1,4 @@
-import {makeLeaderCards} from "./leader-cards.mjs?v=46";
+import {makeLeaderCards,mountBonusFrames} from "./leader-cards.mjs?v=47";
 import {createFriendsPane} from "./friends.mjs?v=45";
 import {createPlayerCard,normalizePlayerCard,earnedReefThemes,isReefCardSpecies,REEF_CARD_THEMES,reefSpeciesName} from "./player-card.mjs?v=46";
 import { REEF_BUILD } from "./build.mjs?v=44";
@@ -132,6 +132,7 @@ export function createReefProfile({
   const currentPassword = $("oldGamePassword"), newPassword = $("newGamePassword"), repeated = $("repeatGamePassword");
   const securityFields = [currentPassword, newPassword, repeated];
   const cardEditor=createPlayerCard({host:$("authMember"),before:$("titleControl").closest("section"),onSave:savePlayerCard});
+  const bonusFrames=mountBonusFrames($("titleControl").closest("section"));
   const identityStatus = $("identityStatus");
   const fisherOption = titleMenu.querySelector('option[value="fisher"]'), titleUnlock = $("titleUnlock");
   const friendsTab=$("friendsTab"),tabs = [accountTab, leadersTab, friendsTab];
@@ -297,6 +298,7 @@ export function createReefProfile({
     $("authMember").hidden = !user;
     $("retryAccount").hidden = $("forgetAccount").hidden = restoring;
     cardEditor.setProfile(user);
+    bonusFrames(user?.bonusFrames);
     $("accountLabel").textContent = user?.nick || "Профиль";
     const label = user ? "Профиль: " + user.nick : "Профиль";
     $("accountBtn").setAttribute("aria-label", label);
@@ -312,6 +314,7 @@ export function createReefProfile({
     const playMs = Math.max(previous?.playMs || 0, next.playMs);
     user = { id: next.id, nick: next.nick, playMs,
       role, title: typeof title === "string" && canUseTitle(title,role,playMs) ? title : "" };
+    user.bonusFrames=Array.isArray(next.bonusFrames)?next.bonusFrames:readIdentity?[]:previous?.bonusFrames??[];
     const before=previous?.unlockedThemes;
     user.unlockedThemes=earnedReefThemes([...(before??[]),...(Array.isArray(next.unlockedThemes)?next.unlockedThemes:[])]);
     const newlyUnlocked=Boolean(before&&user.unlockedThemes.some(theme=>!before.includes(theme)));

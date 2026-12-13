@@ -6,13 +6,13 @@ import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=45";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=45";
 import {createUI} from "./ui.mjs?v=46";
-import {createReefProfile} from "./profile.mjs?v=46";
+import {createReefProfile} from "./profile.mjs?v=47";
 import {makeEvolution} from "./evolution.mjs?v=44";
 import {makePublicMod} from "./admin.mjs?v=45";
 import {installOptics} from "./optics.mjs?v=44";
 import {makePublicDayCycle} from "./daynight.mjs?v=34";
 import {makeSplashes} from "./splash.mjs?v=13";
-import {makeSediment} from "./sediment.mjs?v=10";
+import {makeSediment} from "./sediment.mjs?v=47";
 import {makePredation} from "./predation.mjs?v=11";
 import {makeBites} from "./bites.mjs?v=32";
 import {makeDischarge,chargeAt,EEL_RANGE,EEL_COOLDOWN} from "./discharge.mjs?v=37";
@@ -89,10 +89,36 @@ const framingScale=i=>i===PIRANHA?.172:i===PORCUPINE?.218:rigScale(i);
 const chaseScale=i=>Math.max(.085,Math.pow(framingScale(i),.63));
 const mobileMode=mobileDevice();
 const mobileRendering=createMobileRenderBudget(mobileMode);
-let options={fish:7,sound:false,economy:mobileMode,nick:""};
-try{const o=JSON.parse(localStorage.getItem(KEY)||"{}");options.sound=o.sound===true;if(typeof o.economy==="boolean")options.economy=o.economy;options.nick=cleanNickname(o.nick);}catch{}
+let options={fish:7,sound:false,economy:mobileMode,nick:"",showFps:false};
+try{const o=JSON.parse(localStorage.getItem(KEY)||"{}");options.sound=o.sound===true;options.showFps=o.showFps===true;if(typeof o.economy==="boolean")options.economy=o.economy;options.nick=cleanNickname(o.nick);}catch{}
 let evolution,publicMod,serverRoster,inEvolution=false,menuSpecies=null,joinEvolution=async()=>false;
 const saveOptions=()=>{try{localStorage.setItem(KEY,JSON.stringify({...options,fish:menuSpecies??options.fish}));}catch{}};
+// Use actual gameplay draws and real time, not simulation dt or skipped rAF callbacks.
+const fpsCounter=document.getElementById("fpsCounter"),fpsValue=document.getElementById("fpsValue");
+const fpsSwitches=document.querySelectorAll(".fps-control");
+let fpsSince=null,fpsFrames=0;
+function resetFps(){
+  fpsSince=null;fpsFrames=0;
+  if(options.showFps)fpsValue.textContent="…";
+}
+function setFps(enabled){
+  options.showFps=enabled;
+  fpsCounter.hidden=!enabled;
+  for(const input of fpsSwitches)input.checked=enabled;
+  resetFps();
+}
+for(const input of fpsSwitches)input.onchange=()=>{setFps(input.checked);saveOptions();};
+setFps(options.showFps);
+document.addEventListener("visibilitychange",resetFps);
+function recordDraw(now){
+  if(fpsSince===null){fpsSince=now;return;}
+  const elapsed=now-fpsSince;
+  fpsFrames++;
+  if(elapsed<600)return;
+  const fps=1000*fpsFrames<elapsed?"<1":String(Math.round(1000*fpsFrames/elapsed));
+  if(fps!==fpsValue.textContent)fpsValue.textContent=fps;
+  fpsSince=now;fpsFrames=0;
+}
 let mode="loading",renderer,scene,camera,reef,lobbyDirty=true,peerName="",weather=0;
 const weatherNames=["Ясно","Шторм","Светящаяся ночь","Закат","Обычная ночь"];
 let selectFish=()=>{}, start=()=>{}, goHome=()=>{}, toggleQuality=()=>{}, toggleAudio=()=>{};
@@ -135,6 +161,7 @@ const lobby=makeLobby({
 function switchView(next){
   if(next!=="pause")exitCountdown.dismiss();
   mode=next;lobbyDirty=true;clearInput();
+  if(next==="play")resetFps();
   if(next!=="play")publicMod?.close(false);
   publicMod?.sync();
   if(next!=="play"&&document.pointerLockElement===canvas)document.exitPointerLock?.();
@@ -294,7 +321,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=35"),import("./fish.mjs?v=45")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=47"),import("./fish.mjs?v=45")]);
   rigScale=fishRigScale;
   makeCatalogModel=(id,compact)=>(compact?makeSchoolFish:makeFish)(T,id);
   for(let i=0;i<SPECIES_COUNT;i++){
@@ -2694,6 +2721,7 @@ async function setup(){
     drawPeerSignal();
     statusTime+=dt;if(statusTime>.145){statusTime=0;actorStatus();}
     renderer.render(scene,camera);drawFrames++;
+    if(options.showFps&&mode==="play"&&!document.hidden)recordDraw(now);
     if(shake)camera.position.sub(shake);
   }
   switchView("title");actorStatus();drawCamera(.001,0);reef.update(.001,0,camera);animateProps(0);renderer.render(scene,camera);

@@ -631,16 +631,24 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .power-vision .icon { width:23px; height:23px; color:#a2e9df; }
 .power-vision span { flex:1; }
 .power-vision small { display:block; margin-top:3px; color:#bddedb; font-size:12px; font-weight:400; }
-#powerVision {
+#fpsCounter { white-space:nowrap; font-variant-numeric:tabular-nums; }
+#fpsValue { min-width:3ch; text-align:right; }
+#help .fps-setting { margin:14px 0 0; padding-bottom:0; }
+#weatherDialog .fps-setting { border-top:0; margin:0 0 13px; padding:0 0 12px; border-bottom:1px solid #96d3ce32; }
+.fps-setting { min-height:44px; }
+@media (max-width:780px) {
+  body:not([data-touch-input]) #fpsCounter { position:absolute; bottom:calc(100% + 5px); left:0; }
+}
+:is(#powerVision,.fps-control) {
   flex:none; width:42px; height:24px; border:1px solid #a3d8db70; border-radius:16px;
   appearance:none; -webkit-appearance:none; background:#0d2935; cursor:pointer;
 }
-#powerVision::before {
+:is(#powerVision,.fps-control)::before {
   content:""; display:block; width:16px; height:16px; border-radius:50%;
   margin:3px; background:#d4e7e5; transition:transform .15s;
 }
-#powerVision:checked { background:#88e5d1; border-color:#aff5e6; }
-#powerVision:checked::before { transform:translateX(18px); background:#093441; }
+:is(#powerVision,.fps-control):checked { background:#88e5d1; border-color:#aff5e6; }
+:is(#powerVision,.fps-control):checked::before { transform:translateX(18px); background:#093441; }
 .power-actions { display:grid; gap:8px; grid-template-columns:1.3fr 1fr; }
 .power-actions .action { justify-content:center; font-size:14px; height:42px; padding:0 6px; border-radius:11px; }
 #powerApply { background:linear-gradient(108deg,#ffebbc,#ffd78e); transition:transform .15s,filter .15s; }
