@@ -351,3 +351,36 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 }
 
 #reefAccount #accountDisplayTitle { margin:4px 0 0; color:#bbede2; font-size:13px; font-weight:650; line-height:1.2; }
+
+/* Saved profile art on both leaderboard metrics. Score and rank stay separate. */
+#leaderRows tr { --leader-accent:#8eebd9; --leader-halo:#8eebd923; }
+#leaderRows tr[data-card-style=coral] { --leader-accent:#ffb098; --leader-halo:#ffb09832; }
+#leaderRows tr[data-card-style=violet] { --leader-accent:#d1b8ff; --leader-halo:#d1b8ff32; }
+#leaderRows tr[data-card-style=gold] { --leader-accent:#f9d58c; --leader-halo:#f9d58c30; }
+#leaderRows tr[data-card-style] > td:first-child { box-shadow:inset 2px 0 var(--leader-accent); padding-inline-start:7px; }
+#leaderRows tr[data-card-style] > td:nth-child(2) {
+  background-image:linear-gradient(90deg,var(--leader-halo),transparent 83%);
+}
+#leaderRows .leader-identity { display:flex; align-items:center; gap:9px; min-width:0; }
+#leaderRows .leader-avatar {
+  display:grid; place-items:center; flex:0 0 37px; width:37px; height:37px; box-sizing:border-box;
+  border-radius:12px; border:1px solid #8bcfc06a; color:var(--leader-accent);
+  background:radial-gradient(120% 110% at 25% 10%,var(--leader-halo),#061f2a 75%);
+}
+#leaderRows tr[data-card-style] .leader-avatar { border-color:var(--leader-accent); }
+#leaderRows .leader-avatar > svg { width:30px; height:27px; }
+#leaderRows .leader-avatar > svg.icon { width:20px; height:20px; opacity:.66; }
+#leaderRows .leader-name-group { display:grid; min-width:0; gap:3px; }
+#leaderRows .leader-nick { min-width:0; overflow-wrap:anywhere; unicode-bidi:isolate; }
+#leaderRows tr[data-card-style] .leader-nick { color:var(--leader-accent); }
+#leaderRows .leader-favorite {
+  display:block; color:#b7d5d9; font-size:12px; line-height:1.25; font-weight:500;
+  overflow-wrap:anywhere;
+}
+@media(max-width:450px) {
+  #leadersPane .acct-table :is(th,td):last-child { width:70px; }
+  #leadersPane[data-metric=xp] .acct-table :is(th,td):last-child { width:74px; }
+  #leaderRows .leader-identity { gap:7px; }
+  #leaderRows .leader-avatar { width:29px; height:29px; flex-basis:29px; border-radius:8px; }
+  #leaderRows .leader-avatar > svg { width:24px; height:21px; }
+}

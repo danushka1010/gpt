@@ -1,4 +1,4 @@
-import {createPlayerCard,normalizePlayerCard} from "./player-card.mjs?v=42";
+import {createPlayerCard,normalizePlayerCard,reefSpeciesBadge,reefSpeciesName} from "./player-card.mjs?v=42";
 import { REEF_BUILD } from "./build.mjs?v=42";
 
 // The account service owns identity, play time and progression. The page only
@@ -354,6 +354,37 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   window.addEventListener("pagehide", () => { away = true; clearPassword(); clearSecurity(); syncTime(); });
   window.addEventListener("pageshow", () => { away = false; syncTime(); });
 
+  function leaderIdentity(row,cell,tr) {
+    const {theme}=normalizePlayerCard(row.card);
+    const speciesIndex=id=>Number.isInteger(id)&&id>=0&&id<13;
+    const identity=document.createElement("div"), text=document.createElement("div");
+    const icon=document.createElement("span"), nick=document.createElement("span");
+    identity.className="leader-identity"; text.className="leader-name-group";
+    icon.className="leader-avatar"; nick.className="leader-nick";
+    nick.textContent=row.nick; nick.dir="auto";
+    const avatar=row.card?.avatar;
+    if(speciesIndex(avatar)){
+      icon.append(reefSpeciesBadge(avatar));
+      icon.title="Аватар: "+reefSpeciesName(avatar);
+      icon.setAttribute("role","img"); icon.setAttribute("aria-label",icon.title);
+      tr.dataset.cardStyle=theme;
+    }else{
+      const ns="http://www.w3.org/2000/svg";
+      const svg=document.createElementNS(ns,"svg"), use=document.createElementNS(ns,"use");
+      svg.setAttribute("class","icon");use.setAttribute("href","#fish");svg.append(use);icon.append(svg);
+      icon.setAttribute("aria-hidden","true");
+    }
+    text.append(nick);
+    const favorite=row.card?.favorite;
+    if(speciesIndex(favorite)){
+      const fish=document.createElement("small");
+      const name=reefSpeciesName(favorite);
+      fish.className="leader-favorite";fish.textContent=name;
+      fish.title="Любимая рыба: "+name;fish.setAttribute("aria-label",fish.title);
+      text.append(fish);
+    }
+    identity.append(icon,text);cell.append(identity);
+  }
   function renderBoard(data, metric) {
     const xp = metric === "xp", field = xp ? "xp" : "playMs";
     const score = row => xp ? experience(row.xp) : duration(row.playMs);
@@ -379,7 +410,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
       const tr = document.createElement("tr"), num = document.createElement("span");
       num.textContent = String(index + 1);
       tr.insertCell().append(num);
-      tr.insertCell().textContent = row.nick;
+      leaderIdentity(row,tr.insertCell(),tr);
       tr.insertCell().append(score(row));
       if (row.nick === own?.nick) tr.setAttribute("data-me", "");
       list.append(tr);
