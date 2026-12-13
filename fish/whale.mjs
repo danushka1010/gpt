@@ -1,3 +1,4 @@
+import {dermisGLSL} from "./skin.mjs?v=25";
 // Китовая акула · Rhincodon typus. An original 7.50 m filter feeder.
 // +Z points at the mouth. Body, gills, eyes, jaw and foils form one mesh.
 // Pigmentation is laid out in metres of rest skin, never in world space.
@@ -255,7 +256,8 @@ const pigment=`
   vec4 cloud=texture2D(uWhaleNoise,skinUV*vec2(.051,.066));
   vec4 fleck=texture2D(uWhaleNoise,skinUV*vec2(.32,.38));
   vec4 tooth=texture2D(uWhaleNoise,skinUV*vec2(1.88,2.96)+.0006*fleck.xy);
-  vec3 toothLamina=dermalLamina((skinUV+.0006*fleck.rg)*vec2(88.,66.),1.45);
+  vec3 toothLamina=dermalLamina((skinUV+.0018*fleck.rg)*vec2(103.,91.),1.50);
+  float whalePolish=0.,whaleRelief=0.;
   if(whaleKind>4.5){
     float rib=skinUV.x+.017*sin(3.14*skinUV.y)*cos(skinUV.x*6.28);
     diffuseColor.rgb*=.91+.131*sin(rib*213.)+.17*cloud.b;
@@ -273,7 +275,8 @@ const pigment=`
     vec2 band=abs(fract(tile+.5)-.5);
     vec2 blur=min(.17*vec2(1.),.012+.6*fwidth(tile));
     vec2 line=1.-smoothstep(vec2(.0),vec2(.044,.034)+blur,band);
-    float stripes=lattice*(line.x*(.048+.26*cloud.g)+line.y*(.018+.094*cloud.b));
+    float stripes=lattice*(line.x*(.012+.25*cloud.g)+line.y*(.014+.103*cloud.b));
+    stripes*=.71+.47*fleck.a;
     // Smaller marks on the broad head and the outer edges of the foils.
     vec2 cell=tile*vec2(4.,3.);
     cell.x+=max(0.,s-1.53)*2.68*whaleBody;
@@ -284,29 +287,55 @@ const pigment=`
     vec4 variation=texture2D(uWhaleNoise,(id+.5)/128.,-9.);
     vec2 centre=.50+(variation.rg-.5)*(.49-.126*lattice);
     vec2 delta=(fract(cell)-centre)*mix(vec2(1.02,.98),vec2(1.,1.10),lattice);
-    float size=(.119+.096*variation.b)*(.87+.23*cloud.b);
-    float d=length(delta)+.036*(fleck.g-.5)+.013*(tooth.b-.5);
-    float aa=.035+.37*max(footprint.x,footprint.y);
+    // Broken pearls: subtly elliptical, with a contracted pigment rim
+    // and occasional pinpricks beside a larger spot. Filtering converges
+    // to constant coverage as a mark becomes smaller than a pixel.
+    delta.x+=.24*(variation.g-.5)*delta.y;
+    delta.y*=.88+.24*variation.r;
+    float size=(.111+.106*variation.b)*(.84+.29*cloud.b);
+    float d=length(delta)+.046*(fleck.g-.5)+.018*(tooth.b-.5);
+    float aa=.019+.41*max(footprint.x,footprint.y);
     float dots=1.-smoothstep(size-aa,size+aa,d);
-    dots=mix(dots,.090,smoothstep(.54,1.35,aa*2.));
-    float weight=max(stripes,dots*(.75+.25*variation.a))*vWhaleInk.w;
+    float micro=skinResolve(footprint);
+    float border=(1.-smoothstep(.0,.042+aa,abs(d-size-.016)))*micro;
+    float chip=length(delta-vec2(.239*(1.-2.*step(.5,variation.r)),.24*(variation.b-.5)));
+    float fleckMask=(1.-smoothstep(.04-aa,.063+aa,chip))*smoothstep(.64,.92,variation.a)*micro;
+    dots=max(dots,.82*fleckMask);
+    dots=mix(dots,.086,smoothstep(.40,1.26,aa*2.));
+    float weight=max(stripes,dots*(.65+.35*variation.a))*vWhaleInk.w;
     float side=vWhaleInk.z+.122*(cloud.r-.5)+.043*(fleck.g-.5);
     float pale=1.-smoothstep(-.14,.108,side);
     float edge=1.-smoothstep(-.08,.91,side);
-    vec3 slate=mix(vec3(.023,.056,.089),vec3(.124,.184,.212),edge);
-    slate*=.69+.45*cloud.g+.17*fleck.b;
+    vec3 slate=mix(vec3(.015,.047,.082),vec3(.110,.172,.195),edge);
+    slate*=.67+.43*cloud.g+.24*fleck.b;
     float whiteMarble=.61*fleck.b+.39*cloud.r;
     float shadeCloud=sin(17.3*s+6.1*v+1.1*cloud.r)*sin(13.7*v-5.2*s+2.*cloud.b);
-    slate*=1.+.24*shadeCloud+.09*(fleck.g-.5);
+    slate*=1.+.157*shadeCloud+.189*(fleck.g-.5);
+    slate+=vec3(.015,.032,.032)*smoothstep(.48,.9,cloud.b+.23*(fleck.r-.5));
+    // Soft creases at the five gill covers. These follow the skin
+    // coordinates and breathe with the cheek rather than being decals.
+    float cheek=whaleBody*smoothstep(1.26,1.43,s)*(1.-smoothstep(2.10,2.26,s));
+    float cheekY=side-.29;
+    float aperture=cheek*(1.-smoothstep(.37,.68,abs(cheekY)));
+    float plates=(s-2.075-.079*cheekY-.134*cheekY*cheekY)*6.176;
+    float fold=fract(plates+.5)-.5;
+    float soft=aperture*(1.-smoothstep(.09,.54,fwidth(plates)));
+    float pocket=soft*(1.-smoothstep(.015,.36,abs(fold+.061)));
+    float ridge=soft*(1.-smoothstep(.04,.26,abs(fold-.179)));
+    float canal=abs(side-.453-.034*sin(s*3.53)-.011*(cloud.b-.5));
+    float seam=whaleBody*(1.-smoothstep(-.67,1.52,s))*(1.-smoothstep(.002,.022+fwidth(side),canal));
+    slate*=1.+.17*ridge-.42*pocket-.21*border*vWhaleInk.w;
     vec3 pearl=mix(vec3(.624,.686,.638),vec3(.795,.806,.708),whiteMarble);
-    pearl*=.88+.16*cloud.r+.15*fleck.r+.047*smoothstep(.01,.49,size-d);
+    pearl*=.84+.17*cloud.r+.16*fleck.r+.071*smoothstep(.014,.16,size-d);
     vec3 hide=mix(slate,pearl,min(.97,weight));
     hide=mix(hide,vec3(.62,.68,.63)*(.881+.18*cloud.g+.056*fleck.r),pale);
-    float freckles=toothLamina.z*(.22+.15*head);
-    float nacre=toothLamina.y*(.12+.32*weight);
-    hide*=1.+freckles+nacre;
-    hide+=vec3(.015,.037,.041)*toothLamina.y*(1.-.60*weight);
-    diffuseColor.rgb*=hide*(.938+.124*tooth.r);
+    float freckles=toothLamina.z*(.27+.11*head);
+    float nacre=toothLamina.y*(.19+.21*weight);
+    hide*=1.+freckles+nacre-.13*seam-.09*pocket;
+    hide+=vec3(.011,.031,.040)*toothLamina.y*(1.-.60*weight);
+    whalePolish=.058*weight+.038*ridge-.067*pocket+.097*(fleck.a-.5);
+    whaleRelief=.18*ridge-.42*pocket-.17*seam-.071*border*vWhaleInk.w;
+    diffuseColor.rgb*=hide*(.919+.162*tooth.r);
   }
   float coverage=smoothstep(.15,.67,length(vViewPosition));
   if(coverage<1.&&coverage<fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005839)))))discard;
@@ -316,8 +345,8 @@ const relief=`
   vec3 pxW=dFdx(-vViewPosition),pyW=dFdy(-vViewPosition);
   vec3 rxW=cross(pyW,normal),ryW=cross(normal,pxW);
   float detW=dot(pxW,rxW);
-  float bumpW=(.63*tooth.g+.35*fleck.r+.46*toothLamina.x)*(whaleBody+whaleFin);
-  vec3 gradW=(dFdx(bumpW)*rxW+dFdy(bumpW)*ryW)*(.00055*sign(detW)/max(1.e-8,abs(detW)));
+  float bumpW=(.67*tooth.g+.53*fleck.r+.48*toothLamina.x+whaleRelief)*(whaleBody+whaleFin);
+  vec3 gradW=(dFdx(bumpW)*rxW+dFdy(bumpW)*ryW)*(.00130*sign(detW)/max(1.e-8,abs(detW)));
   normal=normalize(normal-gradW*min(1.,.22/max(.0001,length(gradW))));
 `;
 const light=`
@@ -348,7 +377,7 @@ export function makeWhaleShark(T){
   noise.wrapS=noise.wrapT=T.RepeatWrapping;noise.needsUpdate=true;
   const material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.58,metalness:.018});
   material.name='Китовая акула · звёздный узор';
-  material.customProgramCacheKey=()=> 'whale-shark-v8';
+  material.customProgramCacheKey=()=> 'whale-shark-v25';
   material.onBeforeCompile=s=>{
     Object.assign(s.uniforms,{uWhaleNoise:{value:noise},uWhaleBones:{value:bones},
       uWhalePose:{value:pose},uWhaleFin:{value:fin}});
@@ -359,29 +388,13 @@ export function makeWhaleShark(T){
       uniform vec2 uWhaleFin;
     `+s.vertexShader.replace('#include <beginnormal_vertex>',joints).replace('#include <begin_vertex>',vertex);
     s.fragmentShader=common+`
-vec3 dermalLamina(vec2 st,float style){
-  vec2 footprint=fwidth(st);
-  float res=1.-smoothstep(.23,1.03,max(footprint.x,footprint.y));
-  vec2 cell=st;
-  cell.x+=.5*mod(floor(cell.y),2.);
-  vec2 id=floor(cell);
-  float seed=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5453);
-  vec2 q=fract(cell)-.5;
-  q.x+=style*q.y*q.y-.075*(seed-.5);
-  float band=.025+.44*max(footprint.x,footprint.y);
-  float dist=length(vec2(q.x*(.94+.24*style),q.y*(1.02-.15*style)));
-  float lip=(1.-smoothstep(.018,.05+band,abs(dist-.35-.031*seed)));
-  lip*=smoothstep(-.36,.30,q.x+.30*q.y*q.y);
-  float crown=1.-smoothstep(.11,.36,dist);
-  float ridge=smoothstep(.04,.69,abs(q.y)*3.)*(1.-smoothstep(.045,.11,abs(q.x-.13*q.y)));
-  float h=(.32*crown+.46*lip+.16*style*ridge)*res;
-  return vec3(h,lip*res,(seed-.5)*crown*res);
-}
+${dermisGLSL}
 `+'uniform sampler2D uWhaleNoise;\n'+s.fragmentShader
       .replace('#include <map_fragment>',pigment)
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
-        roughnessFactor=mix(roughnessFactor+.14*(tooth.r-.5)-.097*toothLamina.y,.087,whaleEye);
+        float whaleWet=(whaleBody+whaleFin)*(.078+.064*smoothstep(-.25,.38,vWhaleWorld.y));
+        roughnessFactor=mix(clamp(roughnessFactor-whaleWet-whalePolish+.14*(tooth.r-.5)-.11*toothLamina.y,.22,.75),.087,whaleEye);
       `).replace('#include <normal_fragment_maps>',relief).replace('#include <opaque_fragment>',light);
   };
   const geometry=geometryFor(T),mesh=new T.Mesh(geometry,material);

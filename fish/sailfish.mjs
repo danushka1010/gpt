@@ -1,3 +1,4 @@
+import {dermisGLSL} from "./skin.mjs?v=25";
 // Istiophorus platypterus • original sailfish. Measurements in metres, +Z forward.
 // The 0.74 m bill and the feeding jaw are separate. All foils, skin and eyes
 // are one indexed draw, with markings bound to unfolded, unbent skin.
@@ -236,15 +237,19 @@ const colorStage=`
     vec3 scales=mix(vec3(.006,.021,.061),vec3(.010,.119,.249),1.-smoothstep(.25,.90,v));
     scales=mix(scales,vec3(.14,.355,.45),flank*.89);
     scales=mix(scales,vec3(.615,.724,.714),1.-smoothstep(-.58,.028,v));
-    float bars=(s+.994)*13.65+.17*v+.16*sin(5.*s)+.085*sfCloud.r;
+    float bars=(s+.994)*13.65+.17*v+.16*sin(5.*s)+.085*sfCloud.r+.038*sfGrain.b;
     float profile=abs(fract(bars)-.5);
     float aa=.56*fwidth(bars)+.014;
     float bar=(1.-smoothstep(.045-aa,.145+aa,profile))*(1.-smoothstep(.17,.64,aa));
     float shade=smoothstep(-1.05,-.815,s)*(1.-smoothstep(.325,.492,s));
     float wave=(vSF.w-.067*band)*17.8+.032*sin(12.*s)+.242*sin(46.*s);
-    float flecks=.5+.5*cos(6.283185*wave);
+    float flecks=.5+.5*cos(6.283185*wave)*(1.-smoothstep(.14,.63,fwidth(wave)));
     float pigment=bar*shade*smoothstep(-.56,-.04,v)*(1.-smoothstep(.52,.935,v));
-    scales=mix(scales,vec3(.167,.745,.97),pigment*(.59+.39*flecks));
+    scales=mix(scales,vec3(.103,.751,.99),pigment*(.47+.41*flecks+.12*sfCloud.r));
+    // A pale change of hue behind the gill plate and intermittent silver
+    // dashes beside the sensory line, picked out by the angle of the light.
+    float tissue=shade*smoothstep(-.40,.0,v)*(1.-smoothstep(.05,.68,v));
+    scales+=vec3(.028,.052,.065)*tissue*(.54+.92*sfCloud.a);
     float line=1.-smoothstep(.006,.020+.39*fwidth(band),abs(band));
     scales*=1.-.35*line*shade;
     scales+=vec3(.048,.074,.08)*shade*(1.-smoothstep(.0,.033,abs(band+.036)));
@@ -253,17 +258,17 @@ const colorStage=`
     grain.x+=.5*mod(floor(grain.y),2.);
     vec2 tile=fract(grain)-.5;
     float shingle=length(vec2(tile.x-.21+.88*tile.y*tile.y,tile.y));
-    float resolved=1.-smoothstep(.33,1.16,max(footprint.x,footprint.y));
-    float thread=1.-smoothstep(.012,.093,abs(shingle-.44));
+    float resolved=skinResolve(footprint);
+    float thread=1.-smoothstep(.012,.082+.30*max(footprint.x,footprint.y),abs(shingle-.44));
     float face=smoothstep(.40,.84,s);
     scales=mix(scales,vec3(.028,.041,.058)+vec3(.124,.132,.131)*(1.-smoothstep(.035,.96,v)),smoothstep(.803,1.02,s));
-    scales*=.941+.118*sfCloud.b+.105*(sfGrain.r-.5)+(.21*thread+.17*tile.x-.07)*resolved*(1.-face);
-    sfShine=clamp((1.-.64*face)*(.32+.66*flank+.34*pigment),0.,1.);
+    scales*=.924+.152*sfCloud.b+.127*(sfGrain.r-.5)+(.27*thread+.22*tile.x-.07)*resolved*(1.-face);
+    sfShine=clamp((1.-.64*face)*(.29+.56*flank+.35*pigment+.19*thread*resolved),0.,1.);
     vec3 crystal=dermalLamina(vec2(s,vSF.w)*vec2(212.,184.)+.11*sfGrain.rg,.77);
     scales*=1.+(.22*crystal.y+.31*crystal.z)*(1.-face);
     scales+=vec3(.026,.075,.096)*crystal.y*flank;
-    sfRelief=(thread-.14)*resolved*.48+.26*(sfGrain.r-.5)+.32*crystal.x*(1.-face);
-    sfGloss=.72;
+    sfRelief=(thread-.14)*resolved*.51+.29*(sfGrain.r-.5)+.37*crystal.x*(1.-face)-.125*line*shade;
+    sfGloss=.79+.34*thread*resolved+.08*sfCloud.g;
     diffuseColor.rgb*=scales;
   }else if(sfKind>1.5&&sfKind<2.5){
     float u=sfUV.x,v=sfUV.y;
@@ -277,37 +282,40 @@ const colorStage=`
     cell.x+=.5*mod(floor(cell.y),2.);
     vec4 sfDots=texture2D(uSFNoise,(floor(cell)+.5)/64.,-12.);
     vec2 center=fract(cell)-.5-.41*(sfDots.rg-.5);
-    float d=length(center*vec2(.93,1.28));
+    center.x+=.049*(sfGrain.a-.5)+.15*center.y;
+    float d=length(center*vec2(.83+.19*sfDots.b,1.10+.27*sfDots.r));
     float sz=.09+.092*sfDots.a;
     float fuzz=.013+.38*max(width.x,width.y);
     float spot=(1.-smoothstep(sz-fuzz,sz+fuzz,d))*smoothstep(.09,.30,sfDots.b);
-    float halo=(1.-smoothstep(.0,.048+fuzz,abs(d-sz-.04)))*.58;
+    float halo=(1.-smoothstep(.0,.052+fuzz,abs(d-sz-.041)))*.71;
     float halfTone=smoothstep(.14,.57,fuzz);
     float membrane=smoothstep(.08,.24,v)*(1.-smoothstep(.85,.99,v))*(1.-halfTone);
     vec3 albedo=mix(vec3(.004,.020,.072),vec3(.009,.132,.388),smoothstep(.0,.73,v));
     albedo*=.76+.43*sfCloud.b+.08*sfGrain.g+.32*sin(.26*u+2.39*v);
     albedo+=vec3(.001,.028,.082)*pow(max(0.,sin(3.4*v+.13*u)),4.);
-    albedo+=vec3(.008,.064,.106)*halo*membrane;
+    albedo+=vec3(.008,.093,.143)*halo*membrane;
     albedo=mix(albedo,vec3(.0009,.003,.014),.96*spot*membrane);
     float veinAxis=2.62*u+v*(2.8+.45*sin(.29*u))+.55*sin(9.2*v);
     float crossVein=(1.-smoothstep(.035,.138+.30*fwidth(veinAxis),abs(fract(veinAxis+.5)-.5)));
     crossVein*=1.-smoothstep(.35,.88,fwidth(veinAxis));
-    albedo+=vec3(.010,.044,.072)*crossVein*membrane;
-    albedo+=vec3(.013,.115,.189)*(.44+.55*v)*spine;
+    albedo+=vec3(.009,.052,.087)*crossVein*membrane;
+    albedo+=vec3(.012,.118,.208)*(.44+.55*v)*spine;
     albedo=mix(albedo,vec3(.021,.31,.56),.84*rim);
     float chord=65.*v+.81*sin(.27*u+6.*v);
     float joins=(1.-smoothstep(.07,.23+fwidth(chord),abs(fract(chord+.5)-.5)))*(1.-smoothstep(.27,.83,fwidth(chord)));
-    albedo*=1.-.16*spine*joins;
-    albedo+=vec3(.007,.037,.050)*joins*membrane*(.31+.69*spine);
-    sfRelief=.46*spine+.028*sfGrain.r+.086*joins*membrane;
+    albedo*=1.-.24*spine*joins;
+    albedo+=vec3(.007,.043,.069)*joins*membrane*(.31+.69*spine);
+    sfRelief=.61*spine+.076*sfGrain.r+(.096*joins+.18*crossVein)*membrane;
+    sfGloss=.39+.47*spine+.13*halo*membrane;
     sfShine=.20+.47*rim+.255*spine;
     diffuseColor.rgb*=albedo;
   }else if(sfKind>2.5&&sfKind<3.5){
     float edge=smoothstep(.848,1.,sfUV.x)+.72*(1.-smoothstep(.005,.1,sfUV.x));
-    float stripe=(.5+.5*cos(vSF.w*6.283185))*(1.-smoothstep(.20,.90,fwidth(vSF.w)));
+    float stripe=(.5+.5*cos(vSF.w*6.283185))*(1.-smoothstep(.19,.63,fwidth(vSF.w)));
     vec3 blade=mix(vec3(.01,.063,.125),vec3(.004,.015,.036),smoothstep(.05,.89,sfUV.y));
     blade+=vec3(.015,.087,.16)*(.50+.50*edge)*stripe;
     blade+=vec3(.012,.082,.108)*edge;
+    blade*=.87+.22*sfCloud.b+.099*sfGrain.r;
     diffuseColor.rgb*=blade;
     sfRelief=.28*stripe;
     sfGloss=.53;
@@ -319,7 +327,7 @@ const bumpStage=`
   vec3 sfDX=dFdx(-vViewPosition),sfDY=dFdy(-vViewPosition);
   vec3 sfRX=cross(sfDY,normal),sfRY=cross(normal,sfDX);
   float sfDet=dot(sfDX,sfRX);
-  vec3 sfGrad=(dFdx(sfRelief)*sfRX+dFdy(sfRelief)*sfRY)*(.00031*sign(sfDet)/max(.00000001,abs(sfDet)));
+  vec3 sfGrad=(dFdx(sfRelief)*sfRX+dFdy(sfRelief)*sfRY)*(.00058*sign(sfDet)/max(.00000001,abs(sfDet)));
   normal=normalize(normal-sfGrad*min(1.,.19/max(.00001,length(sfGrad))));
 `;
 const shimmerStage=`
@@ -350,7 +358,7 @@ export function makeSailfish(T){
   noise.minFilter=T.LinearMipmapLinearFilter;noise.magFilter=T.LinearFilter;noise.needsUpdate=true;
   const mat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.57,metalness:.067});
   mat.name='Парусник • синий шёлк';
-  mat.customProgramCacheKey=()=> 'sailfish-v12';
+  mat.customProgramCacheKey=()=> 'sailfish-v25';
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{uSFBones:{value:bones},uSFSwim:{value:swim},uSFFin:{value:fin},uSFNoise:{value:noise}});
     shader.vertexShader=shaderIO+`
@@ -360,24 +368,7 @@ export function makeSailfish(T){
       attribute vec2 sailFold;
     `+shader.vertexShader.replace('#include <beginnormal_vertex>',normalStage).replace('#include <begin_vertex>',vertexStage);
     shader.fragmentShader=shaderIO+`
-vec3 dermalLamina(vec2 st,float style){
-  vec2 footprint=fwidth(st);
-  float res=1.-smoothstep(.23,1.03,max(footprint.x,footprint.y));
-  vec2 cell=st;
-  cell.x+=.5*mod(floor(cell.y),2.);
-  vec2 id=floor(cell);
-  float seed=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5453);
-  vec2 q=fract(cell)-.5;
-  q.x+=style*q.y*q.y-.075*(seed-.5);
-  float band=.025+.44*max(footprint.x,footprint.y);
-  float dist=length(vec2(q.x*(.94+.24*style),q.y*(1.02-.15*style)));
-  float lip=(1.-smoothstep(.018,.05+band,abs(dist-.35-.031*seed)));
-  lip*=smoothstep(-.36,.30,q.x+.30*q.y*q.y);
-  float crown=1.-smoothstep(.11,.36,dist);
-  float ridge=smoothstep(.04,.69,abs(q.y)*3.)*(1.-smoothstep(.045,.11,abs(q.x-.13*q.y)));
-  float h=(.32*crown+.46*lip+.16*style*ridge)*res;
-  return vec3(h,lip*res,(seed-.5)*crown*res);
-}
+${dermisGLSL}
 `+'uniform sampler2D uSFNoise;\n'+shader.fragmentShader
       .replace('#include <map_fragment>',colorStage)
       .replace('#include <roughnessmap_fragment>',`

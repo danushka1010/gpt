@@ -78,9 +78,59 @@ function detailMaps(T){
       if(!polyp)pixels[p+3]=clamp(mix(pixels[p+3]/255,.29+.62*value,fade))*255;
     }
   }
+  // Radial septa and a recessed centre, slightly irregularly spaced. Bake
+  // them into the existing red channel, leaving the limestone mask intact.
+  const radial=Float32Array.from({length:64},(_,i)=>cos(i*tau/64));
+  for(let j=0;j<32;j++)for(let i=0;i<32;i++){
+    const x=16*i+R(-4,4)+(j&1)*8,y=16*j+R(-4,4),r=R(4.5,8.6);
+    const angle=R(0,tau),a=cos(angle)/r,b=sin(angle)/r,e=R(.91,1.27);
+    const ribs=R(8,16)|0;
+    for(let k=-10;k<=10;k++)for(let l=-10;l<=10;l++){
+      const u=l*a+k*b,v=(k*a-l*b)*e,d=u*u+v*v;
+      if(d>1)continue;
+      const at=4*((((x|0)+l)&m)+n*(((y|0)+k)&m));
+      const ridge=radial[(Math.atan2(v,u)*ribs*64/tau+angle*9)&63];
+      const cup=.238+.41*smooth(.014,.35,d)+.16*ridge*smooth(.03,.22,d);
+      pixels[at]=mix(cup*255,pixels[at],smooth(.48,1,d));
+    }
+  }
   const live=tex(T,pixels,n);live.anisotropy=2;
   basis.uLiving={value:live};
+  basis.uTide={value:tideMap(T)};
   return basis;
+}
+
+// One extra mipmapped RGBA tile (1.33 MiB including mips) covers fine quartz,
+// shell chips with a lit lip, long wood fibres and porous growth bands. All
+// local, independent of the world seed; no texture updates on moving frames.
+function tideMap(T){
+  const n=512,m=n-1,r=rng(0x27ec5a),p=new Uint8Array(n*n*4);
+  const a=noise(n,9,r),b=noise(n,30,r),c=noise(n,104,r);
+  const grain=Float32Array.from({length:n},()=>r(-1,1));
+  for(let y=0,k=0;y<n;y++)for(let x=0;x<n;x++,k++){
+    const f=y+4.3*a[k]+1.64*b[k]+.49*c[k],j=Math.floor(f);
+    const line=mix(grain[j&m],grain[(j+1)&m],f-j);
+    const fine=r(-1,1);
+    p[4*k]=clamp(.5+.27*fine+.20*c[k]+.07*b[k])*255;
+    p[4*k+1]=128;
+    p[4*k+2]=clamp(.50+.23*line+.13*sin(f*tau/13)+.14*b[k]+.04*fine)*255;
+    p[4*k+3]=clamp(.51+.35*a[k]+.16*b[k]+.10*c[k])*255;
+  }
+  // Tilted, broken shell fragments, flecks of dark basalt and tiny stones.
+  for(let i=0;i<1350;i++){
+    const x=r(0,n)|0,y=r(0,n)|0,angle=r(0,tau),radius=1.16+6.4*r()**4;
+    const a=cos(angle)/radius,b=sin(angle)/radius,ratio=r(1.08,2.63);
+    const shell=r()<.65,level=shell?r(.70,.94):r(.11,.36),limit=Math.ceil(radius+2);
+    for(let j=-limit;j<=limit;j++)for(let k=-limit;k<=limit;k++){
+      const u=k*a+j*b,v=(j*a-k*b)*ratio,d=u*u+v*v+.13*sin(5*u+4*v);
+      if(d>1.47)continue;
+      const at=4*(((x+k)&m)+n*((y+j)&m));
+      const lip=1-smooth(.62,1,d);
+      const high=level+.15*(j-k)/radius+(shell?.084*cos(14*u+v*3):0);
+      p[at+1]=mix(p[at+1],255*clamp(mix(.30,high,lip)),1-smooth(.96,1.47,d));
+    }
+  }
+  const map=tex(T,p,n);map.anisotropy=2;return map;
 }
 
 function textures(T){
@@ -248,7 +298,7 @@ void main(){
 `;
 const reefFragment=waterGLSL+`
 uniform sampler2D shadowAtlas;
-uniform sampler2D uFace,uRelief,uLiving,uSand,uSandRelief;
+uniform sampler2D uFace,uRelief,uLiving,uSand,uSandRelief,uTide;
 uniform vec4 uTrunkA,uTrunkB;
 uniform vec3 uPressA,uPressB;
 varying float reveal;
@@ -328,9 +378,10 @@ void main(){
   float surface=1.-smoothstep(1.1,1.5,K.x);
   vec3 w=projectionWeight(n);
   vec4 pores=mineral(P*.35,n);
-  vec4 crust=calcite(P*.765,w);
+  vec4 crust=calcite(P*.765+.026*(pores.agr-.5),w);
   float nearDetail=1.-smoothstep(8.,23.,d);
   float rim=0.;
+  float capillary=0.;
   if(surface>.0) {
     vec4 wide=mineral(P*.105,n);
     float silt=mix(texture2D(shadowAtlas,P.xz/128.+.5).r,1.,smoothstep(58.,63.,max(abs(P.x),abs(P.z))));
@@ -339,7 +390,7 @@ void main(){
     float relief=clamp((lum-.29)*3.85,-.66,1.14);
     float erosion=clamp(.92+.23*(wide.g-.5)+.26*(pores.g-.5)+.33*relief,.55,1.43);
     
-    float micros=(crust.b-.5)*.38+(crust.g-.5)*.88;
+    float micros=(crust.b-.5)*.46+(crust.g-.5)*.98;
     float wet=smoothstep(.20,.77,wide.r*.61+pores.a*.39+.31*(lum-.29));
     vec3 rock=mix(vec3(.095,.078,.076),vec3(.262,.227,.177),wet);
     float oxides=smoothstep(.52,.73,.62*wide.a+.38*pores.r+.18*(lum-.23));
@@ -350,10 +401,17 @@ void main(){
     float strataLip=smoothstep(.48,.975,sin(fault))*(1.-smoothstep(.85,2.2,fwidth(fault)));
     float bands=mix(1.,.72+.39*strataLip,clamp(.26+wide.a*.38,.0,1.));
     float barrens=smoothstep(.45,.68,pores.a*.43+wide.g*.48+.21*scan.g);
-    rock*=erosion*bands*(1.+.68*relief+.35*micros*nearDetail);
+    // Dark seams, buff limestone and mauve coralline colonies. Use the
+    // existing triplanar scan so colour and relief stay aligned on arches.
+    float crack=(1.-smoothstep(.145,.305,lum))*(.42+.58*pores.a);
+    float litho=smoothstep(.54,.73,.56*wide.r+.44*pores.a-.22*relief);
+    rock=mix(rock,vec3(.258,.087,.128)*(.55+.86*pores.g),.69*litho);
+    rock*=clamp(vec3(1.)+(scan-vec3(lum))*vec3(1.58,1.26,1.13),vec3(.74),vec3(1.24));
+    rock*=erosion*bands*(1.+.72*relief+.42*micros*nearDetail)*(1.-.34*crack);
     rock+=vec3(.16,.15,.10)*smoothstep(.38,.60,lum)*(.22+.78*wide.r);
     float calcium=nearDetail*smoothstep(.51,.79,crust.a)*barrens;
-    rock=mix(rock,vec3(.49,.428,.32)*(.22+1.23*crust.g),calcium*.46);
+    rock=mix(rock,vec3(.51,.45,.36)*(.18+1.28*crust.g),calcium*.59);
+    rock*=1.+.59*(crust.r-.5)*litho*nearDetail;
     rock*=1.+clamp((crust.g-.54)*1.9,-.58,.64)*nearDetail*(.15+.85*barrens);
     // Grain, shell fragments and meandering current ripples on the same
     // material the swimmer can disturb. Use derivatives to filter the short
@@ -367,21 +425,33 @@ void main(){
     float lines=(1.-smoothstep(10.,26.,d))*(1.-smoothstep(.65,2.45,fwidth(phase)));
     float wetBeach=smoothstep(-1.95,.37,P.y);
     float sorted=smoothstep(.11,.68,wide.a*.71+.29*pores.r);
-    float crest=(sin(phase)+.31*sin(2.*phase+.54))*lines*sorted*(1.-wetBeach);
+    float trail=lines*sorted*(1.-.77*wetBeach);
+    float crest=(sin(phase)+.31*sin(2.*phase+.54))*trail;
     float sandLuma=dot(deposit,vec3(.28,.58,.14));
     float fleck=smoothstep(.29,.82,.45*wide.g+.55*pores.a);
-    vec3 quartz=mix(vec3(.75,.644,.44),vec3(.96,.888,.686),wide.r*.75+.25*wetBeach);
+    // Keep fine detail in the same planar coordinates on the low-poly
+    // strand and its subdivided, depressed tracks. No swimming UVs at seams.
+    vec4 chips=texture2D(uTide,driftUV*.741+.020*(pores.ra-.5));
+    float chip=(chips.g-.502)*nearDetail;
+    float salt=(chips.r-.5)*nearDetail;
+    float wash=smoothstep(.32,.77,.57*wide.g+.23*pores.r+.20*chips.a);
+    vec3 quartz=mix(vec3(.62,.486,.303),vec3(.938,.846,.643),.54*wide.r+.31*wash+.15*wetBeach);
+    capillary=chips.a-.5;
     vec3 grainTone=(deposit-vec3(.49,.46,.39))*(.79+.57*fleck)+vec3(1.);
     vec3 grit=quartz*max(grainTone,vec3(.23))*(.76+.25*wide.r+.085*pores.b+.13*crust.b+.145*crest);
-    grit*=1.-.16*(1.-smoothstep(.12,.39,sandLuma));
+    grit*=1.-.20*(1.-smoothstep(.12,.39,sandLuma));
+    grit*=max(.15,1.+.72*salt+chip*(1.1+.83*wash)+.19*(chips.a-.5));
+    grit+=vec3(.29,.30,.32)*max(.0,chip);
+    grit*=mix(vec3(1.),vec3(.91,.874,.839),wetBeach);
     vec2 grainDir=vec2(.925*grains.x-.380*grains.y,.380*grains.x+.925*grains.y);
     vec3 detailN=vec3(grainDir.x,0.,grainDir.y)*(.46+.43*fleck)*(.45+.55*nearDetail);
-    detailN+=vec3(.083,0.,-.202)*(cos(phase)+.53*cos(2.*phase+.54))*lines*sorted*(1.-wetBeach);
+    detailN+=vec3(.083,0.,-.202)*(cos(phase)+.53*cos(2.*phase+.54))*trail;
+    detailN+=vec3(salt,0.,chip)*.33;
     n=normalize(n+(pores.rga-.5)*mix(.085,.27,1.-sand)+mix(normalDetail*1.28,detailN,sand));
     if(!uLow){
       vec3 px=dFdx(P),py=dFdy(P);
       vec3 xg=cross(py,n),yg=cross(n,px);
-      float height=.010*pores.g+.016*pores.r+.020*wide.r+
+      float height=.010*pores.g+.016*pores.r+.020*wide.r+.005*sand*chip+
         .0028*nearDetail*(crust.g*.6+crust.a*.72+crust.b*.33)+.002*strataLip;
       float det=dot(px,xg);
       vec3 slope=(xg*dFdx(height)+yg*dFdy(height))*sign(det);
@@ -390,13 +460,48 @@ void main(){
     shade*=silt*mix(.75+.27*smoothstep(.09,.31,lum),1.,sand);
     albedo*=mix(max(rock,vec3(.004)),grit,sand);
   }else{
-    float polyp=(crust.r-.45)*nearDetail;
-    float reefKind=1.-smoothstep(2.3,2.8,K.x);
-    float crest=smoothstep(.53,.73,crust.r)*nearDetail*reefKind;
-    albedo*=.54+.26*pores.r+.24*pores.g+.24*crust.b+.60*polyp*reefKind;
-    albedo*=vec3(1.14,.96,.94);
-    albedo+=vec3(.17,.11,.046)*crest;
-    n=normalize(n+(pores.gbr-.5)*.28+(crust.rgb-.5)*(.12+.32*reefKind)*nearDetail);
+    if(K.x<2.8){
+      float polyp=(crust.r-.49)*nearDetail*(.57+.53*pores.a);
+      float cup=smoothstep(.59,.79,crust.r)*nearDetail;
+      float edge=clamp((K.x-2.13)/.24,0.,1.);
+      // Growth rings follow the individual plate, not a flat world grid.
+      float ring=edge*58.+3.1*pores.a+.64*pores.g;
+      float bands=sin(ring)*(1.-smoothstep(.8,2.7,fwidth(ring)))*edge;
+      float tip=smoothstep(.858,1.,edge);
+      float shadeCup=smoothstep(.21,.47,crust.r);
+      albedo*=.45+.30*pores.r+.25*pores.g+.19*crust.b+1.11*polyp+.135*bands;
+      albedo*=vec3(1.13,.957,.955)*(.99-.235*(1.-shadeCup)*nearDetail);
+      albedo+=vec3(.235,.161,.094)*cup+vec3(.184,.127,.094)*tip;
+      n=normalize(n+(pores.gbr-.5)*.28+(crust.rgb-.5)*.58*nearDetail);
+    }else if(K.x>3.9&&K.x<5.9){
+      // Longitudinal timber UV is set on each plank, rib, mast or rope.
+      // Green patina in crevices, pale salt scars and old barnacles.
+      vec4 timber=texture2D(uTide,vec2((K.x-4.)*6.7,K.y*2.65));
+      float dry=timber.b-.5,grain=timber.a-.5;
+      float fouling=smoothstep(.48,.79,.65*pores.r+.27*timber.a+.08*crust.g);
+      albedo=mix(albedo*vec3(1.17,1.07,.96),vec3(.076,.142,.062),fouling*.84);
+      albedo*=max(.13,.87+1.46*dry+.49*grain+.22*pores.g+.27*(crust.b-.5));
+      albedo+=vec3(.27,.195,.107)*smoothstep(.56,.82,crust.a)*(.36+.64*fouling)*nearDetail;
+      shade=.89;
+      n=normalize(n+(pores.gbr-.5)*.18+vec3(grain,dry,grain)*.42);
+    }else if(K.x>=5.9&&K.x<6.5){
+      // Fibrous palm husk with a darker scar under each old leaf base.
+      vec4 husk=texture2D(uTide,vec2(P.y*.51,P.x*1.17+P.z*.71));
+      albedo*=max(.2,.83+1.32*(husk.b-.5)+.68*(husk.a-.5)+.31*pores.r);
+      n=normalize(n+(pores.gbr-.5)*.29);
+    }else{
+      // The fractional material tag encodes the width of a leaf. K.z
+      // remains the original wind weight, also a stable longitudinal UV.
+      float blade=K.x-(K.x>6.5?7.:3.),rib=abs(blade-.25)*5.;
+      vec4 yarn=texture2D(uTide,vec2(K.z*1.29,blade*.53));
+      float vein=(1.-smoothstep(.015,.114,rib))*(1.-smoothstep(.19,1.19,fwidth(rib)));
+      float strand=yarn.b-.5;
+      float highlight=.41*vein+.19*smoothstep(.86,1.,rib);
+      albedo*=mix(vec3(.78,1.,.81),vec3(1.09,.92,.63),yarn.a);
+      albedo*=.80+.29*pores.r+.88*strand+.30*(yarn.a-.5)+highlight;
+      albedo+=vec3(.031,.042,.011)*vein;
+      n=normalize(n+(pores.gbr-.5)*.16+vec3(strand*.28,vein*.19,strand*.14));
+    }
     rim=pow(1.-abs(dot(n,ray)),2.)*.105;
   }
   float depth=max(.0,-P.y);
@@ -417,19 +522,23 @@ void main(){
     float exposed=smoothstep(-1.9,-.045,P.y)*surface*sand;
     float mare=sin(dot(P.xz,vec2(.64,1.04))-uTime*2.81+.74)*.067
       +.046*sin(dot(P.xz,vec2(-1.61,.49))-uTime*3.78+2.62);
-    float strand=1.-smoothstep(.06,.50,P.y-mare-.15*(pores.r-.5));
-    float sheen=pow(max(0.,dot(toSun,reflect(ray,n))),32.)*strand*.21;
-    vec3 beach=albedo*(vec3(.54,.61,.68)+vec3(1.03,.942,.806)*facing)*shade;
-    beach*=mix(vec3(1.03,.997,.96),vec3(.67,.605,.53),strand);
+    float tide=P.y-.19*(pores.r-.5)-.08*capillary;
+    float strand=1.-smoothstep(.085,.53,tide-.47*mare);
+    float swash=1.-smoothstep(.016,.19,tide-mare);
+    float film=1.-clamp(dot(-ray,n),0.,1.);
+    float sheen=pow(max(0.,dot(toSun,reflect(ray,n))),48.)*swash*.42;
+    vec3 beach=albedo*(vec3(.467,.539,.602)+vec3(.982,.904,.766)*facing)*shade;
+    beach*=mix(vec3(1.027,.998,.968),vec3(.626,.552,.458),strand);
+    beach+=vec3(.32,.58,.73)*swash*(.032+.23*film*film);
     if(P.y>-.1)beach*=1.-max(beachContact(uTrunkA,uPressA),beachContact(uTrunkB,uPressB));
     color=mix(color,beach+sheen,exposed);
   }
-  if(K.x>=6.){
+  if(K.x>=5.9){
     // Warm fibrous bark and thin, backlit leaves above the waterline.
     float leaf=step(6.5,K.x);
     float fiber=sin(P.y*48.+2.9*pores.a+.7*sin(P.x*19.+P.z*15.));
     float rind=1.-.22*smoothstep(.45,.96,fiber)*(1.-smoothstep(.65,2.7,fwidth(P.y*48.)));
-    vec3 air=C*mix(.72+.55*pores.g,.79+.44*pores.r,leaf)*mix(rind,1.,leaf);
+    vec3 air=albedo*mix(.72+.55*pores.g,.79+.44*pores.r,leaf)*mix(rind,1.,leaf);
     color=air*(vec3(.48,.52,.58)+vec3(.93,.84,.63)*(facing+.42*leaf*max(0.,-dot(n,toSun))))*shade;
   }
   color*=exp(-depth*vec3(.047,.026,.017));
@@ -622,7 +731,7 @@ function plantCay(b,c,floor){
           for(const sign of [-1,1]){
             const s=sign*half;
             b.add(x1+ax*s,y1+s*(height+4*(1-2*t)*arch)/L,z1+az*s,
-              nx*u,ny,nz*u,blade,(.68+.38*u+.12*sign)*tipLight,7,.85+.15*u,wind+.15*u);
+              nx*u,ny,nz*u,blade,(.68+.38*u+.12*sign)*tipLight,7.25+.2*sign,.85+.15*u,wind+.15*u);
           }
         }
         for(let k=0;k<2;k++){const a=first+2*k;b.i.push(a,a+1,a+2,a+2,a+1,a+3);}
@@ -663,7 +772,7 @@ function plantCay(b,c,floor){
           const d=width*side;
           b.add(x+g*u-v*d,base+tip+(side===0?.41:0)*width,z+g*v+u*d,
             -u*(1-f)-v*side*.55,.32+.66*f,-v*(1-f)+u*side*.55,leaf,
-            .65+.44*f+(side===0?.19:0),7,.63+.37*f,.11*f*f);
+            .65+.44*f+(side===0?.19:0),7.25+.2*side,.63+.37*f,.11*f*f);
         }
         if(k)for(let side=0;side<2;side++){
           const h=first+(k-1)*3+side;b.i.push(h,h+1,h+3,h+3,h+1,h+4);
@@ -676,9 +785,9 @@ function plantCay(b,c,floor){
       if(y<.12)continue;
       if(j===0){pebble(xx,y,zz,.24*size,.18*size,bone);continue;}
       const i=b.p.length/3,l=r(.19,.56)*size;
-      b.add(xx-.025*v,y,zz+.025*u,u,.4,v,main,.5,7);
-      b.add(xx+.025*v,y,zz-.025*u,u,.4,v,main,.5,7);
-      b.add(xx+.41*l*u,y+l,zz+.41*l*v,u,.4,v,grass,1,7,1,.081);
+      b.add(xx-.025*v,y,zz+.025*u,u,.4,v,main,.5,7.05);
+      b.add(xx+.025*v,y,zz-.025*u,u,.4,v,main,.5,7.45);
+      b.add(xx+.41*l*u,y+l,zz+.41*l*v,u,.4,v,grass,1,7.25,1,.081);
       b.i.push(i,i+1,i+2);
     }
   }
@@ -697,7 +806,9 @@ function withCoast(y,x,z,nearby){
   return Math.max(cap,y)+.25*overlap*overlap;
 }
 function coastMap(T,placed){
-  const n=128,pixels=new Uint8Array(n*n),origin=new T.Vector2(-1e9,-1e9);
+  // Half-metre cells track the actual 0.57 m shoreline mesh more closely.
+  // Keep the same 128 m window, only re-baked when crossing a 16 m tile.
+  const n=256,scale=n/128,pixels=new Uint8Array(n*n),origin=new T.Vector2(-1e9,-1e9);
   const map=new T.DataTexture(pixels,n,n,T.RedFormat,T.UnsignedByteType);
   map.wrapS=map.wrapT=T.ClampToEdgeWrapping;
   map.minFilter=map.magFilter=T.LinearFilter;map.generateMipmaps=false;
@@ -706,10 +817,10 @@ function coastMap(T,placed){
     if(origin.x===ox&&origin.y===oz)return;
     origin.set(ox,oz);pixels.fill(0);
     for(const c of islandsNear(ox+64,oz+64,110,placed)){
-      const x1=Math.min(n,Math.ceil(c.x-ox+16)),z1=Math.min(n,Math.ceil(c.z-oz+16));
-      const x0=Math.max(0,Math.floor(c.x-ox-16)),z0=Math.max(0,Math.floor(c.z-oz-16));
+      const x1=Math.min(n,Math.ceil((c.x-ox+16)*scale)),z1=Math.min(n,Math.ceil((c.z-oz+16)*scale));
+      const x0=Math.max(0,Math.floor((c.x-ox-16)*scale)),z0=Math.max(0,Math.floor((c.z-oz-16)*scale));
       for(let j=z0;j<z1;j++)for(let i=x0;i<x1;i++){
-        const h=cayHeight(c,ox+i+.5,oz+j+.5),index=i+n*j;
+        const h=cayHeight(c,ox+(i+.5)/scale,oz+(j+.5)/scale),index=i+n*j;
         if(h> -4)pixels[index]=Math.max(pixels[index],Math.round(clamp((h+4)/7)*255));
       }
     }
@@ -1424,7 +1535,7 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
         const side=k===0?.28:k===1?.70:k===2?-.37:-.22;
         const g=(k===0?.64:k===1?1.05:k===2?1.08:.87)*(.93+.077*cos(8*a-phase));
         b.add(px+radius*c,ly,pz+radius*s,c*side,k===0?-.79:k===1?.54:.94,s*side,
-          k===1?rim:k===2?tint(base,rim,.40):base,g,2.13);
+          k===1?rim:k===2?tint(base,rim,.40):base,g,2.13+.24*ratio);
       }
       b.cap(aa,first,n);
       for(let i=1;i<rings;i++)b.join(aa+(i-1)*n,aa+i*n,n);
@@ -1468,7 +1579,7 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
         const dx=cos(twist),dz=sin(twist),rad=w*Math.max(.016,1.-f**3.6)*(.76+.21*sin(f*9+phase));
         const col=tint(base,tip,f);
         for(const s of [-1,1])b.add(centreX+s*dz*rad,y-.065+t,centreZ-s*dx*rad,dx+s*dz*.45,.32+f*.31,dz-s*dx*.45,
-          col,.39+f*.92,3,1,f*(tall?.52:.32)*len);
+          col,.39+f*.92,3.25+.2*s,1,f*(tall?.52:.32)*len);
         if(j){
           const p=from+j*2;b.i.push(p-2,p,p+1,p-2,p+1,p-1);
         }
@@ -1595,7 +1706,7 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
         const tor=twist*sin(phase+3.3*f)*.64;
         for(const s of [-1,0,1]){
           b.add(cx+s*r*v,cy+(s===0?.39:s*tor)*r,cz-s*r*u,.34*u+s*.53*v,.52,.34*v-s*.53*u,
-            col,(s===0?1.15:.86)*(.68+t*.67),3,1,sw);
+            col,(s===0?1.15:.86)*(.68+t*.67),3.25+.2*s,1,sw);
         }
         if(k)b.i.push(base-3,base,base+1,base-3,base+1,base-2,base-2,base+1,base+2,base-2,base+2,base-1);
       }
@@ -1802,10 +1913,13 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
       const first=b.p.length/3;
       const side=d.clone().cross(Math.abs(d.y)<.97?new T.Vector3(0,1,0):new T.Vector3(1,0,0)).normalize();
       const up=side.clone().cross(d).normalize();
+      // Fit stable beam-local UVs in the existing material channels; no
+      // geometry, extra vertex buffers, draw calls or random seed changes.
+      const stain=4.19+.084*sin(A.x*6+A.z*11+A.y*3),along=A.distanceTo(B)*.055;
       for(const end of [A,B])for(const [i,j] of [[1,1],[1,-1],[-1,-1],[-1,1]]){
         const normal=side.clone().multiplyScalar(i).addScaledVector(up,j);
         const pos=end.clone().addScaledVector(side,i*r).addScaledVector(up,j*h);
-        b.add(pos.x,pos.y,pos.z,normal.x,normal.y,normal.z,c,rand(.78,1.37),2.1,.89);
+        b.add(pos.x,pos.y,pos.z,normal.x,normal.y,normal.z,c,rand(.78,1.37),stain+(end===A?0:along),.89+.54*(i*r+1.25*j*h));
       }
       b.join(first,first+4,4);
       b.i.push(first,first+1,first+2,first,first+2,first+3,first+4,first+6,first+5,first+4,first+7,first+6);

@@ -73,6 +73,50 @@ function shafts(T) {
   tex.generateMipmaps=true;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.needsUpdate=true;
   return tex;
 }
+// Tileable short wind waves. Integer wave numbers keep the slopes continuous
+// across mip levels; their principal direction is along the wind, with a
+// broader spread at short wavelengths. RG = slopes, B = crest compression,
+// A = air pockets. Compute once, not per-frame/per-fragment wave loops.
+function windRipples(T){
+ const n=256,m=n-1,count=n*n,bytes=new Uint8ClampedArray(4*count);
+ const sx=new Float32Array(count),sz=new Float32Array(count),heave=new Float32Array(count);
+ const sine=Float32Array.from({length:n},(_,i)=>Math.sin(2*Math.PI*i/n));
+ let seed=470218;
+ const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+ for(let k=0;k<24;k++){
+  const f=k/24,r=6+39*f*f,ang=1.04+(random()-.5)*(.89+1.37*f);
+  const x=Math.round(r*Math.cos(ang)),z=Math.round(r*Math.sin(ang));
+  const a=(.96-.49*f)*(.72+.4*random()),ax=a*x/r,az=a*z/r;
+  const phase=random()*n|0;
+  for(let j=0;j<n;j++)for(let i=0,p=n*j,q=phase+j*z;i<n;i++,p++,q+=x){
+   const slope=sine[q&m];
+   sx[p]+=ax*slope;sz[p]+=az*slope;
+   heave[p]+=a*sine[(q+64)&m];
+  }
+ }
+ for(let i=0;i<count;i++){
+  bytes[4*i]=127.5+sx[i]*25;bytes[4*i+1]=127.5+sz[i]*25;
+  bytes[4*i+2]=127.5+heave[i]*22;
+  bytes[4*i+3]=random()*82;
+ }
+ // Irregular wreaths of foam around transparent bubble centres.
+ for(let k=0;k<1960;k++){
+  const x=random()*n,y=random()*n,r=1.02+6.7*random()**4,w=Math.ceil(r);
+  const a=120+135*random(),inv=1/(r*r);
+  for(let j=-w;j<=w;j++)for(let i=-w;i<=w;i++){
+   const u=i+.5-x%1,v=j+.5-y%1,d=(u*u+v*v)*inv;
+   if(d>=1)continue;
+   const p=4*(((i+(x|0))&m)+n*((j+(y|0))&m))+3;
+   const edge=Math.max(0,1-Math.abs(d-.58)*2.4);
+   bytes[p]=Math.max(bytes[p],a*(.28+.72*edge));
+  }
+ }
+ const map=new T.DataTexture(new Uint8Array(bytes.buffer),n,n,T.RGBAFormat);
+ map.wrapS=map.wrapT=T.RepeatWrapping;
+ map.generateMipmaps=true;map.minFilter=T.LinearMipmapLinearFilter;
+ map.magFilter=T.LinearFilter;map.needsUpdate=true;
+ return map;
+}
 // Polar light-prefix table. Projecting a light shaft onto the sea plane
 // collapses it to its generating patch; for each projected ray we integrate
 // the patches only up to the nearest opaque surface. This resolves pencil-
@@ -331,7 +375,7 @@ void main(){
 const sheetFragment=column+atmosphere+`
 varying vec3 vSeaPosition;
 varying vec2 vSeaSlope;
-uniform sampler2D uShallows;
+uniform sampler2D uShallows,uRipples;
 uniform vec2 uShoreOrigin;
 uniform bool uHasShore;
 float shoreAt(vec2 p){
@@ -344,14 +388,15 @@ float shoreAt(vec2 p){
 float impact(in vec2 p,inout vec2 slope){
   vec2 k=p*2.55,cell=floor(k);
   float a=starHash(cell+vec2(.11,.4));
-  vec2 offset=.29*(vec2(a,starHash(cell.yx+52.4))-.5);
+  // The largest ring and its jitter stay inside the source cell.
+  vec2 offset=.32*(vec2(a,starHash(cell.yx+52.4))-.5);
   vec2 q=fract(k)-.5-offset;
   float radius=length(q),phase=fract((1.3+.87*a)*uTime+53.08*a);
-  float x=radius-phase*.37;
+  float x=radius-phase*(.20+.19*a);
   float intensity=(1.-phase)*smoothstep(.0,.075,phase)*(1.-smoothstep(.21,.33,radius));
-  float ring=1.-smoothstep(.024,.08,abs(x));
-  slope+=q*(ring*intensity*.53*sin(x*61.));
-  return ring*intensity;
+  float ring=1.-smoothstep(.011,.063,abs(x));
+  slope+=q*(ring*intensity*.83*sin(x*67.));
+  return ring*intensity*(.25+.46*a);
 }
 void main(){
   bool seenAbove=gl_FrontFacing;
@@ -360,13 +405,27 @@ void main(){
   float d=length(delta);
   vec3 D=delta/max(d,.0001);
   vec2 st=vSeaPosition.xz;
+  // The long axis of a pixel's footprint on the sea grows much faster
+  // than range towards the horizon. Filter on that axis before reflection.
+  vec2 fx=dFdx(st),fy=dFdy(st);
+  float footprint=sqrt(max(dot(fx,fx),dot(fy,fy)));
+  float resolved=1.-smoothstep(.023,.151,footprint);
+  float closeBand=1.-smoothstep(.010,.055,footprint);
   vec2 drift=uTime*vec2(.0095,-.0051);
   vec4 swell=texture2D(waves,.046*st+drift);
   vec2 n0=swell.xy-.5;
   vec2 n1=texture2D(waves,R*st*.088-drift*.76+.044*n0).xy-.5;
-  vec2 n2=texture2D(waves,st*.258+drift*.63-.09*n1).xy-.5;
+  vec4 shortSea=texture2D(waves,st*.258+drift*.63-.09*n1);
+  vec2 n2=(shortSea.xy-.5)*(.38+.62*resolved);
   vec2 slope=.48*n0+.34*R*n1+.238*n2;
-  if(!uLow) slope+=.113*(texture2D(waves,vec2(.89,1.31)*st+drift*1.62+.081*n2).xy-.5);
+  // Small ripples bunch on windward faces and stretch in the lee.
+  // Use two time scales and a slowly varying warp, never a screen decal.
+  vec4 ripple=vec4(.5,.5,shortSea.a,shortSea.b);
+  if(!uLow){
+    ripple=texture2D(uRipples,st*.762-uTime*vec2(.088,.149)+.091*n1+.054*n2);
+    float exposure=.69+.64*smoothstep(.24,.82,shortSea.a+.25*n0.y);
+    slope+=(ripple.xy-.5)*(.20+.120*closeBand)*exposure*resolved;
+  }
   slope*=1.+uMood.x*.56-uMood.y*.33;
   float spindrift=0.;
   if(uMood.x>.001 && !uLow && d<14.){
@@ -376,18 +435,17 @@ void main(){
     spindrift=drop*amount;
     slope+=waveslope*amount;
   }
-  slope*=seenAbove?.66:.95;
+  slope*=seenAbove?.74:.95;
   slope-=vSeaSlope;
   float capillaryWeight=0.,crestLine=0.;
   if(!seenAbove && d<35.){
     // Near the underside, normal variation comes from intersecting
     // capillary ripples, not a tiled white pattern pasted onto the waves.
     vec3 capillary=texture2D(waves,R*st*vec2(.82,1.47)+drift*2.7+.096*n2).xyz;
-    vec3 crosswind=uLow?capillary:texture2D(waves,st*vec2(1.91,1.07)-drift*2.21+.081*n1+vec2(.37,.79)).yzx;
-    capillaryWeight=(1.-smoothstep(7.2,35.,d))*smoothstep(.075,.58,D.y);
-    float crossings=capillary.z*.62+crosswind.z*.38;
-    crestLine=smoothstep(.52,.78,crossings);
-    slope+=capillaryWeight*(.13*R*(capillary.xy-.5)+.071*(crosswind.xy-.5));
+    capillaryWeight=resolved*(1.-smoothstep(7.2,35.,d))*smoothstep(.075,.58,D.y);
+    float crossings=capillary.z*.48+ripple.z*.52;
+    crestLine=smoothstep(.53,.77,crossings);
+    slope+=capillaryWeight*(.078+.113*closeBand)*R*(capillary.xy-.5);
   }
   vec3 N=normalize(vec3(slope.x,1.,slope.y));
   // Short-lived light on moving wave crests, not a glowing caustic
@@ -402,9 +460,16 @@ void main(){
     float shore=shoreAt(st);
     float shoal=smoothstep(-3.4,-.64,shore);
     float beachDistance=vSeaPosition.y-shore;
-    float backwash=sin(shore*12.+uTime*2.1+swell.a*4.5);
-    float lapping=smoothstep(-.02,.13,beachDistance)*(1.-smoothstep(.32,.93,beachDistance));
-    float shoreline=lapping*(.25+.75*smoothstep(-.21,.87,backwash))*(.5+.5*swell.b);
+    float shoreline=0.;
+    if(shore> -1.8){
+      // Narrow aerated lip, then a broken lace trail as the swash recedes.
+      float backwash=sin(shore*11.6+uTime*2.1+swell.a*4.5+1.3*shortSea.a);
+      float foamEdge=beachDistance+.152*(shortSea.a-.5)+.071*(ripple.z-.5);
+      float fringe=1.-smoothstep(.056,.241,foamEdge);
+      float wake=(1.-smoothstep(.20,.87,foamEdge))*smoothstep(-.42,.89,backwash);
+      float pockets=smoothstep(.15,.73,ripple.w+.36*shortSea.b+.28*ripple.z);
+      shoreline=(fringe*.71+wake*.49)*(.17+.83*pockets)*smoothstep(-.29,-.025,beachDistance);
+    }
     // Dielectric interface. The transmitted colour comes directly from the
     // submerged scene in the framebuffer, so a breaching fish stays visible.
     float cosView=clamp(dot(-D,N),.001,1.);
@@ -418,23 +483,32 @@ void main(){
     F=mix(F,1.,grazing*.69);
     vec3 body=mix(vec3(.004,.159,.223),vec3(.021,.457,.44),.19+.69*swell.a);
     float gleam=clamp(dot(r,air),0.,1.);
-    float spec=(pow(gleam,340.)*3.9+pow(gleam,1420.)*42.)*max(.0,1.-uMood.x-.95*uMood.y);
+    // Conserve the glint's energy as subpixel waves become unresolved.
+    float focus=.17+.42*resolved+.41*closeBand;
+    float spec=(pow(gleam,340.*focus)*3.9+pow(gleam,1420.*focus)*42.)*focus*max(.0,1.-uMood.x-.95*uMood.y);
     body=palette(body,body*vec3(.37,.29,.34)+vec3(.003,.011,.016),body*vec3(.056,.106,.253),body*vec3(2.76,.50,.28));
     float white=smoothstep(.25,.64,vSeaPosition.y+.21*swell.b+length(vSeaSlope)*.45)*uMood.x;
-    float froth=white*smoothstep(.31,.71,swell.a+.16*n0.y+.33*n2.x);
+    float froth=white*smoothstep(.34,.76,swell.a+.19*n0.y+.31*n2.x+.38*(shortSea.a-.5));
+    froth*=.53+.47*smoothstep(.11,.79,ripple.w+.3*ripple.z);
     body=mix(body,body*vec3(1.09,1.27,1.12)+vec3(.015,.058,.041),shoal*.67);
     float turb=(.26+.65*smoothstep(1.,17.,d))*(1.-.38*shoal);
     float a=turb+(1.-turb)*F;
     vec3 sea=(refl*F+body*(1.-F)*turb)/a+mix(vec3(1.,.80,.49),vec3(.62,.81,1.),uMood.y)*spec;
-    sea=mix(sea,vec3(.65,.83,.92),min(.91,froth*.83+spindrift*.34));
+    // Light scattered through thin, backlit crest edges. Draw the veil
+    // beneath white water, not across the view of the shallows.
+    float rim=resolved*smoothstep(.51,.80,ripple.b+.24*shortSea.b);
+    float backlight=smoothstep(.49,.94,gleam)*(.41+.59*(1.-cosView));
+    sea+=rim*(.22+.78*backlight)*palette(vec3(.036,.23,.25),vec3(.029,.062,.070),
+      vec3(.002,.018,.032),vec3(.23,.094,.022));
+    sea=mix(sea,vec3(.65,.83,.92),min(.91,froth*.87+spindrift*.14));
     sea+=vec3(.005,.35,.50)*bloom;
     vec3 farwater=palette(vec3(.12,.42,.58),vec3(.056,.092,.114),vec3(.009,.026,.062),vec3(.44,.151,.07));
     farwater+=vec3(.034,.060,.093)*uCloudFire;
     sea=mix(sea,farwater,smoothstep(25.,119.,d)*.94);
     vec3 shoreFoam=palette(vec3(.78,.89,.87),vec3(.57,.68,.71),
       vec3(.034,.104,.163)+vec3(.002,.41,.58)*smoothstep(.14,.62,swell.b+.29*length(n2)),vec3(.89,.66,.47));
-    sea=mix(sea,shoreFoam,shoreline*.74);
-    gl_FragColor=vec4(sea,clamp(a+spec+shoreline*.24,.0,1.));
+    sea=mix(sea,shoreFoam,shoreline*.81);
+    gl_FragColor=vec4(sea,clamp(a+spec+shoreline*.36,.0,1.));
   }else{
     float u=clamp(dot(N,D),.001,1.);
     float k=1.-1.776889*(1.-u*u);
@@ -453,7 +527,9 @@ void main(){
     sea=palette(sea,sea*vec3(.283,.272,.301)+vec3(.012,.018,.028),sea*vec3(.06,.093,.19),sea*vec3(3.8,.74,.37));
     float foam=max(0.,vSeaPosition.y+.52*length(vSeaSlope));
     sea+=uMood.x*vec3(.107,.185,.21)*smoothstep(.13,.81,foam)*(.54+.58*swell.a);
-    float critical=mix(.067,.029,capillaryWeight*.75);
+    // Integrate the critical angle over the footprint, so Snell's window
+    // still breaks into little facets without crawling single-pixel holes.
+    float critical=.032+.044*(1.-resolved)+min(.091,.29*fwidth(k));
     float trans=smoothstep(-critical,critical,k)*(.98-.58*pow(1.-sqrt(max(.0,k)),5.));
     sky+=glints*palette(vec3(.11,.19,.21),vec3(.052,.083,.105),vec3(.013,.048,.076),vec3(.236,.146,.069));
     gl_FragColor=vec4(medium(mix(sea,sky,trans)+spindrift*vec3(.05,.16,.22)+vec3(.003,.18,.27)*bloom,D,d),.985-.21*trans);
@@ -554,6 +630,7 @@ export function installOptics(T,scene,reef){
  uniforms.uBraid={value:shafts(T)};
  uniforms.uWaterDepth={value:1.};
  uniforms.uShallows={value:reef.shallows||uniforms.waves.value};
+ uniforms.uRipples={value:windRipples(T)};
  uniforms.uShoreOrigin={value:reef.shoreOrigin||new T.Vector2()};
  uniforms.uHasShore={value:!!reef.shallows};
  const seen=new Set();

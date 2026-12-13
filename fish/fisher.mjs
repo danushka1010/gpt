@@ -1,4 +1,4 @@
-import {fishRigScale} from "./fish.mjs?v=24";
+import {fishRigScale} from "./fish.mjs?v=25";
 // V19 · Working skiff and an overloaded deck. All dimensions are in metres. Boat-local +X is the bow,
 // +Z faces the fish. Only instantiated for this lobby event, then reused.
 const {PI, sin, cos, min, max, sqrt, abs, exp, atan2}=Math;
@@ -18,21 +18,55 @@ function workshop(T){
     const vary='varying vec3 vFibre; varying float vGrain;\n';
     shader.vertexShader=vary+'attribute float grain;\n'+shader.vertexShader
       .replace('#include <begin_vertex>','#include <begin_vertex>\n vFibre=position; vGrain=grain;');
-    shader.fragmentShader=vary+shader.fragmentShader.replace('#include <color_fragment>',`
+    shader.fragmentShader=vary+`
+      float fibreHash(vec2 p){
+        vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1099,.1277));
+        q+=dot(q,q.yzx+33.33);
+        return fract((q.x+q.y)*q.z);
+      }
+      float fibreNoise(vec2 uv){
+        vec2 c=floor(uv),f=fract(uv);f=f*f*(3.-2.*f);
+        return mix(mix(fibreHash(c),fibreHash(c+vec2(1.,0.)),f.x),mix(fibreHash(c+vec2(0.,1.)),fibreHash(c+1.),f.x),f.y);
+      }
+    `+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec3 p=vFibre*vec3(1.,1.19,1.13);
+      float fRough=0.;
       vec3 fw=fwidth(p);
+      float fade=1.-smoothstep(.004,.023,length(fw));
       if(vGrain>.5 && vGrain<1.5){
-        float ring=(p.y+p.z)*292.+2.53*sin(14.*p.x+27.*p.y)+sin(51.*p.z);
-        float grain=.119*sin(ring)+.062*sin(2.8*ring+.31*p.x)+.047*cos(4.2*ring);
-        diffuseColor.rgb*=1.+grain*(1.-smoothstep(.003,.014,fw.y+fw.z));
-      }else if(vGrain>1.5){
+        vec2 st=vec2(p.x,p.y+p.z);
+        float waves=fibreNoise(st*vec2(4.7,11.));
+        float ring=st.y*217.+4.4*waves+1.48*sin(st.x*23.+17.*st.y);
+        float band=sin(ring);
+        float pore=(fibreNoise(st*vec2(49.,310.))-.5)*fade;
+        float grain=.125*band+.06*sin(2.9*ring+.31*p.x)+.051*cos(4.1*ring);
+        float stain=.39+fibreNoise(st*vec2(5.,18.))*.61;
+        diffuseColor.rgb*=mix(vec3(.71,.65,.56),vec3(1.03,1.05,.98),stain)*(1.+grain*fade+.31*pore);
+        fRough=.095*band*fade+.14*(1.-stain);
+      }else if(vGrain<2.5 && vGrain>1.5){
         float ridges=.5*cos((p.x+p.z)*490.)+.5*sin(p.y*505.);
-        diffuseColor.rgb*=1.+.104*ridges*(1.-smoothstep(.002,.008,length(fw)));
+        float panel=fibreNoise(vec2(p.x+p.z,p.y)*47.);
+        diffuseColor.rgb*=.89+.19*panel+.123*ridges*(1.-smoothstep(.002,.008,length(fw)));
+        fRough=.15+.11*(panel-.5);
+      }else if(vGrain<3.5 && vGrain>2.5){
+        vec2 st=vec2(p.x,(p.z+.76*p.y));
+        float oxidation=fibreNoise(st*vec2(7.,29.));
+        float chip=smoothstep(.71,.87,oxidation+.16*fibreNoise(st*vec2(42.,129.)))*fade;
+        diffuseColor.rgb=mix(diffuseColor.rgb*(.89+.21*oxidation),vec3(.265,.227,.162),chip*.69);
+        fRough=mix(-.325,.12,chip);
+      }else if(vGrain>3.5){
+        float strand=sin(630.*(p.x+.477*p.y+p.z))+sin(549.*(p.z+.513*p.y-p.x))*.32;
+        diffuseColor.rgb*=.97+.20*strand*(1.-smoothstep(.002,.009,length(fw)));
+        fRough=.20;
       }
+    `).replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      roughnessFactor=clamp(roughnessFactor+fRough,.14,.96);
     `);
   };
   const wood=new Set([0x8b512f,0xbb7743,0x81502d,0x9d623a,0xae734a,0xb77f55,0x704128,0xb07341,0xbf8852,0x8a4c2d,0x824124,0xab713a]);
+  const paint=new Set([teal,cream,navy,alloy,0x347775,0x2f4c4e,0x9eafa7,0x3d5250]);
   const colors=new Map(),tmp=new T.Vector3(),Y=new T.Vector3(0,1,0),q=new T.Quaternion();
   function part(parent,name,build){
     const p=[],c=[],idx=[],grain=[];
@@ -40,7 +74,7 @@ function workshop(T){
     function vertex(x,y,z,tint,shade=1){
       if(!colors.has(tint))colors.set(tint,new T.Color(tint));
       const color=colors.get(tint);
-      p.push(x,y,z);c.push(color.r*shade,color.g*shade,color.b*shade);grain.push(wood.has(tint)?1:cloth?2:0);
+      p.push(x,y,z);c.push(color.r*shade,color.g*shade,color.b*shade);grain.push(wood.has(tint)?1:cloth?2:tint===rope?4:paint.has(tint)?3:0);
     }
     function grid(n,m,f,loop=false,flip=false){
       const stride=loop?n:n+1,start=p.length/3;

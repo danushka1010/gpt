@@ -1,6 +1,6 @@
 // One rare personal collectible per swim. The spill is an arcade power-up.
 // Spawn and growth timers use active swim time, never the lobby or pause clock.
-const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 export const BARREL_GROWTH_SECONDS=92,MAX_FISH_GROWTH=3,MAX_FISH_SPEED=2;
 const FIRST_ROLL=60,ROLL_PERIOD=24,ROLL_CHANCE=.12;
 export function growthAt(age){
@@ -15,32 +15,52 @@ export function speedForSize(scale){
 // Periodic enamel, salt and flaking oxide. The artist's noise must not
 // consume pickup rolls, and the skin must join across the exposed UV seam.
 function enamel(T){
-  const w=512,h=224,pixels=new Uint8Array(w*h*4),grain=new Float32Array(w*h);
-  let seed=739405;
-  for(let i=0;i<grain.length;i++)grain[i]=(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
-  function noise(x,y,s){
-    const a=x/s,b=y/s,i=a|0,j=b|0,k=(i+1)%(w/s),u=a-i,v=b-j;
-    const lo=j*w,hi=lo+w;
-    return (grain[lo+i]*(1-u)+grain[lo+k]*u)*(1-v)+(grain[hi+i]*(1-u)+grain[hi+k]*u)*v;
+  // One tileable color map and one linear packed surface map: red =
+  // height, green = roughness, blue = exposed metallic substrate.
+  const w=640,h=256,pixels=new Uint8Array(w*h*4),surface=new Uint8Array(pixels.length);
+  function hash(i,j,k){
+    let q=Math.imul(i^k,0x45d9f3b)^Math.imul(j+0x7a143595,0x27d4eb2d);
+    q=Math.imul(q^(q>>>15),0x85ebca6b);return ((q^(q>>>13))>>>0)/4294967296;
   }
-  for(let y=0;y<h;y++){
-    const v=Math.abs((y+.5)/h-.5)*.93;
-    const seam=Math.exp(-55*Math.min(Math.abs(v-.263),Math.abs(v-.448)));
-    for(let x=0;x<w;x++){
-      const i=x+y*w,p=i*4,d=grain[i]-.5;
-      const fleck=noise(x,y,3.2)-.5,spot=noise(x,y,8)-.5,stain=noise(x,y,32)-.5;
-      const oxide=clamp((stain*.52+spot*.58+fleck*.39+d*.28+seam*.32-.28)*9,0,1);
-      const light=stain*34+spot*20+fleck*17+d*39+seam*24;
-      pixels[p]=74+light+oxide*(66+fleck*38);
-      pixels[p+1]=119+light-oxide*51;
-      pixels[p+2]=57+light*.72-oxide*24;
-      pixels[p+3]=255;
+  const fade=x=>x*x*(3-2*x);
+  const mix=(a,b,t)=>a+(b-a)*t;
+  function noise(u,v,n,m,k){
+    const x=u*n,y=v*m,ix=Math.floor(x),iy=Math.floor(y),sx=fade(x-ix),sy=fade(y-iy);
+    const a=((ix%n)+n)%n,b=(a+1)%n;
+    return mix(mix(hash(a,iy,k),hash(b,iy,k),sx),mix(hash(a,iy+1,k),hash(b,iy+1,k),sx),sy);
+  }
+  for(let j=0;j<h;j++){
+    const v=(j+.5)/h,y=Math.abs(v-.5)*.93;
+    const seam=Math.exp(-61*Math.min(Math.abs(y-.263),Math.abs(y-.448)));
+    for(let i=0;i<w;i++){
+      const u=(i+.5)/w,p=(j*w+i)*4,g=hash(i,j,357)-.5;
+      const slow=noise(u,v,7,4,185)-.5,med=noise(u,v,25,12,62)-.5,micro=noise(u,v,132,45,21)-.5;
+      const rivulet=noise(u+.014*med,v,39,4,308)-.5;
+      const margin=.83*slow+.63*med+.36*micro+.38*rivulet+.34*seam-.33;
+      const edge=clamp(1-Math.abs(margin)*63)*.82,oxide=clamp(margin*16);
+      const chalk=clamp((noise(u+.022*slow,v,43,19,986)+.54*micro+.36*g-.79)*3.6)*(1-.83*oxide);
+      const score=noise(u,v,115,7,151),scrape=clamp((score+.17*micro-.89)*13)*(1-oxide);
+      const exposed=clamp(scrape*.84+edge*.34);
+      const wear=slow*22+med*18+micro*12+g*6;
+      let r=mix(69+wear,127+slow*32+micro*34+g*14,oxide);
+      let k=mix(109+wear,68+med*21+g*13,oxide);
+      let b=mix(62+wear*.62,44+micro*16+g*8,oxide);
+      r=mix(r,167,exposed*.62);k=mix(k,165,exposed*.64);b=mix(b,140,exposed*.62);
+      pixels[p]=mix(r,181,chalk*.77);pixels[p+1]=mix(k,177,chalk*.73);pixels[p+2]=mix(b,148,chalk*.72);pixels[p+3]=255;
+      surface[p]=Math.max(0,Math.min(255,122+oxide*(29+micro*35+g*53)+chalk*37-exposed*26));
+      surface[p+1]=255*clamp(.49+.28*oxide+.26*chalk-.17*exposed+.12*micro);
+      surface[p+2]=255*clamp(.48+.36*exposed-.37*oxide-.31*chalk);
+      surface[p+3]=255;
     }
   }
-  const map=new T.DataTexture(pixels,w,h,T.RGBAFormat);
-  map.colorSpace=T.SRGBColorSpace;map.wrapS=T.RepeatWrapping;
-  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
-  map.generateMipmaps=true;map.needsUpdate=true;return map;
+  function make(bytes,color){
+    const map=new T.DataTexture(bytes,w,h,T.RGBAFormat);
+    if(color)map.colorSpace=T.SRGBColorSpace;
+    map.wrapS=T.RepeatWrapping;map.magFilter=T.LinearFilter;
+    map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true;
+    return map;
+  }
+  return {color:make(pixels,true),surface:make(surface,false)};
 }
 
 function glow(T){
@@ -57,8 +77,12 @@ export function makeGrowthBarrel(T,scene,reef,random=Math.random){
   const root=new T.Group(),tank=new T.Group(),pos=new T.Vector3();
   root.name="Редкая бочка";root.visible=false;root.add(tank);scene.add(root);
   const mat=(color,metalness,roughness)=>new T.MeshStandardMaterial({color,metalness,roughness});
-  const steel=mat(0xffffff,.38,.67),end=mat(0xb0af9b,.51,.72),rim=mat(0x565b40,.51,.53);
-  steel.map=steel.bumpMap=end.map=enamel(T);steel.bumpScale=.002;
+  const steel=mat(0xffffff,.76,1),end=mat(0xc3c0ab,.67,1),rim=mat(0x565b40,.51,.63);
+  const aged=enamel(T);
+  for(const m of [steel,end]){
+    m.map=aged.color;m.bumpMap=m.roughnessMap=m.metalnessMap=aged.surface;
+    m.bumpScale=.008;
+  }
   const label=mat(0xd9c253,.10,.61),warning=mat(0x252b19,.11,.72);
   const leak=new T.PointsMaterial({map:glow(T),size:.25,color:0x97eb60,transparent:true,depthWrite:false,opacity:.76,blending:T.AdditiveBlending});
   function mesh(g,m,x=0,y=0,z=0,owner=tank){const o=new T.Mesh(g,m);o.position.set(x,y,z);owner.add(o);return o;}

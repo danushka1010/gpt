@@ -1,3 +1,4 @@
+import {dermisGLSL} from "./skin.mjs?v=25";
 // Белая акула · Carcharodon carcharias. Local +Z is the nose.
 // One resident hunter is streamed at a time. Its jaws, eyes, dentition,
 // gill flaps and foils share the same material, spine and draw call.
@@ -244,7 +245,7 @@ function whiteShark(T,mako=false){
   flecks.wrapS=flecks.wrapT=T.RepeatWrapping;flecks.needsUpdate=true;
   const material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.54,metalness:.025});
   material.name='Акула • плакоидная чешуя';
-  material.customProgramCacheKey=()=>mako?'pelagic-mako-v6':'pelagic-white-v5';
+  material.customProgramCacheKey=()=>mako?'pelagic-mako-v25':'pelagic-white-v25';
   material.onBeforeCompile=s=>{
     Object.assign(s.uniforms,{uApexBones:{value:spine},uApexPose:{value:pose},uApexNoise:{value:flecks}});
     const common=`
@@ -284,24 +285,7 @@ function whiteShark(T,mako=false){
       #define MAKO ${mako?'1':'0'}
       uniform sampler2D uApexNoise;
     `+`
-vec3 dermalLamina(vec2 st,float style){
-  vec2 footprint=fwidth(st);
-  float res=1.-smoothstep(.23,1.03,max(footprint.x,footprint.y));
-  vec2 cell=st;
-  cell.x+=.5*mod(floor(cell.y),2.);
-  vec2 id=floor(cell);
-  float seed=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5453);
-  vec2 q=fract(cell)-.5;
-  q.x+=style*q.y*q.y-.075*(seed-.5);
-  float band=.025+.44*max(footprint.x,footprint.y);
-  float dist=length(vec2(q.x*(.94+.24*style),q.y*(1.02-.15*style)));
-  float lip=(1.-smoothstep(.018,.05+band,abs(dist-.35-.031*seed)));
-  lip*=smoothstep(-.36,.30,q.x+.30*q.y*q.y);
-  float crown=1.-smoothstep(.11,.36,dist);
-  float ridge=smoothstep(.04,.69,abs(q.y)*3.)*(1.-smoothstep(.045,.11,abs(q.x-.13*q.y)));
-  float h=(.32*crown+.46*lip+.16*style*ridge)*res;
-  return vec3(h,lip*res,(seed-.5)*crown*res);
-}
+${dermisGLSL}
 `+s.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       float part=apexPart.x;
@@ -309,11 +293,17 @@ vec3 dermalLamina(vec2 st,float style){
       float body=1.-step(.25,abs(part-1.));
       float fin=1.-step(.25,abs(part-2.));
       vec2 projected=apexLocal.zy+apexLocal.x*vec2(.041,.19);
+      // Continue the hide across the paired fins, following their span
+      // instead of squashing the whole texture into the foil thickness.
+      float span=fin*smoothstep(.24,.73,abs(apexLocal.x));
+      projected.y+=span*.89*abs(apexLocal.x);
       // Irregular countershading, shoulder patches and lateral stippling.
       vec4 mottling=texture2D(uApexNoise,projected*vec2(.045,.102));
       vec4 hide=texture2D(uApexNoise,projected*vec2(.21,.35));
       vec4 skin=texture2D(uApexNoise,(projected+hide.rg*.00072)*vec2(2.1,3.1));
-      vec3 sharkHide=dermalLamina(projected*vec2(91.,83.)+.17*hide.rg,1.55);
+      vec3 sharkHide=dermalLamina(projected*vec2(133.,108.)+.20*hide.rg,1.55);
+      float wetSheen=.082*(body+fin);
+      float reliefMask=0.;
       if(body>.5) {
         float side=apexPart.z;
         float sideNoise=sin(15.6*apexLocal.z+3.*side)*.044+.169*(mottling.r-.5)+.073*(hide.b-.5);
@@ -322,36 +312,61 @@ vec3 dermalLamina(vec2 st,float style){
         float flank=1.-smoothstep(-.27,.96,side+.06*mottling.g);
         vec3 pigment=mix(vec3(.038,.057,.074),vec3(.219,.253,.258),flank);
         #if MAKO == 1
-          pigment=mix(vec3(.021,.068,.166),vec3(.18,.34,.45),flank)*(.86+.21*mottling.g);
+          pigment=mix(vec3(.010,.047,.120),vec3(.183,.355,.441),flank)*(.84+.26*mottling.g);
         #endif
         float current=sin(31.*apexLocal.z+11.*side+4.*mottling.g)*sin(24.*side-7.*apexLocal.z+3.*hide.b);
-        pigment*=.77+.32*mottling.g+.128*hide.r+.12*current;
-        pigment+=vec3(.019,.039,.055)*smoothstep(.33,.92,current)*smoothstep(-.12,.36,side);
-        float pore=1.-smoothstep(.14,.19,length(fract(projected*vec2(54.,47.)+hide.gb*.45)-.5));
-        pigment*=1.-.42*pore*step(.71,hide.r)*smoothstep(1.8,2.3,apexLocal.z);
-        float canal=abs(side-.09-.043*sin(3.2*apexLocal.z));
-        pigment*=1.-.071*(1.-smoothstep(.004,.046,canal));
+        pigment*=.82+.23*mottling.g+.132*hide.r+.076*current;
+        pigment+=vec3(.009,.024,.035)*smoothstep(.33,.92,current)*smoothstep(-.12,.36,side);
+        vec2 pores=projected*vec2(54.,47.)+hide.gb*.45;
+        float pore=(1.-smoothstep(.08,.21,length(fract(pores)-.5)))*skinResolve(fwidth(pores));
+        pore*=smoothstep(.53,.77,hide.r)*smoothstep(1.73,2.22,apexLocal.z);
+        float canal=side-.09-.043*sin(3.2*apexLocal.z)-.012*(hide.r-.5);
+        float lineMask=(1.-smoothstep(.44,1.4,apexLocal.z))*smoothstep(-2.36,-1.91,apexLocal.z);
+        float blur=.53*fwidth(canal);
+        float furrow=lineMask*(1.-smoothstep(.004,.035+blur,abs(canal)));
+        float glint=lineMask*(1.-smoothstep(.0,.022+blur,abs(canal+.031)));
+        pigment*=1.-.14*furrow-.40*pore;
+        pigment+=vec3(.025,.039,.044)*glint*(.41+hide.r);
+        wetSheen+=.04*flank+.09*glint-.035*furrow;
+        reliefMask=.12*glint-.32*furrow-.33*pore;
         vec3 belly=vec3(.766,.806,.757)*(.88+.095*hide.g+.141*mottling.r);
         float shoulder=smoothstep(.43,.82,apexLocal.z)*(1.-smoothstep(.83,1.05,apexLocal.z));
         pigment*=1.-.47*shoulder*(1.-smoothstep(-.28,-.068,side));
         diffuseColor.rgb*=mix(pigment,belly,light);
+      }else if(fin>.5){
+        // Faint bundled collagen, with a colour transition into the
+        // steel-blue dorsal surface. Leave the pale underside pale.
+        // map_fragment precedes color_fragment: read the authored fin
+        // colour directly to distinguish the dorsal and ventral faces.
+        float tintMask=1.-smoothstep(.22,.57,vColor.g);
+        float cord=projected.x*33.+apexPart.z*11.+.24*(mottling.g-.5);
+        float rib=(1.-smoothstep(.0,.22,abs(fract(cord)-.5))-.22)
+                   *(1.-smoothstep(.15,.64,fwidth(cord)));
+        float rim=smoothstep(.81,.99,apexPart.z);
+        #if MAKO == 1
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.49,.90,1.48),tintMask);
+        #endif
+        diffuseColor.rgb*=.86+.17*mottling.b+.122*hide.b+.115*rib-.16*rim;
+        diffuseColor.rgb+=vec3(.008,.021,.032)*tintMask*(1.-apexPart.z);
+        reliefMask=.26*rib;
+        wetSheen+=.05*rim;
       }
-      diffuseColor.rgb*=1.+(body+fin)*(.14*(skin.g-.5)+.065*(hide.g-.5)+.21*sharkHide.z+.14*sharkHide.y);
+      diffuseColor.rgb*=1.+(body+fin)*(.18*(skin.g-.5)+.083*(hide.g-.5)+.25*sharkHide.z+.17*sharkHide.y);
       diffuseColor.rgb+=vec3(.016,.031,.039)*sharkHide.y*(body+.78*fin);
       // Dither out only fragments almost touching the camera on a close pass.
       float coverage=smoothstep(.14,.65,length(vViewPosition))*uApexPose.w;
       if(coverage<1. && coverage<fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005839)))))discard;
     `).replace('#include <roughnessmap_fragment>',`
       #include <roughnessmap_fragment>
-      roughnessFactor=mix(roughnessFactor+.11*(skin.r-.5)-.091*sharkHide.y,.092,eye);
+      roughnessFactor=mix(clamp(roughnessFactor-wetSheen+.11*(skin.r-.5)+.081*(hide.b-.5)-.12*sharkHide.y,.219,.78),.092,eye);
     `).replace('#include <normal_fragment_maps>',`
       #include <normal_fragment_maps>
       vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition);
       vec3 xy=cross(py,normal),yx=cross(normal,px);
       float det=dot(px,xy);
-      float textureHeight=(.66*skin.b+.12*hide.g+.47*sharkHide.x)*(body+fin);
+      float textureHeight=(.63*skin.b+.35*hide.g+.44*sharkHide.x+reliefMask)*(body+fin);
       vec3 grad=dFdx(textureHeight)*xy+dFdy(textureHeight)*yx;
-      vec3 groove=grad*(.00052*sign(det)/max(abs(det),1.e-7));
+      vec3 groove=grad*(.00091*sign(det)/max(abs(det),1.e-7));
       normal=normalize(normal-groove*min(1.,.23/max(.00001,length(groove))));
     `).replace('#include <opaque_fragment>',`
       float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.4);
