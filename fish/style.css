@@ -507,7 +507,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 #captureControl[hidden]{display:none}
 @media(pointer:fine){body[data-view=play] #scene{cursor:none}}
 
-#fishTabs{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
+#fishTabs{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px}
 #fishTabs .specimen{min-width:0;width:auto;padding-inline:1px}
 #fishTrait{color:#ffe5ad;font:500 clamp(10px,1.05vw,13px)/1.21 system-ui;margin-top:4px;max-width:100%;text-wrap:balance}
 #combatHud{position:absolute;bottom:max(var(--hud-v),env(safe-area-inset-bottom));right:max(var(--hud-h),env(safe-area-inset-right));width:clamp(118px,17vw,174px);color:#e1f5ee}
@@ -525,7 +525,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .float-actions{position:absolute;right:max(24px,env(safe-area-inset-right));bottom:calc(var(--space) + (var(--key) * 2) + 22px);display:flex;gap:11px;pointer-events:none}
 .float-actions button{pointer-events:auto;touch-action:none;display:grid;place-items:center;width:var(--key);height:var(--key);border-radius:50%;background:#06232d96;border:1px solid #ddfff671;color:#eaf3ec}
 .float-actions button.ready{border-color:#ffe2a8;color:#ffe2a8}
-@media (max-width:570px){#fishTabs{grid-template-columns:repeat(6,minmax(0,1fr));gap:3px 7px}#fishTabs .specimen{height:clamp(29px,8.3vw,38px);min-height:0}#fishTabs .specimen svg{max-height:30px}}
+@media (max-width:570px){#fishTabs{grid-template-columns:repeat(7,minmax(0,1fr));gap:3px 5px}#fishTabs .specimen{height:clamp(29px,8.3vw,38px);min-height:0}#fishTabs .specimen svg{max-height:30px}}
 @media (max-height:460px) and (orientation:landscape){#fishTrait{display:none}#fishTabs{gap:2px}}
 @media (pointer:coarse){#combatHud{bottom:calc(max(20px,env(safe-area-inset-bottom)) + clamp(96px,min(29vw,29vh),144px) + 90px)}}
 

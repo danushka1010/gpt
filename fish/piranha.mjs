@@ -1,3 +1,4 @@
+import {coatMealPlane} from "./wildlife-kit.mjs?v=36";
 // Pygocentrus nattereri: original procedural model; not a scan.
 // Reference: Smithsonian National Zoo · red-bellied piranha; Schartl et
 // al., Genome Biol. Evol. 2019 fig. 1. Its presence in the reef is fiction.
@@ -49,7 +50,7 @@ function shell(z,t,lower,sect=spline(shape,z)){
   return [x,y,z-(lower?0:.0048*tip)];
 }
 const hinge=z=>ease(jawStart,.405,z);
-function atlas(T,small){
+function atlas(T,small,playable=false){
   const positions=[],pigment=[],ink=[],rig=[],indices=[],joins=[];
   function put(v,col=WHITE,k=0,u=0,w=0,a=0,jaw=0,fan=0,gill=0){
     positions.push(...v);pigment.push(...col);ink.push(k,u,w,a);rig.push(jaw,fan,gill);
@@ -131,6 +132,38 @@ function atlas(T,small){
       const c=low?color([.113,.036,.026],[.198,.064,.032],t):color([.030,.038,.037],[.089,.034,.023],t);
       return {p,r:.0002+(.0036+.00155*Number(low))*t**.72,c,jaw:low?hinge(z):0};
     });
+    if(playable)seam(small?24:42,5,u=>{
+      const {p,z}=lip(u,low),f=sin(PI*u),s=low?1:-1;
+      p[0]*=.95;p[1]+=s*(.003+.0033*f);p[2]-=.007+.0049*f;
+      return {p,r:.0007+.0027*f,c:color([.064,.025,.022],[.097,.031,.026],f),jaw:low?hinge(z):0};
+    });
+    if(playable){
+      // Sharpened enamel crowns taper to an off-centre edge rather than
+      // looking like pegs. Broad roots sit flush inside the firm gum.
+      const n=small?11:17,step=.754/(n-.57);
+      for(let i=0;i<n;i++){
+        const u=.12+(i+(low?.52:.19))*step,{p,z}=lip(u,low);
+        const a=lip(u-step*.38,low).p,b=lip(u+step*.38,low).p;
+        const len=hypot(b[0]-a[0],b[2]-a[2]),dx=(b[0]-a[0])/(len||1),dz=(b[2]-a[2])/(len||1);
+        const tangent=[dx,0,dz],normal=[-dz,0,dx],front=1-abs(2*u-1),sgn=low?1:-1;
+        if(normal[2]>0){normal[0]*=-1;normal[2]*=-1;}
+        const width=max(.0033,len*.49),height=(low?.0227:.0189)*(.67+.33*front)*(1+.08*sin(i*2.41+(low?.4:0)));
+        const sharp=[.95,.81,.586,.365,.128,.013];
+        const zRoot=z-.0065-.0034*front;
+        const pivot=[p[0]*.962,p[1]+sgn*.00215,zRoot];
+        grid(4,small?3:5,(u,t,k,j)=>{
+          const theta=u*TAU,w=sharp[small?[0,2,4,5][j]:j];
+          const y=t*height*sgn,side=cos(theta),inset=sin(theta);
+          // Sharp convex outer face, concave blade towards the throat.
+          const fluting=small?0:((j&1)?.0012:0)*t*(1-t);
+          const cut=side*(width*w+fluting)-.255*width*t*t;
+          const h=inset*(.0011+(.0051+.0021*front)*(1-t)*w)+.0035*t*(2-t);
+          const xyz=[pivot[0]+cut*tangent[0]+h*normal[0],pivot[1]+y,pivot[2]+cut*tangent[2]+h*normal[2]];
+          const pigment=color([.364,.302,.221],[.816,.794,.668],ease(.024,.81,t));
+          put(xyz,pigment,5,u,t,low?1:0,low?hinge(z):0);
+        },true,low);
+      }
+    }else{
     // Small interlocking cusps, hidden behind both lips at rest.
     const n=small?9:15;
     for(let a=0;a<n;a++){
@@ -144,6 +177,8 @@ function atlas(T,small){
       for(const [i,v] of corners.entries())put(v,i===2?[.66,.649,.53]:[.359,.31,.235],5,0,0,0,low?hinge(z):0);
       indices.push(j,j+1,j+2,j,j+2,j+3,j+1,j+3,j+2,j,j+3,j+1);
     }
+    }
+
   }
 
   for(const s of [-1,1]){
@@ -159,7 +194,8 @@ function atlas(T,small){
       [.55,.492,[.012,.009,.012]],[.41,.523,[.004,.006,.008]],[0,.548,[.003,.004,.006]]];
     grid(small?12:28,rings.length-1,(t,v,i,j)=>{
       const [r,h,colour]=rings[j],u=r*cos(TAU*t),b=r*sin(TAU*t),R=.0265;
-      const q=[p[0]+s*R*(h-.29*u-.14*b),p[1]+R*(b+.13*h),p[2]+R*(u+.29*h)];
+      const fit=playable?.0114*ease(.972,1.55,r):0;
+      const q=[p[0]+s*(R*(h-.29*u-.14*b)-fit),p[1]+R*(b+.13*h),p[2]+R*(u+.29*h)];
       put(q,colour,3,u,b,0);
     },true,s>0);
     if(!small){
@@ -222,6 +258,25 @@ function atlas(T,small){
     v.fromBufferAttribute(norm,a).add(w.fromBufferAttribute(norm,b)).normalize();
     norm.setXYZ(a,v.x,v.y,v.z);norm.setXYZ(b,v.x,v.y,v.z);
   }
+  if(playable){
+    const base=g.attributes.position,land=base.clone(),tag=g.attributes.piraRig;
+    for(let j=0;j<land.count;j++){
+      const x=base.getX(j),y=base.getY(j),z=base.getZ(j),s=x<0?-1:1;
+      const wing=ease(.05,.92,abs(tag.getY(j)));
+      const fold=wing*max(0,abs(x)-.052);
+      const tail=ease(-.205,-.521,z),drape=.071*tail*(.83+.17*cos(y*8.3));
+      land.setXYZ(j,x-s*fold*(x>0?.84:.65)+drape,y+.025*wing*wing,z-fold*.55);
+    }
+    const temp=new T.BufferGeometry();
+    temp.setAttribute('position',land);temp.setIndex(g.index);temp.computeVertexNormals();
+    const normal=temp.attributes.normal;
+    for(const [a,b] of joins){
+      v.fromBufferAttribute(normal,a).add(w.fromBufferAttribute(normal,b)).normalize();
+      normal.setXYZ(a,v.x,v.y,v.z);normal.setXYZ(b,v.x,v.y,v.z);
+    }
+    g.setAttribute('aSandPosition',land);g.setAttribute('piraSandNormal',normal);
+    temp.dispose();
+  }
   g.computeBoundingBox();g.boundingSphere=new T.Sphere(new T.Vector3(),.65);
   return g;
 }
@@ -276,6 +331,52 @@ const deform=`
     vPiraWorld=(modelMatrix*vec4(transformed,1.)).xyz;
   #endif
 `;
+const playerHeader=`
+  uniform vec4 uPiraBones[17];
+  uniform vec4 uPiraLive;  // opercular pulse, thrust, air, throat squeeze
+  uniform vec4 uPiraFan;   // wing sweep, lift, roll and phase
+  uniform float uPiraGround;
+  attribute vec3 aSandPosition,piraSandNormal;
+`;
+const playerBend=`
+  #include <beginnormal_vertex>
+  vec4 piPose=uPiraPose;
+  float piWing=abs(piraRig.y);
+  float piJointPos=mix(position.z,.161,piWing*.78);
+  float piJoint=clamp((piJointPos+.55)*(16./1.022),0.,15.99999);
+  int piIndex=int(piJoint);
+  vec4 piBone=mix(uPiraBones[piIndex],uPiraBones[piIndex+1],fract(piJoint));
+  float piYaw=piBone.w;
+  float piJaw=piPose.y*.745*piraRig.x;
+  float piS=sin(piYaw),piC=cos(piYaw),piJS=sin(piJaw),piJC=cos(piJaw);
+  mat3 piSpine=mat3(piC,0.,-piS,0.,1.,0.,piS,0.,piC);
+  mat3 piMandible=mat3(1.,0.,0.,0.,piJC,piJS,0.,-piJS,piJC);
+  objectNormal=normalize(mix(piSpine* piMandible*objectNormal,piraSandNormal,uPiraGround));
+`;
+const playerSkin=`
+  #include <begin_vertex>
+  vPiraInk=piraInk;vPiraPose=piPose;vPiraRest=position;
+  vec3 piPivot=vec3(0.,-.080,.303);
+  transformed=piPivot+piMandible*(transformed-piPivot);
+  float face=smoothstep(.337,.467,position.z)*(1.-min(1.,1.31*piraRig.x));
+  float opening=face*pow(max(0.,piPose.y),.81);
+  transformed.y+=.026*opening;
+  transformed.z+=.018*opening;
+  transformed.x*=1.+piraRig.z*(.026*uPiraLive.x+.018*piPose.y);
+  float throat=exp(-pow((position.z-.189)*8.3,2.))*smoothstep(.053,.162,-position.y);
+  transformed.y+=.013*uPiraLive.w*throat;
+  transformed.x+=piraRig.y*uPiraFan.x;
+  transformed.y+=piWing*uPiraFan.y+piraRig.y*uPiraFan.z;
+  transformed.z-=piWing*uPiraFan.w;
+  transformed=vec3(0.,0.,piJointPos)+piBone.xyz+piSpine*(transformed-vec3(0.,0.,piJointPos));
+  // Lower pectoral folds backwards. The unsupported tail and opposite
+  // side settle separately onto a single interleaved silhouette.
+  vec3 resting=aSandPosition;
+  resting.x-=.006*piraRig.z*uPiraLive.x*smoothstep(.015,.075,aSandPosition.x);
+  transformed=mix(transformed,resting,uPiraGround);
+  vPiraWorld=(modelMatrix*vec4(transformed,1.)).xyz;
+`;
+
 const helpers=`
   float piraBell(float x){return exp(-x*x);}
   vec2 piraHash(vec2 p){
@@ -377,8 +478,13 @@ const wetHide=`
     piGloss=mix(.178,.402,smoothstep(.59,1.19,r));
   }else if(piPart>4.5&&piPart<5.5){
     // Occlude the teeth until the jaws have actually parted.
-    if(vPiraPose.y<.215)discard;
-    piGloss=.29;
+    #ifdef PIRA_PLAYABLE
+      if(vPiraPose.y<.159)discard;
+      piGloss=.285-.060*vPiraInk.z;piReflect=.19+.23*vPiraInk.z;
+    #else
+      if(vPiraPose.y<.215)discard;
+      piGloss=.29;
+    #endif
   }else if(piPart>5.5){
     float folds=piraBell(fract(vPiraInk.y*17.)-.5);
     diffuseColor.rgb*=.61+.50*folds;
@@ -423,24 +529,27 @@ function lease(T){
     noise.name='Pygocentrus · enamel, collagen and tissue';
     noise.wrapS=noise.wrapT=T.RepeatWrapping;noise.generateMipmaps=true;
     noise.minFilter=T.LinearMipmapLinearFilter;noise.magFilter=T.LinearFilter;noise.needsUpdate=true;
-    lib={noise,hero:atlas(T,false),school:atlas(T,true),refs:0};stores.set(T,lib);
+    lib={noise,hero:null,school:null,player:null,playerSmall:null,refs:0};stores.set(T,lib);
   }
   lib.refs++;
   return {lib,release(){
-    if(!--lib.refs){lib.noise.dispose();lib.hero.dispose();lib.school.dispose();stores.delete(T);}
+    if(!--lib.refs){lib.noise.dispose();for(const name of ['hero','school','player','playerSmall'])lib[name]?.dispose();stores.delete(T);}
   }};
 }
-function skin(T,lib,small=false){
+function skin(T,lib,small=false,player=null){
   const phase={value:new T.Vector4(.1,0,1,.5)},time={value:0},grain={value:lib.noise};
   const mat=new T.MeshStandardMaterial({side:T.DoubleSide,transparent:true,depthWrite:true,
     roughness:.42,metalness:.015,vertexColors:true});
   mat.forceSinglePass=true;
   mat.name='Pygocentrus · silver scales and wet fins';
-  mat.customProgramCacheKey=()=>small?'piranha-school-v35':'piranha-near-v35';
+  mat.customProgramCacheKey=()=>player?(small?'piranha-player-lite-v37':'piranha-player-v37'):(small?'piranha-school-v35':'piranha-near-v35');
   mat.onBeforeCompile=(s)=>{
     Object.assign(s.uniforms,{uPiraPose:phase,uPiraTime:time,uPiraGrain:grain});
-    s.vertexShader=vertex+s.vertexShader.replace('#include <beginnormal_vertex>',bend).replace('#include <begin_vertex>',deform);
-    s.fragmentShader=(small?'#define PIRA_SCHOOL 1\n':'')+vary+helpers+'uniform sampler2D uPiraGrain;\nuniform float uPiraTime;\n'+
+    if(player)Object.assign(s.uniforms,player);
+    s.vertexShader=vertex+(player?playerHeader:'')+s.vertexShader
+      .replace('#include <beginnormal_vertex>',player?playerBend:bend)
+      .replace('#include <begin_vertex>',player?playerSkin:deform);
+    s.fragmentShader=(player?'#define PIRA_PLAYABLE 1\n':'')+(small?'#define PIRA_SCHOOL 1\n':'')+vary+helpers+'uniform sampler2D uPiraGrain;\nuniform float uPiraTime;\n'+
       s.fragmentShader.replace('#include <map_fragment>',wetHide)
         .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(piGloss,.14,.78);')
         .replace('#include <normal_fragment_maps>',normal).replace('#include <opaque_fragment>',light);
@@ -448,23 +557,99 @@ function skin(T,lib,small=false){
   return {mat,phase,time};
 }
 
-// High detail model for independent display or a close-test camera.
-// No use of the playable-species enum: schools live in Evolution only.
+// Runtime player/distant actor. The triangles are immutable and shared;
+// pose, bites, damage, meal cut plane and orientation are per-instance.
+let swimmerSerial=0;
+const PLAYER_STEP=1.022/16, PLAYER_FRONT=.472, PLAYER_START=-.55;
 export function makePiranha(T,{school=false}={}){
-  const {lib,release}=lease(T),{mat,phase,time}=skin(T,lib,school);
+  const {lib,release}=lease(T),asset=school?'playerSmall':'player';
+  const geometry=lib[asset]??=atlas(T,school,true);
+  const parts=geometry.attributes,bones=Array.from({length:17},()=>new T.Vector4());
+  const live=new T.Vector4(),fan=new T.Vector4(),ground={value:0};
+  const {mat,phase,time}=skin(T,lib,school,{
+    uPiraBones:{value:bones},uPiraLive:{value:live},uPiraFan:{value:fan},uPiraGround:ground
+  });
   const root=new T.Group();root.name='Краснобрюхая пиранья';root.rotation.order='YXZ';
-  const mesh=new T.Mesh(school?lib.school:lib.hero,mat);
-  mesh.name='Body';mesh.renderOrder=2;mesh.scale.setScalar(LENGTH);root.add(mesh);
-  let s=.412,drive=0,gape=0,dead=false;
+  const mesh=new T.Mesh(geometry,mat);
+  mesh.name='Body';mesh.renderOrder=2;
+  const b=geometry.boundingBox,scale=.3100/(b.max.z-b.min.z);
+  mesh.scale.setScalar(scale);root.add(mesh);
+  // The renderer's material still participates in existing combat and
+  // feeding cuts. Rest mouth coordinates are usable without a GPU read.
+  const showUntilMouth=coatMealPlane(T,mat,'vPiraWorld');
+  const mouth=new T.Vector3(0,-.017,b.max.z*.992).multiplyScalar(scale);
+  root.userData.mouth=mouth;
+  let p=(swimmerSerial++*.61803398875%1)*TAU,drive=0,gape=0,steer=0,pitch=0,air=0,cough=0,dead=false,posed=null;
   function update(dt,speed,t,opt={}){
-    dt=clamp(dt,0,.12);
-    drive=mix(drive,clamp(abs(speed)/4),1-exp(-dt*8.1));
-    gape=mix(gape,clamp(opt.bite||0),1-exp(-dt*39));
-    s=(s+dt*TAU*(1.21+3.45*drive))%(TAU*100);
-    time.value=Number.isFinite(t)?t:0;phase.value.set(s,gape,1,.55);
+    dt=clamp(Number.isFinite(dt)?dt:0,0,.17);
+    t=Number.isFinite(t)?t:0;
+    const damp=rate=>1-exp(-rate*dt),aim=clamp((opt.turn||0)*.75,-1,1);
+    const want=opt.menu?.13:clamp((abs(speed||0)-.42)/7.7);
+    drive=mix(drive,want,damp(8.5));steer=mix(steer,aim,damp(10.2));
+    pitch=mix(pitch,clamp(opt.pitch||0,-1,1),damp(8.9));
+    air=mix(air,opt.outOfWater?1:0,damp(10.8));
+    const rest=typeof opt.grounded==='number'?clamp(opt.grounded):opt.grounded?1:0;
+    ground.value=typeof opt.grounded==='number'?rest:mix(ground.value,rest,damp(rest?22:16));
+    if(abs(ground.value-rest)<.0006)ground.value=rest;
+    const depth=1-ground.value;
+    const request=clamp(opt.bite||0),viseme=request<.012?0:request**.77;
+    // Open quickly, then close like a snap instead of trailing a long
+    // interpolation. Raised chin, flared opercula and tucked fins are
+    // coordinated with the same jaw envelope. No facial gore.
+    gape=mix(gape,viseme*depth,damp(viseme>gape?38:54));
+    if(gape<.008&&request===0)gape=0;
+    cough=mix(cough,clamp(opt.throat||0)*depth,damp(31));
+    p=(p+dt*TAU*(1.29+2.98*drive**.77+.86*gape)*(1-.64*air))%(TAU*100);
+    const qa=.070+.463*drive**.60+.168*gape;
+    for(let i=0;i<17;i++){
+      const z=PLAYER_START+PLAYER_STEP*i;
+      const s=clamp((.183-z)/.733),tip=ease(.47,.98,s);
+      const u=p-4.11*s-1.73*tip;
+      const stroke=sin(u)+.16*sin(2*u-.43);
+      const twirl=sin(p*.51-2.9*s);
+      const yaw=qa*s*s*stroke*(1-.64*air)-.72*steer*s*s+.046*twirl*s*(1-tip);
+      const y=(.029*twirl+.059*pitch-.012*gape)*s*s;
+      const b=bones[i];
+      if(!i){b.set(0,y,0,yaw);continue;}
+      const last=bones[i-1],average=(last.w+yaw)*.5,d=Math.sqrt(max(0,PLAYER_STEP*PLAYER_STEP-(last.y-y)**2));
+      b.set(last.x+d*sin(average),y,last.z+d*cos(average)-PLAYER_STEP,yaw);
+    }
+    const centre=bones[9],x=centre.x,y=centre.y,z=centre.z;
+    for(const bone of bones){bone.x-=x;bone.y-=y;bone.z-=z;}
+    const breath=.53+.47*sin(t*3.01+.20*sin(t*1.29));
+    live.set(breath,drive,air,cough);
+    const flutter=(sin(p*.71-.43)+.135*sin(p*1.39))*depth;
+    fan.set(.018*flutter-.037*drive-.027*gape-.026*air,
+      .023*cos(p*.71-.81)*depth-.017*pitch,
+      .021*steer,.013+.028*drive+.022*gape);
+    phase.value.set(p,gape+.0105*breath*depth,1,.55);time.value=t%450;
   }
-  return {root,update,dispose(){
-    if(dead)return;dead=true;root.removeFromParent();root.clear();mat.dispose();release();
+  // Exactly the same hinge and flex equations as the vertex shader.
+  // No CPU skinning during frames; only a close bite query uses them.
+  mesh.userData.poseForBite=()=>{
+    const src=parts.position.array,weights=parts.piraRig.array,rest=parts.aSandPosition.array;
+    const out=posed??=new Float32Array(src.length),d=ground.value;
+    for(let j=0;j<src.length;j+=3){
+      const x=src[j],y=src[j+1],z=src[j+2],w=weights[j],s=weights[j+1],g=weights[j+2],wing=abs(s);
+      const shoulder=mix(z,.161,wing*.78);
+      const k=clamp((shoulder+.55)*16/1.022,0,15.99999),i=k|0,t=k-i,a=bones[i],b=bones[i+1];
+      const theta=mix(a.w,b.w,t),c=cos(theta),v=sin(theta);
+      const jaw=phase.value.y*.745*w,cj=cos(jaw),sj=sin(jaw);
+      const open=ease(.337,.467,z)*(1-min(1.,1.31*w))*max(0,phase.value.y)**.81;
+      const throat=bell((z-.189)*8.3)*ease(.053,.162,-y);
+      const X=x*(1+g*(.026*live.x+.018*phase.value.y))+s*fan.x;
+      const Y=-.080+cj*(y+.080)-sj*(z-.303)+.026*open+
+        .013*live.w*throat+wing*fan.y+s*fan.z;
+      const Z=.303+sj*(y+.080)+cj*(z-.303)+.018*open-wing*fan.w-shoulder;
+      out[j]=mix(mix(a.x,b.x,t)+c*X+v*Z,rest[j]-.006*g*live.x*ease(.015,.075,rest[j]),d);
+      out[j+1]=mix(mix(a.y,b.y,t)+Y,rest[j+1],d);
+      out[j+2]=mix(mix(a.z,b.z,t)+shoulder+c*Z-v*X,rest[j+2],d);
+    }
+    return out;
+  };
+  update(0,0,0);
+  return {root,update,showUntilMouth,dispose(){
+    if(dead)return;dead=true;root.removeFromParent();root.clear();mat.dispose();release();posed=null;
   }};
 }
 
@@ -488,7 +673,7 @@ function members(seed){
   });
 }
 function renderBatch(T,lib,scene,small,capacity){
-  const geometry=(small?lib.school:lib.hero).clone(),{mat,time}=skin(T,lib,small);
+  const asset=small?'school':'hero',geometry=(lib[asset]??=atlas(T,small)).clone(),{mat,time}=skin(T,lib,small);
   const values=new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
   geometry.setAttribute('piraPose',values);
   const mesh=new T.InstancedMesh(geometry,mat,capacity);

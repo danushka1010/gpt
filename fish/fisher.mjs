@@ -1,4 +1,4 @@
-import {fishRigScale} from "./fish.mjs?v=36";
+import {fishRigScale} from "./fish.mjs?v=37";
 // V19 · Working skiff and an overloaded deck. All dimensions are in metres. Boat-local +X is the bow,
 // +Z faces the fish. Only instantiated for this lobby event, then reused.
 const {PI, sin, cos, min, max, sqrt, abs, exp, atan2}=Math;
@@ -824,7 +824,8 @@ const profiles=[
   [2,2.73,-.12,.498,.259,.46,1.21,2.12,.70],
   [4.37,5.47,-.053,.88,.44,1.08,2.54,4.03,1],
   [.86,1.6,-.13,.21,.171,.336,.95,1.57,.36,.56],
-  [1.125,1.125,-1.39,.102,.097,.30,.96,1.42,.075]
+  [1.125,1.125,-1.39,.102,.097,.30,.96,1.42,.075],
+  [.145,.165,-1.44,.045,.064,.24,.76,1.42,.006]
 ].map(([nose,tail,bank,keel,crown,deckZ,reach,beam,mass,overhang],id)=>{
   const k=fishRigScale(id);
   return {nose:nose*k,tail:tail*k,bank,keel:keel*k,crown:crown*k,deckZ,reach,beam,mass:mass*k**3,overhang:overhang===undefined?undefined:overhang*k};

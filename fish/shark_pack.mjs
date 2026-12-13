@@ -1,6 +1,6 @@
 // A short, seeded lobby encounter. Both clients run the choreography against
 // their displayed fish. Only the target's game applies any damage.
-import {makeFish} from './fish.mjs?v=36';
+import {makeFish} from './fish.mjs?v=37';
 
 const {sin,cos,min,max,atan2,hypot,abs,PI,exp}=Math;
 const clamp=(x,l=0,h=1)=>max(l,min(h,x));
@@ -9,7 +9,7 @@ const phase=x=>atan2(sin(x),cos(x));
 const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z);
 // Offsets of the solid trunk, excluding the flexible tail lobes.
 // [nose, tail, contact radius] in metres, +Z facing forward.
-const trunks={4:[1.24,.65,.43],8:[1.44,1.1,.65],9:[2.52,1.84,.88],11:[1.02,.69,.112]};
+const trunks={4:[1.24,.65,.43],8:[1.44,1.1,.65],9:[2.52,1.84,.88],11:[1.02,.69,.112],12:[.117,.08,.045]};
 const offsets=[0,.34,-.34,.66,-.66,1.12,-1.12,1.66,-1.66,2.22,-2.22,PI];
 
 export function makeSharkPack(T,scene,reef){

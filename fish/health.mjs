@@ -1,8 +1,8 @@
 // Species caps refer to the actual, playable life pool, not a percentage.
 export const SPECIES_HP = Object.freeze([
-  55, 65, 72, 60, 160, 112, 96, 50, 220, 300, 125, 140, 260
+  55, 65, 72, 60, 160, 112, 96, 50, 220, 300, 125, 140, 78, 260
   // clown, blue tang, lionfish, idol, reef shark, ray, parrotfish, boxfish,
-  // mako, whale shark, sailfish, electric eel, wild great white
+  // mako, whale shark, sailfish, electric eel, piranha, wild great white
 ]);
 export const HIDE_HP = 100;
 export function maxHealthFor(species) {

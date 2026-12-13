@@ -1,4 +1,4 @@
-import {fishRigScale} from "./fish.mjs?v=36";
+import {fishRigScale} from "./fish.mjs?v=37";
 // Solid core in local metres [forward +Z, coral radius, floor clearance,
 // lateral offset, up]. This is a movement envelope, NOT bite or camera range.
 // Keep the head and trunk; the animated tail, fins, ray wings, sail and bill
@@ -19,6 +19,8 @@ const profiles=[
   // Electric eel: the rear half tapers quickly. The long ribbon brushes
   // coral without becoming a broad invisible fin-shaped collider.
   [[-.73,.031,.045],[-.54,.042,.055],[-.34,.048,.061],[-.13,.055,.068],[.09,.062,.074],[.30,.069,.078],[.51,.075,.085],[.72,.079,.092],[.91,.074,.081],[1.06,.046,.056]],
+  // Piranha: narrow, centimetre-scale core, with breathing room around fins.
+  [[-.091,.012,.025],[-.054,.019,.049],[-.012,.023,.060],[.037,.026,.067],[.082,.023,.050],[.113,.019,.028],[.133,.011,.018]],
 ];
 for(const sign of [-1,1]){
   for(const z of [-.1,.45,.94])profiles[8].push([z,.09,.14,sign*.18]);

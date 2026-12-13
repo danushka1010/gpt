@@ -1,16 +1,23 @@
 // Short, close-contact animation for the public ocean. Distances are metres
 // after mesh + growth scale. Gameplay authority still belongs to the relay.
 export const STRIKE_TIME=.475, RELEASE_AT=.738, SWALLOW_TIME=.865;
-export const EEL=11;
+export const EEL=11,PIRANHA=12;
+// Fast hinge excursion, then a clean snap and a short recovery.
+export function piranhaSnap(age){
+  if(age<0||age>.228)return 0;
+  const open=easeFeed(0,.066,age),snap=1-clampFeed((age-.089)/.137);
+  return open*snap*snap;
+}
 export const clampFeed=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
 export function easeFeed(a,b,x){
   const k=clampFeed((x-a)/(b-a));
   return k*k*(3-2*k);
 }
-export const strokeReach=length=>clampFeed(.94*length+.155,.26,1.18);
+export const strokeReach=(length,species)=>species===PIRANHA?clampFeed(.62*length+.076,.24,.82):clampFeed(.94*length+.155,.26,1.18);
 export const preyRadius=(length,huntLength)=>clampFeed(.24*length+.034*huntLength+.026,.055,.253);
 
-export function strikeGape(age,contactAge){
+export function strikeGape(age,contactAge,species){
+  if(species===PIRANHA)return contactAge===undefined?.96*easeFeed(.012,.077,age):.91-.72*easeFeed(0,.087,contactAge);
   // Open on approach. Hold the prey in the jaw while the server confirms
   // the first claim. Returning from an unsuccessful bite settles softly.
   if(contactAge!==undefined)

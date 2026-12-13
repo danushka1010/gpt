@@ -1,4 +1,4 @@
-import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=36";
+import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=37";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
 
 // Hand-drawn profile plates follow the mesh order in fish.mjs.
@@ -84,10 +84,19 @@ const species = [
     <path fill="none" stroke="#dfa970" stroke-width="1.6" stroke-dasharray="1.4 3" stroke-linecap="round" d="M34 36Q56 28 69 23L80 21"/>
     <path fill="#b88359" stroke="#3e3330" stroke-width="1.3" d="M78 25Q69 21 66 28Q71 33 78 25Z"/>
     <path fill="none" stroke="#4d3833" stroke-width="1.2" d="M86 26Q91 28 97 25"/>
-    <circle cx="88" cy="21.8" r="2.35" fill="#181718" stroke="#d1ad76" stroke-width=".95"/><circle cx="88.6" cy="21.2" r=".74" fill="white"/>`]
+    <circle cx="88" cy="21.8" r="2.35" fill="#181718" stroke="#d1ad76" stroke-width=".95"/><circle cx="88.6" cy="21.2" r=".74" fill="white"/>`],
+  ["Краснобрюхая пиранья","Pygocentrus nattereri",`
+    <path fill="#5d6e6c" stroke="#283c42" stroke-width="1.35" d="M25 30L9 14 13 29 8 46 26 36M41 13L53 5 61 17M42 42L61 53 71 38"/>
+    <path fill="url(#prism12)" stroke="#435d5e" stroke-width="1.8" d="M21 29Q31 13 48 13Q63 10 72 19Q78 22 82 30L78 35Q75 42 65 46Q54 49 43 45Q30 42 21 35Z"/>
+    <path fill="#d65536" opacity=".94" d="M34 35Q50 43 64 37L80 34 77 40Q73 46 65 46Q47 53 34 40Z"/>
+    <path stroke="#c1c7a0" stroke-width="1.6" stroke-dasharray=".9 2.3" stroke-linecap="round" fill="none" d="M31 27Q51 20 64 23M32 31Q45 26 63 28M39 36Q53 33 64 32"/>
+    <path fill="#442e2c" d="M68 31Q75 30 82 30L79 37Q73 36 67 34Z"/>
+    <path fill="#fff1c9" d="M71 31h2.5l-1 2.5zM75 31h2.4l-1.2 2.8zM78.6 30.5h2.2l-1.1 3z"/>
+    <path d="M59 21q-5 8-.7 14" fill="none" stroke="#4b584d" stroke-width="1.5"/>
+    <circle cx="70.5" cy="24.4" r="3.1" stroke="#e5ad63" stroke-width="1.2" fill="#211e21"/><circle cx="71.3" cy="23.6" r=".67" fill="#fff8dd"/>`]
 ];
-const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"],["#3c6574","#789e9f"],["#174578","#449ac4"],["#363230","#9f7e57"]];
-const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Быстрая охотница","Питается планктоном","Самый быстрый · складывает парус","Разряд до 3 м · перезарядка 2,8 с"];
+const colors=[["#ffad47","#fa611b"],["#54c9ff","#304ad2"],["#ef7844","#8f2d24"],["#fff76c","#f9b133"],["#638795","#c8dadc"],["#c6a778","#6e776a"],["#52d49f","#2380ad"],["#fff173","#eab535"],["#27395d","#759fba"],["#3c6574","#789e9f"],["#174578","#449ac4"],["#363230","#9f7e57"],["#98bbb9","#ce5237"]];
+const traits=["Манёвренный пловец","Быстрый рывок","Плавно парит на месте","Лёгкий разворот","Сильный укус","Плывёт взмахами крыльев","Обгрызает каменистый риф","Обгрызает риф","Быстрая охотница","Питается планктоном","Самый быстрый · складывает парус","Разряд до 3 м · перезарядка 2,8 с","Острые зубы · короткий быстрый укус"];
 const $=id=>document.getElementById(id);
 const setText=(id,value)=>{
   if(value===undefined || value===null) return;

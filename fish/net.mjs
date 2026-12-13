@@ -1,4 +1,4 @@
-import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=36";
+import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=37";
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/room";
 const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, MAKO_TAG=0xf00000, WHALE_TAG=0xc00000, SAIL_TAG=0xb00000, ACTION_MASK=15;
@@ -99,7 +99,8 @@ function decode(v){
     !Array.isArray(v.p)||v.p.length!==3||!v.p.every(a=>valid(a,-64,64))||
     !valid(v.y,-10,10)||!valid(v.g,1,2)||!valid(v.s,0,16)||typeof v.a!=="boolean")return null;
   // One additional model without changing the relay's accepted pose shape.
-  const stamp=parseInt(v.l[1].slice(1),16),tag=stamp>>>20,extended=tag>=6&&tag<=10;
+  const stamp=parseInt(v.l[1].slice(1),16),tag=stamp>>>20,extended=(tag>=6&&tag<=10)||(REEF_BUILD>=37&&tag===5);
+  const piranha=REEF_BUILD>=37&&tag===5;
   const eel=tag===13||tag===6;
   const mako=tag===(MAKO_TAG>>>20)||tag===9,whale=tag===(WHALE_TAG>>>20)||tag===8,sail=tag===(SAIL_TAG>>>20)||tag===7;
   const withActions=tag===(TIME_TAG>>>20)||extended||mako||whale||sail||eel,sectorized=withActions;
@@ -111,7 +112,7 @@ function decode(v){
     pp[0]+=((packed>>>12)-SECTOR_BIAS)*SECTOR_SIZE;
     pp[2]+=((packed&4095)-SECTOR_BIAS)*SECTOR_SIZE;
   }
-  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:extended?v.s*3.25:sail?v.s/.60:whale?v.s*1.25:v.s,extended,species:eel?11:sail?10:whale?9:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
+  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:extended?v.s*3.25:sail?v.s/.60:whale?v.s*1.25:v.s,extended,species:piranha?12:eel?11:sail?10:whale?9:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
     stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3,growth:noteGrowth(meta),powers:notePowers(meta),...lifeFrom(meta)};
 }
 function encode(x,clock,m=null){
@@ -125,8 +126,9 @@ function encode(x,clock,m=null){
   const actions=(x.stir?1:0)|(x.bite?2:0)|((x.biteSeq&3)<<2);
   const basic=x.species===10?.60:x.species===9?.8:1;
   const standard=x.species===10?25.7:x.species===9?16.2:x.species===8?15.7:x.species===4?14.1:11.2;
-  const fast=x.speed>standard||x.speed*basic>16;
-  const tag=fast?(x.species===11?6:x.species===10?7:x.species===9?8:x.species===8?9:10)<<20
+  const piranha=REEF_BUILD>=37&&x.species===12;
+  const fast=piranha||x.speed>standard||x.speed*basic>16;
+  const tag=fast?(piranha?5:x.species===11?6:x.species===10?7:x.species===9?8:x.species===8?9:10)<<20
        :(x.species===11?0xd00000:x.species===10?SAIL_TAG:x.species===9?WHALE_TAG:x.species===8?MAKO_TAG:TIME_TAG);
   const v={k:"pose",p:local.map(n=>Math.round((n/WORLD_SCALE)*100)/100),y:unitAngle(x.yaw),g:1.5+bound(x.pitch,-Math.PI/2,Math.PI/2)/Math.PI,
     // Reuse the established 0–16 speed field, reserving new pose tags for bursts.
@@ -140,7 +142,7 @@ function monotoneTangent(left,right,lms,rms){
   const w1=2*rms+lms,w2=rms+2*lms;
   return (w1+w2)/(w1/left+w2/right);
 }
-const swimmerPace=m=>m.species===10?25.7:m.species===9?16.2:m.species===8?15.7:m.species===4?14.1:11.2;
+const swimmerPace=m=>m.species===12?8.65:m.species===10?25.7:m.species===9?16.2:m.species===8?15.7:m.species===4?14.1:11.2;
 export class SwimmerTimeline {
   constructor(){
     this.goal=[0,0,0];this.heading=[0,0,0];
@@ -732,7 +734,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
         if(a){
           a.growth=confirmedSize(v.scale?.peer);
           if(a.powers)a.powers.size=a.growth;
-          if(Number.isInteger(v.peerSpecies)&&v.peerSpecies>=0&&v.peerSpecies<=11)a.species=v.peerSpecies;
+          if(Number.isInteger(v.peerSpecies)&&v.peerSpecies>=0&&v.peerSpecies<=(REEF_BUILD>=37?12:11))a.species=v.peerSpecies;
         }
         if(a&&(`${a.tick}/${a.active}`!==lastTick)){
           lastTick=`${a.tick}/${a.active}`;

@@ -1,15 +1,15 @@
-import {createPiranhaNight} from "./piranha.mjs?v=35";
+import {createPiranhaNight} from "./piranha.mjs?v=37";
 import {wildHealth,wildStrike} from "./wildlife-kit.mjs?v=36";
-import {avatarId,healthOf,strikeAck,hurtEvent,untilLocal,TRUNK_WIDTH,hitRadius,hitKey} from "./pvp.mjs?v=35";
-import {EEL,STRIKE_TIME,RELEASE_AT,SWALLOW_TIME,strokeReach,preyRadius,strikeGape,swallowGape,throatPose,easeFeed} from "./feed-animation.mjs?v=33";
+import {avatarId,healthOf,strikeAck,hurtEvent,untilLocal,TRUNK_WIDTH,hitRadius,hitKey} from "./pvp.mjs?v=37";
+import {EEL,PIRANHA,piranhaSnap,STRIKE_TIME,RELEASE_AT,SWALLOW_TIME,strokeReach,preyRadius,strikeGape,swallowGape,throatPose,easeFeed} from "./feed-animation.mjs?v=37";
 import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=32";
-import {REEF_BUILD} from "./build.mjs?v=36";
-import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=35";
+import {REEF_BUILD} from "./build.mjs?v=37";
+import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=37";
 
 // One public ocean, independent of invite-code sessions. The service owns
 // the roster, the catch ledger and the player's stage; none are saved here.
 const ENDPOINT="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/evolve";
-const STAGES=[7,0,3,1,2,11,6,5,10,4,8,9];
+const STAGES=REEF_BUILD>=37?[7,0,3,1,2,PIRANHA,11,6,5,10,4,8,9]:[7,0,3,1,2,11,6,5,10,4,8,9];
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 const unit=n=>Math.atan2(Math.sin(n),Math.cos(n));
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -17,7 +17,7 @@ const damp=(k,dt)=>1-Math.exp(-k*dt);
 const validPoint=r=>r&&[r.x,r.y,r.z].every(Number.isFinite)&&
   Math.abs(r.x)<=1000000&&Math.abs(r.z)<=1000000&&Math.abs(r.y)<=320;
 const validFish=r=>validPoint(r)&&Number.isInteger(r.species)&&r.species>=0&&
-  r.species<STAGES.length&&Number.isFinite(r.scale)&&r.scale>0&&r.scale<=3;
+  r.species<STAGES.length&&Number.isFinite(r.scale)&&r.scale>0&&r.scale<=(r.species===PIRANHA?3.83:3);
 const validKey=id=>typeof id==="string"&&id.length>0&&id.length<=96||Number.isSafeInteger(id);
 const now=()=>performance.now();
 const formatRating=new Intl.NumberFormat("ru-RU");
@@ -515,7 +515,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       }
       if(!npc&&r.species===11&&Number.isSafeInteger(r.pulse)&&r.pulse!==entry.pulse){
         entry.pulse=r.pulse;entry.pulseAt=stamp;
-        onRemotePulse({x:r.x,y:r.y,z:r.z},r.scale,yaw,pitch);
+        onRemotePulse({x:r.x,y:r.y,z:r.z},r.scale,yaw,pitch,entry.species===11?entry.actor.root:null);
       }
       entry.clear=!npc||openWater(r.x,r.y,r.z);
       entry.actor.root.visible=entry.clear&&(!entry.hiddenByMeal||entry.inMeal);
@@ -567,8 +567,9 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     state.pitch=-r.rotation.x;state.turn=entry.turn+flinch*.93;state.outOfWater=r.position.y>.1;
     state.reverse=!npc&&entry.species===11&&(entry.motion.vx*Math.sin(yaw)+entry.motion.vz*Math.cos(yaw)<-.12)&&entry.motion.speed>.12;
     state.charge=entry.species===11&&Number.isFinite(entry.pulseAt)?clamp(1-(stamp-entry.pulseAt)/400,0,1):0;
-    state.bite=swallowGape(entry.biteAge);state.throat=throatPose(entry.biteAge);
-    state.feeding=entry.biteAge<SWALLOW_TIME;entry.biteAge+=dt;
+    state.bite=entry.species===PIRANHA?piranhaSnap(entry.biteAge):swallowGape(entry.biteAge);
+    state.throat=entry.species===PIRANHA?0:throatPose(entry.biteAge);
+    state.feeding=entry.biteAge<(entry.species===PIRANHA?.228:SWALLOW_TIME);entry.biteAge+=dt;
     const cadence=npc&&camera.position.distanceToSquared(r.position)>44**2?.066:0;
     entry.wildClock+=dt;
     if(entry.wildClock>=cadence){
@@ -609,7 +610,8 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const run=visiting;
     if(!run)return 0;
     if(run.gulpAge<SWALLOW_TIME)return mix(run.gapeAtAck,swallowGape(run.gulpAge),easeFeed(0,.105,run.gulpAge));
-    if(run.attack)return strikeGape(run.attack.age,run.attack.held?run.attack.heldAge:undefined);
+    if(run.attack)return strikeGape(run.attack.age,run.attack.held?run.attack.heldAge:undefined,run.attack.species);
+    if(run.me.species===PIRANHA&&Number.isFinite(run.snapAt))return piranhaSnap((now()-run.snapAt)*.001);
     return run.releaseJaw*easeFeed(0,.17,run.releaseAge);
   }
   const throat=()=>visiting?throatPose(visiting.gulpAge):0;
@@ -663,10 +665,11 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const d=mouth.distanceTo(strikePoint(e));
     const preyLength=targetLength(e);
     const reach=e.npc&&preyLength<=1.1?preyRadius(preyLength,a.body):hitRadius(preyLength,a.body);
-    if(d>reach*.62&&a.age<=STRIKE_TIME){
+    const strikeTime=a.species===PIRANHA?.357:STRIKE_TIME;
+    if(d>reach*.62&&a.age<=strikeTime){
       // Finish the short closing stroke even at the visual edge of the
       // jaw; don't stop at a larger broad-phase detection radius.
-      const rhythm=easeFeed(0,.075,a.age)*(1-easeFeed(.345,STRIKE_TIME,a.age));
+      const rhythm=easeFeed(0,.075,a.age)*(1-easeFeed(a.species===PIRANHA?.268:.345,strikeTime,a.age));
       a.travel+=onStrikeStep?.(lipTarget,Math.min(a.limit-a.travel,Math.max(0,d-reach*.60)),rhythm,dt)??0;
       readMouth(mouth);
       strikePoint(e);
@@ -675,11 +678,12 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     if(mouth.distanceToSquared(lipTarget)<=reach*reach&&a.age>.057&&
        (!r||hunterAxis.set(0,0,1).applyQuaternion(r.quaternion).dot(bone.copy(lipTarget).sub(r.position))>0)&&
        // A thin line between lips and prey, not a second collision hull.
-       openWater((mouth.x+lipTarget.x)*.5,(mouth.y+lipTarget.y)*.5,(mouth.z+lipTarget.z)*.5,.006,.012)){
+       openWater((mouth.x+lipTarget.x)*.5,(mouth.y+lipTarget.y)*.5,(mouth.z+lipTarget.z)*.5,.006,.012)&&
+       (a.species!==PIRANHA||!clearPulse||clearPulse(mouth,lipTarget))){
       beginGrip(e,lipTarget);e.hunterLength=a.body;a.held=true;a.heldAge=0;
       const stamp=now();run.readyAt=stamp+580;run.queued={id:e.id,time:stamp,peer:!e.npc};
       schedule(run,0);
-    }else if(a.age>=STRIKE_TIME){rejectStrike(run,e.npc?"Добыча увернулась. Подплыви ближе":"Не достал до рыбы");}
+    }else if(a.age>=strikeTime){rejectStrike(run,e.npc?"Добыча увернулась. Подплыви ближе":"Не достал до рыбы");}
   }
   function capture(entry,gain){
     const run=visiting,a=run.attack;
@@ -855,7 +859,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       // cone is never auto-picked in place of the shoal.
       if(!npc&&front<(distance<.5?.68:.83))continue;
       const limit=eel||!onStrikeStep?run.me.reach:
-        Math.min(run.me.reach,nose+strokeReach(body)+.26*targetLength(entry)+.048);
+        Math.min(run.me.reach,nose+strokeReach(body,run.me.species)+.26*targetLength(entry)+.048);
       const inReach=distance<=limit&&(eel||front>-.06);
       if(!npc&&!inReach)continue;
       if(eel&&inReach&&clearPulse){
@@ -1135,7 +1139,11 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       ui.actionFeedback("Восстанавливаем связь…",1000);return;
     }
     const target=selectTarget(readPose(),true);
-    if(!target?.inReach){ui.actionFeedback("Подплыви ближе к добыче",720);return;}
+    if(!target?.inReach){
+      ui.actionFeedback("Подплыви ближе к добыче",720);
+      if(run.me.species===PIRANHA){run.snapAt=stamp;run.readyAt=stamp+500;return true;}
+      return;
+    }
     if(target.npc)target.startle=.32;
     if(run.me.species===EEL||!onStrikeStep){
       run.readyAt=stamp+(run.me.species===EEL?2800:580);
@@ -1144,7 +1152,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(run.me.species===EEL)return target.actor.root.position.clone();
     }else{
       const body=strikeLength(run);
-      run.attack={target,age:0,travel:0,held:false,body,species:run.me.species,limit:strokeReach(body)};
+      run.attack={target,age:0,travel:0,held:false,body,species:run.me.species,limit:strokeReach(body,run.me.species)};
       run.releaseAge=0;
     }
     return true;

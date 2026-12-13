@@ -21,6 +21,6 @@ export function untilLocal(at,serverNow,seen,cap=3600){
 }
 // The player target is the visible trunk, not tip of a tail, wing or bill.
 // Use a tight, yaw-relative contact pad; state and damage remain server-side.
-export const TRUNK_WIDTH=[.105,.095,.135,.100,.081,.143,.139,.168,.097,.098,.093,.047];
+export const TRUNK_WIDTH=[.105,.095,.135,.100,.081,.143,.139,.168,.097,.098,.093,.047,.106];
 export const hitRadius=(length,self)=>Math.max(.085,Math.min(.29,.06+.059*length+.057*self));
 export const hitKey=event=>event.by+":"+event.at;
