@@ -269,7 +269,7 @@
         <div class="weather-grid" role="group" aria-label="Выбор погоды" aria-describedby="weatherHint">
           <button type="button" class="weather-card" data-weather="0" aria-pressed="true"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.8"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span><b>Ясно</b><small>Солнечные лучи и тихая зыбь</small></span></button>
           <button type="button" class="weather-card" data-weather="1" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H6a4 4 0 0 1-.1-8A6.5 6.5 0 0 1 18.2 7a3.5 3.5 0 1 1 .3 7h-1M13 10l-4.3 6h5.5L10.9 22M5.5 17l-1 2m14-2-1 2"/></svg><span><b>Шторм</b><small>Молнии, гром и высокие волны</small></span></button>
-          <button type="button" class="weather-card" data-weather="2" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 2A10 10 0 1 0 22 14 9 9 0 0 1 10.5 2Zm7 0 .8 3.1L21 6l-2.7.9-.8 3.1-.8-3.1L14 6l2.7-.9Z"/></svg><span><b>Светящаяся ночь</b><small>Планктон светится в темноте</small></span></button>
+          <button type="button" class="weather-card" data-weather="2" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 2A10 10 0 1 0 22 14 9 9 0 0 1 10.5 2Zm7 0 .8 3.1L21 6l-2.7.9-.8 3.1-.8-3.1L14 6l2.7-.9Z"/></svg><span><b>Светящаяся ночь</b><small>Планктон вспыхивает в движущейся воде</small></span></button>
           <button type="button" class="weather-card" data-weather="3" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 15h22M5 15a7 7 0 0 1 14 0M12 2v3M3 6l2 2m14 0 2-2M4 18h16M8 21h8"/></svg><span><b>Закат</b><small>Тёплый свет над рифом</small></span></button>
         </div>
         <p class="reef-subtitle" id="weatherHint"></p>
@@ -278,7 +278,7 @@
     <div class="reef-settings-actions">
       <button id="islandBtn" type="button" hidden>
         <svg class="icon" viewBox="0 0 28 24" aria-hidden="true"><path d="M2 20c6 0 13 1 13-5 0-4-7-3-7-7 0-3 4-4 9-4h9M2 14c5 1 8 0 7-2m12 8c4-4 3-8-2-10-3-1-3-3 1-3h6"/></svg>
-        <span><b id="islandTitle">Попробовать островок</b><small id="islandHint">Подплыть к песчаному берегу</small></span>
+        <span><b id="islandTitle">Создать островки</b><small id="islandHint">Островки появятся в 10 м перед тобой</small></span>
       </button>
       <div id="quakeControls" class="quake-controls" hidden>
       <label class="quake-strength" for="quakeLevel">
@@ -311,6 +311,6 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./main.mjs?v=23"></script>
+<script type="module" src="./main.mjs?v=24"></script>
 </body>
 </html>

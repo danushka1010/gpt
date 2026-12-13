@@ -228,8 +228,30 @@ export class SwimmerTimeline {
   }
 }
 
+// A test archipelago is a room snapshot, not a change to a swimmer's
+// position. Pack it in the unused upper ranges of slots 29/30. Seven
+// numbered 11-bit fragments cover two 28-bit coordinates, 11-bit bearing
+// and checksum. Never apply a partial snapshot or replay a completed one.
+const ISLET_BIAS=1<<27,BEARING=Math.PI/1024;
+function siteDigest(words,seq){
+  return crc16(encoder.encode([seq,...words].join('/')))&1023;
+}
+function siteFrom(words){
+  const X=words[0]|words[1]<<11|(words[4]&63)<<22;
+  const Z=words[2]|words[3]<<11|(words[4]>>>6)<<22|(words[6]&1)<<27;
+  return {x:(X-ISLET_BIAS)/128,z:(Z-ISLET_BIAS)/128,yaw:(words[5]>=1024?words[5]-2048:words[5])*BEARING};
+}
+function sitePacket(x,z,yaw,seq){
+  if(!valid(x,-786660,786660)||!valid(z,-786660,786660)||!Number.isFinite(yaw))return null;
+  const X=ISLET_BIAS+Math.round(x*128),Z=ISLET_BIAS+Math.round(z*128);
+  const words=[X&2047,(X>>>11)&2047,Z&2047,(Z>>>11)&2047,(X>>>22)|((Z>>>22)&31)<<6,
+    Math.round(unitAngle(yaw)/BEARING)&2047,Z>>>27];
+  const digest=siteDigest(words,seq);
+  words[6]|=digest<<1;
+  return {words,seq,site:siteFrom(words),ack:32768|(seq<<10)|digest,sent:0,done:false};
+}
 const messages={missing:"Комната не найдена. Проверьте код и оставьте вкладку хозяина открытой.",full:"В комнате уже два игрока.",busy:"Сервер занят. Попробуйте ещё раз.",closed:"Хозяин закрыл комнату. Создайте новую.",service:"Не удалось связаться с сервером лобби."};
-export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{},onAdmin=()=>{},onAdminAccess=()=>{},onEcology=()=>{},onPowers=()=>{}}={}){
+export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{},onAdmin=()=>{},onAdminAccess=()=>{},onEcology=()=>{},onPowers=()=>{},onIslets=()=>{}}={}){
   let room=null, mode="idle", role="", linked=false, peerEpoch="", serial=0, timer=0, fails=0, lastTick="";
   let outbound=null, weather=0, remoteWeather=-1, nick="", chunks=profileChunks(""), chunkNo=0, remoteNick="";
   let lifeFrame=0,lifeKey="",woundDue=false;
@@ -237,10 +259,15 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   let grant=false,leased=false,grantSent=0,grantEpoch=0;
   let guestWeatherOut=null,guestWeatherSeq=0,lastGuestWeather=-1,metaFrame=0;
   let roomZero=0,worldOffset=null,lastWorldStamp=-1,unwrapped=0;
+  let siteOut=null,siteIn=null,siteAck=0,siteSeq=0;
   const ecologyOut=[],seenEcology=new Map();
   const incoming=new ProfileIn();
   const restPose={p:[0,-4.6,-18],yaw:0,pitch:0,speed:0,species:0,active:false};
   function resetPeer(){
+    siteIn=null;siteAck=0;
+    // Keep the host's latest layout for a late swimmer, never another room.
+    if(role==="host"&&siteOut){siteOut.done=false;siteOut.sent=0;}
+    else siteOut=null;
     lastTick="";remoteWeather=-1;incoming.reset();lifeFrame=0;lifeKey="";woundDue=false;adminOut=null;lastAdmin=-1;powersOut=null;lastPowers=-1;
     const hadAdmin=grant||leased;
     grant=leased=false;grantSent=metaFrame=grantEpoch=0;guestWeatherOut=null;lastGuestWeather=-1;
@@ -263,8 +290,46 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   }
   function grantAdmin(on){
     if(role!=="host"||!room||!linked)return false;
+    if(!on){siteIn=null;siteAck=0;}
     grant=!!on;grantEpoch=grantEpoch%2047+1;grantSent=0;onAdminAccess(grant);
     return true;
+  }
+  function sendIslets(x,z,yaw){
+    if(!room||!(role==="host"||role==="guest"&&linked&&leased))return null;
+    const next=sitePacket(x,z,yaw,(siteSeq+1)&7);
+    if(!next)return null;
+    siteOut=next;siteSeq=next.seq;
+    return next.site;
+  }
+  function siteNote(){
+    if(siteAck){const value=siteAck;siteAck=0;return {i:28,value};}
+    if(!siteOut||siteOut.done||!linked)return null;
+    // After two passes leave ample metadata space for legacy clients,
+    // including a peer who doesn't understand this snapshot at all.
+    if(siteOut.sent>=14&&metaFrame%3!==0)return null;
+    const j=siteOut.sent++%7,n=(7*siteOut.seq+j)*2048+siteOut.words[j];
+    return {i:n<61440?29:30,value:4096+n%61440};
+  }
+  function readSite(m){
+    if(!m)return;
+    if(m.i===28&&siteOut&&m.value===siteOut.ack){siteOut.done=true;return;}
+    if(!(role==="guest"||role==="host"&&grant)||m.value<4096||(m.i!==29&&m.i!==30))return;
+    const n=(m.i-29)*61440+m.value-4096,j=(n>>>11)%7,seq=Math.floor(n/(7*2048));
+    if(seq>7)return;
+    if(!siteIn||siteIn.seq!==seq)siteIn={seq,words:[],mask:0,ack:0};
+    if(siteIn.ack){siteAck=siteIn.ack;return;}
+    siteIn.words[j]=n&2047;siteIn.mask|=1<<j;
+    if(siteIn.mask!==127)return;
+    const words=siteIn.words.slice(),digest=words[6]>>>1;
+    words[6]&=1;
+    if(siteDigest(words,seq)!==digest)return;
+    const site=siteFrom(words);
+    if(Math.max(Math.abs(site.x),Math.abs(site.z))>786660)return;
+    siteAck=siteIn.ack=32768|(seq<<10)|digest;
+    // Only a currently delegated guest can request placement. The owner
+    // publishes the accepted layout as its authoritative reconnect state.
+    if(role==="host")sendIslets(site.x,site.z,site.yaw);
+    onIslets(site);
   }
   function adminCommand(value){
     const seq=value&1023,kind=(value>>>10)&3,target=(value&4096)?"guest":"host";
@@ -353,6 +418,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     if(powersOut&&performance.now()<powersOut.until&&(role==="host"||leased)&&powersOut.frames++%4===0&&(!m||m.i===26&&x.health>0)){
       m={i:31,value:powersOut.value};
     }
+    if(!m&&(siteAck||siteOut&&!siteOut.done))m=siteNote();
     if(!m&&metaFrame%5===0&&Number.isFinite(x.growth)){
       m={i:31,value:GROWTH_NOTE+Math.round(1000*bound(x.growth-1,0,2))};
     }
@@ -421,13 +487,14 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
             remoteWeather=a.meta.weather;onWeather(remoteWeather);
           }
           onRemote(a,performance.now());
+          readSite(a.meta);
           if((role==="guest"||role==="host"&&grant)&&a.meta?.i===28){
             const event=adminCommand(a.meta.value);
             if(event&&event.seq!==lastAdmin){lastAdmin=event.seq;onAdmin(event);}
           }
           if(role==="guest"&&a.meta?.i===29&&a.meta.value>=2&&a.meta.value<4096){
             const next=!!(a.meta.value&1);
-            if(leased!==next){leased=next;if(!leased){guestWeatherOut=null;adminOut=null;}onAdminAccess(leased);}
+            if(leased!==next){leased=next;if(!leased){guestWeatherOut=null;adminOut=null;siteOut=null;}onAdminAccess(leased);}
           }
           if(role==="host"&&grant&&a.meta?.i===30&&a.meta.value>=4&&a.meta.value<4096){
             const id=a.meta.value>>>2;
@@ -457,7 +524,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   addEventListener("pagehide",()=>leave(false));
   return {create:()=>start("create"),join:v=>start("join",String(v).toUpperCase().replace(/[\s-]/g,"").replace(/^F(?=.{8}$)/,"")),
     leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,nickname:setNickname,weather:setWeather,admin:sendAdmin,powers:sendPowers,
-    grantAdmin,worldTime,markEcology,adminAllowed:()=>role==="host"||role==="guest"&&leased,granted:()=>role==="host"?grant:leased,
+    grantAdmin,worldTime,markEcology,islets:sendIslets,adminAllowed:()=>role==="host"||role==="guest"&&leased,granted:()=>role==="host"?grant:leased,
     pose:x=>{outbound=x;}};
 }
 

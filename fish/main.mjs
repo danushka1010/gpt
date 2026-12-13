@@ -1,9 +1,9 @@
 import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=20";
 import {makeSharkPack} from "./shark_pack.mjs?v=17";
-import {makeFisher,breaksSkiff} from "./fisher.mjs?v=23";
-import {createUI} from "./ui.mjs?v=23";
-import {installOptics} from "./optics.mjs?v=23";
+import {makeFisher,breaksSkiff} from "./fisher.mjs?v=24";
+import {createUI} from "./ui.mjs?v=24";
+import {installOptics} from "./optics.mjs?v=24";
 import {makeSplashes} from "./splash.mjs?v=13";
 import {makeSediment} from "./sediment.mjs?v=10";
 import {makePredation} from "./predation.mjs?v=11";
@@ -11,8 +11,8 @@ import {makeBites} from "./bites.mjs?v=13";
 import {makePredator} from "./predator.mjs?v=17";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
-import {makeContacts} from "./contact.mjs?v=23";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=21";
+import {makeContacts} from "./contact.mjs?v=24";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=24";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");
@@ -74,7 +74,7 @@ const neutralPowers=()=>({size:1,speed:1,vision:false});
 let roomLive=false, inRoom=false, peerGrowth=1, peerPowers=neutralPowers();
 let setPowers=()=>false,receivePowers=()=>{},resetPowers=()=>{};
 let keys=new Set(),remotePose=null,timeline=new SwimmerTimeline(),actorStatus=()=>{},onPeerAction=()=>{},resetPeerAction=()=>{};
-let stirNow=()=>{},attackNow=()=>{},triggerAdmin=()=>{},triggerQuake=()=>false,visitIsland=()=>false,onRoomEvent=()=>{},onEcoEvent=()=>{};
+let stirNow=()=>{},attackNow=()=>{},triggerAdmin=()=>{},triggerQuake=()=>false,visitIsland=()=>false,onIslets=()=>{},onRoomEvent=()=>{},onEcoEvent=()=>{};
 const lobby=makeLobby({
   onLobby:(state)=>{ui.setLobby(state);actorStatus();},
   onPresence:(on)=>{roomLive=on;timeline.reset();remotePose=null;peerGrowth=1;peerPowers=neutralPowers();resetPeerAction();actorStatus();},
@@ -90,7 +90,7 @@ const lobby=makeLobby({
   onPowers:p=>receivePowers(p),
   onProfile:(name)=>{peerName=name;actorStatus();},
   onWeather:value=>applyWeather(value),
-  onAdmin:event=>onRoomEvent(event),onEcology:(mark,packet)=>onEcoEvent(mark,packet),
+  onAdmin:event=>onRoomEvent(event),onIslets:site=>onIslets(site),onEcology:(mark,packet)=>onEcoEvent(mark,packet),
   onAdminAccess:()=>actorStatus()
 });
 function switchView(next){
@@ -205,7 +205,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=23"),import("./fish.mjs?v=23")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=24"),import("./fish.mjs?v=24")]);
   rigScale=fishRigScale;
   for(let i=0;i<SPECIES_COUNT;i++){
     const f=rigScale(i);
@@ -253,13 +253,62 @@ async function setup(){
   const p=v(), velocity=v(), vf=v(),side=v(),dir=v(),steer=v(),right=v(),wantedCam=v(),camLook=v(),baseLook=v(),goalLook=v(),lastPosition=v(),q=v(),pivot=v(),camSample=v(),shoulder=v();
   const fishStage=v(0,-4.45,-18), cameraMouse={yaw:0,pitch:.015,length:3.55};
   const defaultSpawn=v(0,-4.60,-18);
-  let islandReturn=null;
+  let testIslets=null;
   let fish=null,other=null,otherSpecies=-1,heading=0,pitch=0,roll=0,speed=0,turnRate=0,tick=0,previous=0,stageTime=0;
   const cameraAnchor=v(),cameraStep=v();
   const stroke=v(),yawMotion={v:0},diveMotion={v:0};
   function resetMotion(){stroke.set(0,0,0);yawMotion.v=diveMotion.v=0;}
   let playTime=0,statusTime=0,netTime=0,snapCamera=true,lastStats="",drawFrames=0;
-  let grounded=false,sandAtTime=-100,sandLandings=0;
+  let grounded=false,sandAtTime=-100,sandLandings=0,shoreCarryX=0,shoreCarryZ=0;
+  let restPitch=0,restRoll=0;
+  const beachTilt={pitch:0,roll:0},peerBeachTilt={pitch:0,roll:0};
+  // Lower body measurements at five longitudinal stations, in model
+  // metres, taken from the trunk. Fins do not support the fish's weight.
+  const bellies=[
+    [.016,.023,.027,.028,.027],[.040,.053,.064,.065,.064],
+    [.034,.052,.064,.072,.072],[.037,.062,.071,.071,.063],
+    [.089,.1544,.1914,.2204,.2338],[.0801,.1147,.1145,.1199,.1031],
+    [.223,.295,.335,.347,.347],[.0073,.0243,.0304,.0323,.0318],
+    [.2915,.4166,.493,.4788,.3865],[.5962,.7594,.8352,.8535,.8012],
+    [.379,.406,.389,.254,.157]
+  ];
+  const bellyDepths=bellies.map(profile=>Math.max(...profile));
+  const widths=[.064,.092,.136,.076,.65,1.10,.59,.078,.88,2.0,.59];
+  const sideBellies={
+    0:[.009,.0108,.0142,.0165,.0173],1:[.0165,.0206,.0258,.0277,.0263],
+    2:[.0232,.0278,.0387,.047,.0541],3:[.0112,.0159,.0199,.0223,.023],
+    6:[.1374,.1697,.2216,.2434,.2672],10:[.0873,.1051,.1253,.129,.0994]
+  };
+  const restSide=id=>sideBellies[id]?-Math.PI/2:0;
+  function inspectBeach(x,z,yaw,species,growth,out){
+    const step=clamp(lengths[species]*growth*.195,.065,4.0), wide=clamp(widths[species]*growth*.38,.056,1.9);
+    const sn=Math.sin(yaw),cs=Math.cos(yaw);
+    const base=(x,z)=>reef.height(x,z)-(reef.beachDelta?.(x,z)??0);
+    const front=base(x+sn*step,z+cs*step),back=base(x-sn*step,z-cs*step);
+    const sideR=base(x+cs*wide,z-sn*wide),sideL=base(x-cs*wide,z+sn*wide);
+    out.pitch=clamp(Math.atan2(front-back,step*2),-.27,.27);
+    out.roll=restSide(species)+clamp(Math.atan2(sideR-sideL,wide*2),-.16,.16);
+    return out;
+  }
+  function beachSeat(x,z,yaw,a,b,species,growth){
+    const sn=Math.sin(yaw),cs=Math.cos(yaw),dz=lengths[species]*growth*.1;
+    const pitchTan=Math.sin(a),pitchCos=Math.cos(a),bankCos=Math.cos(b);
+    const core=bellies[species],side=sideBellies[species],bankSin=Math.sin(b);
+    let y=-Infinity;
+    for(let i=0;i<5;i++){
+      const d=(i-2)*dz,foot=reef.height(x+sn*d,z+cs*d);
+      const support=side?Math.hypot(core[i]*bankCos,side[i]*bankSin):core[i]*bankCos;
+      y=Math.max(y,foot+support*growth*pitchCos-d*pitchTan);
+    }
+    return y+Math.min(.003,.002*lengths[species]*growth);
+  }
+  function beachStamp(position,yaw,species,growth,impact,source){
+    if(!reef.pressBeach)return;
+    // A continuous oval under the trunk, not under the ends of fins.
+    const d=lengths[species]*growth*(species===SAIL?-.055:.043);
+    reef.pressBeach(position.x+Math.sin(yaw)*d,position.z+Math.cos(yaw)*d,yaw,
+      lengths[species]*growth*.56,(sideBellies[species]?bellyDepths[species]*1.72:widths[species])*growth,impact,source);
+  }
   let airborne=false,airCrossed=false,canBreach=true,waitBreach=0,wetEntry=0,breachCount=0,waterEntries=0,remoteWet=true;
   let eventState=null,sharkPack=null,fisher=null,liftHeld=false,deckFatal=false,lastEventAt=-100;
   const eventProbe=v(),eventEye=v(),eventLook=v(),roomAnchor=v(),hitDirection=v(),quakeEpicenter=v();
@@ -1001,47 +1050,40 @@ async function setup(){
     lastImpact=lastSolid=lastScuff=-10;contacts.resetWall();
     resetMotion();
     cameraMouse.yaw=0;cameraMouse.pitch=.015;cameraMouse.length=CHASE[options.fish];snapCamera=true;
-    airborne=false;airCrossed=false;grounded=false;canBreach=true;waitBreach=wetEntry=0;breachCount=0;waterEntries=0;sandLandings=0;
+    airborne=false;airCrossed=false;grounded=false;sandAtTime=-100;shoreCarryX=shoreCarryZ=restPitch=restRoll=0;canBreach=true;waitBreach=wetEntry=0;breachCount=0;waterEntries=0;sandLandings=0;
   }
-  // A local, reversible waypoint; never pulls the other player out of
-  // their session. The natural estuary is at the exact same world coordinates.
+  function placeNearbyIslets(site,announce=true,remote=false){
+    if(!site||!reef.placeTestIslets)return false;
+    const {x,z,yaw}=site;
+    if(![x,z,yaw].every(Number.isFinite))return false;
+    if(testIslets&&testIslets.x===x&&testIslets.z===z&&testIslets.yaw===yaw)return true;
+    if(reef.placeTestIslets(x,z,yaw)===false)return false;
+    testIslets={x,z,yaw};
+    if(announce)ui.notify(remote?"Друг создал островки · "+Math.round(Math.hypot(p.x-x,p.z-z))+" м":"Островки впереди · 10 м. W + пробел — выпрыгнуть на песок",3450);
+    actorStatus();return true;
+  }
   visitIsland=()=>{
     if(mode!=="play"||health<=0||liftHeld||airborne&&!grounded||eventState?.local){
-      ui.notify("Попробуй, когда рыба свободно плывёт под водой",2600);
+      ui.notify("Попробуй, когда рыба свободно плывёт",2450);
       return false;
     }
-    const back=islandReturn;
-    const demo=reef.islandDemo?.();
-    if(!demo)return false;
-    const yaw=back?.yaw??demo.yaw;
-    const side=inRoom?(lobby.role()==="guest"?-.70:.70):0;
-    const tx=back?.pos.x??demo.x+Math.cos(yaw)*side,tz=back?.pos.z??demo.z-Math.sin(yaw)*side;
-    const ty=back?.pos.y??demo.y;
-    let next=null;
-    const clearance=clamp(SWIM[options.fish][5]*mutant,.028,3.5);
-    for(let i=0;i<13;i++){
-      const a=i*2.399963,d=i?.44*i:0;
-      const x=tx+d*Math.sin(a)-(back?0:Math.sin(yaw)*d),z=tz+d*Math.cos(a)-(back?0:Math.cos(yaw)*d),sea=level(x,z);
-      const y=Math.min(sea-Math.max(.18,clearance*.40),Math.max(ty,reef.height(x,z)+clearance+.10));
-      if(reef.height(x,z)<sea-.12&&playerOpen(x,y,z,clearance)){next=v(x,y,z);break;}
-    }
-    if(!next){ui.notify("Рядом нет свободной воды для этой рыбы",2450);return false;}
-    islandReturn=back?null:{pos:p.clone(),yaw:cameraMouse.yaw,pitch:cameraMouse.pitch};
-    keys.clear();p.copy(next);lastPosition.copy(next);velocity.set(0,0,0);resetMotion();
-    lastImpact=lastSolid=lastScuff=-10;contacts.resetWall();
-    heading=yaw;cameraMouse.yaw=yaw;cameraMouse.pitch=back?.pitch??.035;
-    pitch=roll=turnRate=speed=0;airborne=airCrossed=grounded=false;canBreach=true;waitBreach=wetEntry=0;
-    fish.root.position.copy(p);fish.root.rotation.set(0,heading,0,"YXZ");
-    trail.length=0;recentRoom.length=0;snapCamera=true;netTime=.05;
-    ui.notify(back?"Вернулся туда, где начал":"Остров впереди. W + пробел — прыгнуть на песок",3600);
-    actorStatus();return true;
+    const yaw=unitAngle(cameraMouse.yaw);
+    const site={x:p.x+Math.sin(yaw)*10,z:p.z+Math.cos(yaw)*10,yaw};
+    if(!inRoom)return placeNearbyIslets(site);
+    if(!lobby.adminAllowed())return false;
+    const synced=lobby.islets?.(site.x,site.z,site.yaw);
+    if(!synced){ui.notify("Не удалось обновить островки в лобби",2100);return false;}
+    return placeNearbyIslets(synced);
+  };
+  onIslets=site=>{
+    if((inRoom||mode==="lobby")&&lobby.hasRoom())placeNearbyIslets(site,mode==="play",true);
   };
   start=(withFriend)=>{
     if(withFriend&&!roomLive)return;
-    islandReturn=null;
+    if(!withFriend){testIslets=null;reef.clearTestIslets?.();}
     apex.clear();resetRoomEvent();quake.clear();lastEventAt=-100;
     wakeSound();inRoom=withFriend;
-    barrel.reset();noticedBarrel=noticedGrowth=false;mutant=swimPower=1;fish.root.scale.setScalar(fish.baseScale);
+    reef.clearBeach?.();barrel.reset();noticedBarrel=noticedGrowth=false;mutant=swimPower=1;fish.root.scale.setScalar(fish.baseScale);
     if(!withFriend)resetPowers();
     if(!withFriend){lobby.leave(false);timeline.reset();remotePose=null;applyWeather(0,true);}
     playTime=0;netTime=0;statusTime=0;lastStats="";remoteWet=true;
@@ -1049,9 +1091,9 @@ async function setup(){
     ui.notify(finePointer()?"Мышь — смотреть, W — плыть, Esc — пауза.":"Проведи по экрану, чтобы осмотреться.");
   };
   goHome=()=>{
-    islandReturn=null;
+    testIslets=null;reef.clearTestIslets?.();
     apex.clear();resetRoomEvent();quake.clear();reef.setQuakeStrength?.(0);
-    barrel.reset();noticedBarrel=noticedGrowth=false;mutant=peerGrowth=swimPower=1;selfPowers=neutralPowers();reef.setFishVision?.(false);fish.root.scale.setScalar(fish.baseScale);
+    reef.clearBeach?.();barrel.reset();noticedBarrel=noticedGrowth=false;mutant=peerGrowth=swimPower=1;selfPowers=neutralPowers();reef.setFishVision?.(false);fish.root.scale.setScalar(fish.baseScale);
     inRoom=false;lobby.leave();drop(other);other=null;otherSpecies=-1;applyWeather(0,true);
     timeline.reset();remotePose=null;resetActions();stageTime=0;snapCamera=true;switchView("title");
   };
@@ -1060,7 +1102,7 @@ async function setup(){
   actorStatus=()=>{
     const visibleRemote=inRoom&&roomLive&&remotePose?.active;
     ui.setWeatherAccess(hostWeatherAllowed(),inRoom||mode==="lobby",lobby.role());
-    ui.setIslandAccess?.(mode==="play",!!islandReturn);
+    ui.setIslandAccess?.(mode==="play"&&(!inRoom||lobby.adminAllowed()),!!testIslets);
     ui.setQuakeAccess?.(mode==="play"&&(!inRoom||roomLive&&lobby.adminAllowed()),quake.active);
     ui.setPowers?.({self:{...selfPowers,barrel:noticedGrowth},peer:{...peerPowers,barrel:peerGrowth>peerPowers.size+.04},canGive:roomLive&&lobby.adminAllowed(),peerName});
     ui.setAdminEvents(mode==="play"&&inRoom&&roomLive&&lobby.adminAllowed(),Boolean(visibleRemote),peerName,Boolean(eventState),lobby.role(),
@@ -1118,20 +1160,34 @@ async function setup(){
     contacts.pose(options.fish,heading,pitch,roll,mutant);
     // The existing hull is used underwater. Above it, let the trajectory
     // carry across the shoreline; resolve land contact against the beach.
-    const belly=clamp(SWIM[options.fish][6]*.62*mutant,.025,.66);
+    const species=options.fish, belly=bellyDepths[species]*mutant;
     if(grounded){
       const floor=reef.height(p.x,p.z),sea=level(p.x,p.z);
-      const exposed=floor+belly>sea+.013;
+      const exposed=floor>sea-Math.min(.14,belly*.22)-.034;
       velocity.set(0,0,0);stroke.set(0,0,0);
-      if(!exposed){grounded=false;velocity.y=-.12;}
+      if(!exposed){grounded=false;shoreCarryX=shoreCarryZ=0;velocity.y=-.12;}
       else if((x||z||rise)&&time-sandAtTime>.31){
         const h=Math.hypot(steer.x,steer.z);
         if(h>.002){velocity.x=steer.x/h*1.8;velocity.z=steer.z/h*1.8;}
         else {velocity.x=Math.sin(cameraMouse.yaw)*.58;velocity.z=Math.cos(cameraMouse.yaw)*.58;}
-        velocity.y=1.95;grounded=false;
+        velocity.y=1.95;grounded=false;shoreCarryX=shoreCarryZ=0;
         heading=turn(heading,Math.atan2(velocity.x,velocity.z),.65);
         airCrossed=true;
-      }else p.y=floor+belly;
+      }else{
+        // The initial horizontal impulse is spent in a short skid, with
+        // exponential friction so faster landings leave longer grooves.
+        const decay=Math.exp(-dt*7.8),slide=(1-decay)/7.8;
+        const dx=shoreCarryX*slide,dz=shoreCarryZ*slide;
+        if(Math.abs(dx)+Math.abs(dz)>.00025){
+          const tx=p.x+dx,tz=p.z+dz,h=reef.height(tx,tz);
+          if(h>sea-.16&&Math.abs(h-floor)<.17){p.x=tx;p.z=tz;}
+          shoreCarryX*=decay;shoreCarryZ*=decay;
+        }
+        inspectBeach(p.x,p.z,heading,species,mutant,beachTilt);
+        restPitch=lerp(restPitch,beachTilt.pitch,easing(12,dt));restRoll=lerp(restRoll,beachTilt.roll,easing(12,dt));
+        beachStamp(p,heading,species,mutant,.32,0);
+        p.y=beachSeat(p.x,p.z,heading,restPitch,restRoll,species,mutant);
+      }
     }
     if(!airborne){
       // A fin stroke ramps into propulsion instead of stepping acceleration
@@ -1185,10 +1241,18 @@ async function setup(){
       p.y=ny;velocity.y=travel<1?-.1:velocity.y-10.1*dt;
       velocity.x*=Math.exp(-.09*dt);velocity.z*=Math.exp(-.09*dt);
       const sea=level(p.x,p.z),terrain=reef.height(p.x,p.z);
-      if(velocity.y<0&&airCrossed&&terrain+belly>sea+.025&&p.y<=terrain+belly){
-        const cameFromWater=time-sandAtTime>1.6;
-        grounded=true;sandAtTime=time;sandLandings++;p.y=terrain+belly;velocity.set(0,0,0);
-        if(cameFromWater)ui.notify("На песке! WASD — короткими прыжками обратно к воде",2600);
+      if(velocity.y<0&&airCrossed&&terrain>sea-.11&&p.y<=terrain+belly+.065){
+        inspectBeach(p.x,p.z,heading,species,mutant,beachTilt);
+        const seat=beachSeat(p.x,p.z,heading,beachTilt.pitch,beachTilt.roll,species,mutant);
+        if(p.y<=seat+.015){
+          const cameFromWater=time-sandAtTime>1.6, fallSpeed=Math.abs(velocity.y);
+          grounded=true;sandAtTime=time;sandLandings++;
+          restPitch=beachTilt.pitch;restRoll=restSide(species)?clamp(roll,-.21,.21):beachTilt.roll;
+          shoreCarryX=clamp(velocity.x*.39,-3.2,3.2);shoreCarryZ=clamp(velocity.z*.39,-3.2,3.2);
+          beachStamp(p,heading,species,mutant,clamp(.22+fallSpeed*.13,.42,1.42),0);
+          p.y=beachSeat(p.x,p.z,heading,restPitch,restRoll,species,mutant);velocity.set(0,0,0);
+          if(cameFromWater)ui.notify("На песке! WASD — короткими прыжками обратно к воде",2600);
+        }
       }
       const relative=p.y-sea;
       if(!airCrossed&&relative>=0){
@@ -1205,7 +1269,8 @@ async function setup(){
     }
     speed=lerp(speed,p.distanceTo(lastPosition)/Math.max(dt,.0001),easing(11,dt));
     const hspeed=Math.hypot(velocity.x,velocity.z), yawBefore=heading;
-    if(!gliding&&tick-biteAt<.18){
+    if(grounded){yawMotion.v=0;}
+    else if(!gliding&&tick-biteAt<.18){
       yawMotion.v=0;heading=turn(heading,attackYaw,easing(13,dt));
     }else if(manualPassage||gliding||tick-lastImpact<.42||(!x&&!z&&tick-lastImpact<1.15)){
       // A tight arch can clip one component of velocity. Never mistake that
@@ -1229,11 +1294,12 @@ async function setup(){
       else diveMotion.v=0;
     }
     turnRate=lerp(turnRate,clamp(unitAngle(heading-yawBefore)/Math.max(dt,.002),-2.6,2.6),easing(9,dt));
-    const bank=lerp(roll,grounded?-.62+.10*Math.sin(time*8.7):clamp(-turnRate*(shark?.20:.15),-.44,.44),easing(7,dt));
-    if(contacts.clearTurn(options.fish,heading,pitch,bank))roll=bank;
+    const bank=lerp(roll,clamp(-turnRate*(shark?.20:.15),-.44,.44),easing(7,dt));
+    if(grounded){pitch=restPitch;roll=restRoll;diveMotion.v=0;}
+    else if(contacts.clearTurn(options.fish,heading,pitch,bank))roll=bank;
     fish.root.rotation.set(-pitch,heading,roll,"YXZ");fish.root.position.copy(p);
     const dry=p.y>level(p.x,p.z)+.07;
-    fish.update(dt,speed,time,{turn:turnRate,pitch,outOfWater:dry,bite:Math.max(biteAnim(tick-biteAt),feeding.jaw(fish.root,tick))});
+    fish.update(dt,grounded?0:speed,time,{turn:grounded?0:turnRate,pitch,outOfWater:dry||grounded,grounded,sandHeight:grounded?reef.height:null,bite:Math.max(biteAnim(tick-biteAt),feeding.jaw(fish.root,tick))});
     if(!dry&&speed>1.80&&!airborne&&tick-lastWake>.24){
       lastWake=tick;stirAtPoint(p,heading,clamp(.15+speed*.032,.20,.45));
     }
@@ -1273,8 +1339,21 @@ async function setup(){
         const rawTurn=clamp(unitAngle(m.yaw-(other.previousYaw??m.yaw))/Math.max(dt,.005),-2.6,2.6);
         const turnOther=other.bendRate=lerp(other.bendRate??0,rawTurn,easing(9,dt));
         other.previousYaw=m.yaw;other.root.rotation.z=-.11*turnOther;
+        const scale=other.displayedGrowth;
+        let nearDry=false;
+        if(m.p[1]>=sea-.09&&m.speed<2.8&&other.root.position.distanceToSquared(p)<110*110&&reef.height(m.p[0],m.p[2])>sea-.16){
+          inspectBeach(m.p[0],m.p[2],m.yaw,m.species,scale,peerBeachTilt);
+          const bottom=beachSeat(m.p[0],m.p[2],m.yaw,peerBeachTilt.pitch,peerBeachTilt.roll,m.species,scale);
+          nearDry=Math.abs(m.p[1]-bottom)<clamp(.075+.045*scale*lengths[m.species],.09,.25);
+          if(nearDry){
+            beachStamp(other.root.position,m.yaw,m.species,scale,other.onDry?.32:1,1);
+            other.root.position.y=beachSeat(m.p[0],m.p[2],m.yaw,peerBeachTilt.pitch,peerBeachTilt.roll,m.species,scale);
+            other.root.rotation.set(-peerBeachTilt.pitch,m.yaw,peerBeachTilt.roll,"YXZ");
+          }
+        }
+        other.onDry=nearDry;
         skin.ageScuff(other,dt);
-        other.update(dt,m.speed,t,{turn:turnOther,pitch:m.pitch,outOfWater:!wet,bite:Math.max(biteAnim(tick-peerBiteAt),feeding.jaw(other.root,tick))});
+        other.update(dt,nearDry?0:m.speed,t,{turn:nearDry?0:turnOther,pitch:nearDry?peerBeachTilt.pitch:m.pitch,outOfWater:nearDry||!wet,grounded:nearDry,sandHeight:nearDry?reef.height:null,bite:Math.max(biteAnim(tick-peerBiteAt),feeding.jaw(other.root,tick))});
         if(wet&&m.speed>1.9&&tick-peerWakeAt>.31&&other.root.position.distanceToSquared(p)<32*32){peerWakeAt=tick;stirAtPoint(other.root.position,m.yaw,.26);}
       }else if(other)other.root.visible=false;
     }else if(other)other.root.visible=false;
@@ -1622,7 +1701,16 @@ async function setup(){
     if(shake)camera.position.add(shake);
     reef.setQuakeStrength?.(quake.active?(quake.intensityAt?.(quakeEpicenter.x,quakeEpicenter.z)??quake.strength):0,quakeEpicenter);
     reef.setSwimmer?.(mode==="play"&&health>0&&!airborne?p:null,velocity,heading,options.fish,pitch);
-    reef.setRoomShoal?.(roomSignals);reef.update(dt,oceanTime,camera);
+    reef.setRoomShoal?.(roomSignals);
+    if(reef.setPlanktonSwimmers){
+      const live=mode==="play"&&health>0&&!grounded&&!liftHeld&&p.y<level(p.x,p.z)+.05;
+      reef.setPlanktonSwimmers(
+        live?{position:p,yaw:heading,pitch,length:lengths[options.fish]*mutant,speed}:null,
+        mode==="play"&&inRoom&&other?.root.visible&&peerHealth>0&&remoteWet&&!other.onDry?
+          {position:other.root.position,yaw:other.root.rotation.y,pitch:-other.root.rotation.x,length:lengths[otherSpecies]*other.displayedGrowth,speed:remotePose?.speed??0}:null
+      );
+    }
+    reef.update(dt,oceanTime,camera);
     if(mode==="play"){
       const opts={position:p,velocity,heading:cameraMouse.yaw,species:options.fish,alive:health>0&&!airborne&&!liftHeld,
         camera,onBite:predatorBite,onWarn:()=>ui.notify("Белая акула рядом. Уходи в сторону или на мелководье.",2500)};
@@ -1652,9 +1740,14 @@ async function setup(){
   console.log("QUIET_REEF_SHOALS_READY fish="+(FISH_SPECIES?.length??SPECIES_COUNT)+" streaming=open");
   if(/^(?:localhost|127\.0\.0\.1)$/.test(location.hostname)&&new URLSearchParams(location.search).get("qa")==="1"){
     globalThis.reefTest={
-      state:()=>({mode,drawFrames,islandReturn:!!islandReturn,grounded,sandLandings,quake:quake.inspect(),growth:mutant,swimPower,fishVision:reef.fishVision,powers:{...selfPowers},peerGrowth,peerPowers:{...peerPowers},barrel:barrel.inspect(),weather,peerName,nickname:options.nick,netRole:lobby.role(),species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,remoteSpecies:other?.root.visible?otherSpecies:null,keys:[...keys],speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,pointerLocked:document.pointerLockElement===canvas,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime,health,energy:energy.amount,boosting:energy.boosting,recharging:energy.recharging,damageTaken,damageDealt,killed,deathCount,protected:tick<protectedUntil,peerHealth,wounds:skin.marks(fish),otherWounds:skin.marks(other),chewCount,stirCount,attackCount,sediment:sand.inspect(),impacts:bites.inspect()}),
+      state:()=>({mode,drawFrames,testIslets:testIslets?{...testIslets}:null,grounded,sandLandings,beachDelta:reef.beachDelta?.(p.x,p.z)??0,restPitch,restRoll,quake:quake.inspect(),growth:mutant,swimPower,fishVision:reef.fishVision,powers:{...selfPowers},peerGrowth,peerPowers:{...peerPowers},barrel:barrel.inspect(),weather,peerName,nickname:options.nick,netRole:lobby.role(),species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,remoteSpecies:other?.root.visible?otherSpecies:null,keys:[...keys],speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,pointerLocked:document.pointerLockElement===canvas,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime,health,energy:energy.amount,boosting:energy.boosting,recharging:energy.recharging,damageTaken,damageDealt,killed,deathCount,protected:tick<protectedUntil,peerHealth,wounds:skin.marks(fish),otherWounds:skin.marks(other),chewCount,stirCount,attackCount,sediment:sand.inspect(),impacts:bites.inspect()}),
       setPosition:(x,y,z)=>{if(!isFree(x,y,z))return false;p.set(x,y,z);velocity.set(0,0,0);resetMotion();airborne=grounded=false;canBreach=true;waitBreach=wetEntry=0;snapCamera=true;return true;},
       look:(yaw,y)=>{cameraMouse.yaw=yaw;cameraMouse.pitch=y;},
+      dropOnBeach:(x,y,z,yaw=0)=>{
+        if(!isFree(x,y,z)||y<=level(x,z))return false;
+        p.set(x,y,z);velocity.set(Math.sin(yaw)*1.2,-.5,Math.cos(yaw)*1.2);resetMotion();
+        heading=cameraMouse.yaw=yaw;cameraMouse.pitch=0;airborne=airCrossed=true;grounded=false;snapCamera=true;return true;
+      },
       sandAt:(x,z)=>({level:reef.height(x,z),sand:reef.sandAt(x,z)}),
       usableSand:(x,z)=>{const y=reef.height(x,z)+.89;return isFree(x,y,z)&&sand.canStir(x,y,z,1.6)?[x,y,z]:null;},
       reefHit:(origin,direction,reach)=>bites.pickReef(origin,direction,reach),

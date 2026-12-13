@@ -163,7 +163,8 @@ vec3 medium(vec3 col,vec3 dir,float dist,float visibility){
   haze=mix(vec3(.0013,.006,.017),haze,.095+.905*twilight);
   // Surface glow reads from the trench without lighting its entire water column.
   haze+=vec3(.002,.025,.044)*pow(max(.0,dir.y),4.)*exp(-eyeDepth*.018);
-  vec3 nocturne=vec3(.004,.011,.043)+(.085+.9*up)*vec3(.007,.022,.094)*depth;
+  vec3 nocturne=vec3(.003,.012,.032)+(.085+.9*up)*vec3(.009,.036,.083)*depth;
+  nocturne+=vec3(.020,.046,.066)*s2*s2*depth;
   haze=palette(haze,mix(haze*.26,vec3(.032,.061,.076),.31)+vec3(.032,.069,.114)*uCloudFire*(.39+up),
       nocturne,mix(haze*vec3(1.63,.62,.35),vec3(.21,.138,.051),.17+.23*up));
   // Fish vision resolves more contrast through the water, not through
@@ -264,15 +265,23 @@ vec3 skyColor(vec3 D,bool detail){
     sky+=uMood.x*(silver-blue);
   }
   if(uMood.y>.0001){
-    vec3 night=mix(vec3(.001,.004,.021),vec3(.017,.055,.132),exp(-y*4.8));
+    vec3 night=mix(vec3(.002,.005,.019),vec3(.022,.054,.103),exp(-y*4.8));
+    float veil=smoothstep(.49,.84,n)*smoothstep(.0,.17,y);
     if(detail){
-      vec2 g=D.xz/(.24+y)*83.;
-      vec2 cell=floor(g),diff=fract(g)-.5;
+      vec2 g=D.xz/(.54+y)*80.;
+      vec2 cell=floor(g);
       float seed=starHash(cell);
-      float star=(1.-smoothstep(.01,.153+seed*.09,length(diff)))*smoothstep(.97,.995,seed);
-      night+=vec3(.46,.65,1.)*star*smoothstep(.02,.29,y);
+      vec2 diff=fract(g)-.25-.5*fract(seed*vec2(537.,833.));
+      float star=1.-smoothstep(.001,.019+.035*fract(seed*139.),dot(diff,diff));
+      star*=smoothstep(.931,.999,seed)*smoothstep(.08,.36,y)*(1.-veil);
+      night+=mix(vec3(.45,.61,.87),vec3(.87,.74,.61),fract(seed*937.))*star;
     }
-    night+=vec3(.63,.77,1.)*(.096*pow(m,38.)+.39*pow(m,1223.)+2.4*smoothstep(.99955,.99975,m));
+    // The moon, its halo and the silver lining of passing clouds use the
+    // same direction as the reflection and the refracted shafts below.
+    float halo=pow(m,29.);
+    night+=vec3(.026,.044,.070)*veil*(.32+1.28*halo);
+    night+=vec3(.68,.81,1.)*(.093*halo+.43*pow(m,957.))*(1.-.56*veil);
+    night+=vec3(1.90,2.03,2.18)*smoothstep(.99972,.99981,m)*(1.-.80*veil);
     sky+=uMood.y*(night-blue);
   }
   if(uMood.z>.0001){
@@ -381,6 +390,14 @@ void main(){
     slope+=capillaryWeight*(.13*R*(capillary.xy-.5)+.071*(crosswind.xy-.5));
   }
   vec3 N=normalize(vec3(slope.x,1.,slope.y));
+  // Short-lived light on moving wave crests, not a glowing caustic
+  // texture laid over the entire surface. Both sides see the same patch.
+  float bloom=0.;
+  if(uMood.y>.001){
+    float compress=smoothstep(.015,.060,vSeaPosition.y+.018*(swell.a-.5));
+    float flecks=smoothstep(.18,.68,swell.b+.42*length(n2));
+    bloom=uMood.y*compress*flecks*(.28+.72*smoothstep(.31,.79,swell.a));
+  }
   if(seenAbove){
     float shore=shoreAt(st);
     float shoal=smoothstep(-3.4,-.64,shore);
@@ -408,13 +425,14 @@ void main(){
     body=mix(body,body*vec3(1.09,1.27,1.12)+vec3(.015,.058,.041),shoal*.67);
     float turb=(.26+.65*smoothstep(1.,17.,d))*(1.-.38*shoal);
     float a=turb+(1.-turb)*F;
-    vec3 sea=(refl*F+body*(1.-F)*turb)/a+vec3(1.,.80,.49)*spec;
+    vec3 sea=(refl*F+body*(1.-F)*turb)/a+mix(vec3(1.,.80,.49),vec3(.62,.81,1.),uMood.y)*spec;
     sea=mix(sea,vec3(.65,.83,.92),min(.91,froth*.83+spindrift*.34));
-    sea+=uMood.y*vec3(.01,.73,.86)*pow(max(.0,swell.b),3.);
+    sea+=vec3(.005,.35,.50)*bloom;
     vec3 farwater=palette(vec3(.12,.42,.58),vec3(.056,.092,.114),vec3(.009,.026,.062),vec3(.44,.151,.07));
     farwater+=vec3(.034,.060,.093)*uCloudFire;
     sea=mix(sea,farwater,smoothstep(25.,119.,d)*.94);
-    vec3 shoreFoam=palette(vec3(.78,.89,.87),vec3(.57,.68,.71),vec3(.035,.087,.16),vec3(.89,.66,.47));
+    vec3 shoreFoam=palette(vec3(.78,.89,.87),vec3(.57,.68,.71),
+      vec3(.034,.104,.163)+vec3(.002,.41,.58)*smoothstep(.14,.62,swell.b+.29*length(n2)),vec3(.89,.66,.47));
     sea=mix(sea,shoreFoam,shoreline*.74);
     gl_FragColor=vec4(sea,clamp(a+spec+shoreline*.24,.0,1.));
   }else{
@@ -435,11 +453,10 @@ void main(){
     sea=palette(sea,sea*vec3(.283,.272,.301)+vec3(.012,.018,.028),sea*vec3(.06,.093,.19),sea*vec3(3.8,.74,.37));
     float foam=max(0.,vSeaPosition.y+.52*length(vSeaSlope));
     sea+=uMood.x*vec3(.107,.185,.21)*smoothstep(.13,.81,foam)*(.54+.58*swell.a);
-    sea+=uMood.y*vec3(.01,.73,.84)*pow(max(.0,swell.b),3.);
     float critical=mix(.067,.029,capillaryWeight*.75);
     float trans=smoothstep(-critical,critical,k)*(.98-.58*pow(1.-sqrt(max(.0,k)),5.));
     sky+=glints*palette(vec3(.11,.19,.21),vec3(.052,.083,.105),vec3(.013,.048,.076),vec3(.236,.146,.069));
-    gl_FragColor=vec4(medium(mix(sea,sky,trans)+spindrift*vec3(.05,.16,.22),D,d),.985-.21*trans);
+    gl_FragColor=vec4(medium(mix(sea,sky,trans)+spindrift*vec3(.05,.16,.22)+vec3(.003,.18,.27)*bloom,D,d),.985-.21*trans);
   }
 `+finish;
 // A continuously curved camera-centred grid: sub-decimetre ripple detail
@@ -569,9 +586,9 @@ export function installOptics(T,scene,reef){
       if(uMood.y>.0001 && K.x>1.4 && K.x<2.6){
         vec2 coralUV=(P.xz+.37*P.y)*.47;
         float coralNoise=texture2D(strata,coralUV).r;
-        float glowing=smoothstep(.41,.812,coralNoise)*(.57+.43*max(0.,n.y));
-        float glimmer=.76+.24*sin(1.44*uTime+.64*P.x+.81*P.z);
-        vec3 phosphor=mix(vec3(.095,.82,1.16),vec3(.89,.11,.97),smoothstep(.07,.57,C.r-C.b));
+        float glowing=smoothstep(.50,.865,coralNoise)*(.42+.58*max(0.,n.y));
+        float glimmer=.86+.14*sin(.67*uTime+.64*P.x+.81*P.z);
+        vec3 phosphor=mix(vec3(.029,.47,.54),vec3(.24,.15,.40),smoothstep(.07,.57,C.r-C.b));
         color+=phosphor*glowing*glimmer*uMood.y*exp(-max(0.,-P.y-11.)*.048);
       }
       gl_FragColor=vec4(medium(color,ray,d,transmission),1.);`);
@@ -588,10 +605,12 @@ export function installOptics(T,scene,reef){
  const fog=scene.fog;
  const defaultSun=uniforms.toSun.value.clone();
  const lowSun=new T.Vector3(-.342,.671,.658).normalize();
- const coldMoon=new T.Vector3(-.274,.824,.495).normalize();
+ const coldMoon=new T.Vector3(-.303,.78,.548).normalize();
  const domeLight=scene.children.find(l=>l.isHemisphereLight);
  const beams=scene.children.filter(l=>l.isDirectionalLight);
  const gust=makeRainAndGlow(T,scene,uniforms);
+ const wake=makePlanktonWake(T,scene,uniforms);
+ reef.setPlanktonSwimmers=wake.set;
  const thunderstorm=makeThunderstorm(T,reef,uniforms);
  const original=scene.children.filter(l=>l.isLight).map(light=>({light,energy:light.intensity,rgb:light.color.clone()}));
  const normalFog=fog?.color.clone();
@@ -629,6 +648,7 @@ export function installOptics(T,scene,reef){
     fog.color.setRGB(normalFog.r*(1.-night*.4+4.81*dusk)*(1-.74*deep),normalFog.g*(1.-night*.79-storm*.52-.30*dusk)*(1-.86*deep),normalFog.b*(1.-night*.52-storm*.42-.69*dusk)*(1-.63*deep));
   }
   gust.update(storm,night,depth,uniforms.uLow.value);
+  wake.update(dt,night,depth,uniforms.uLow.value,e);
   if(storm<.998)patches.update(e.x-e.y*s.x/s.y,e.z-e.y*s.z/s.y,t);
   uniforms.uWaterDepth.value=depth;
   if(reef.shallows){uniforms.uHasShore.value=true;uniforms.uShallows.value=reef.shallows;if(reef.shoreOrigin)uniforms.uShoreOrigin.value=reef.shoreOrigin;}
@@ -703,10 +723,11 @@ function makeRainAndGlow(T,scene,uniforms){
     vec4 eye=viewMatrix*vec4(p,1.);
     float d=length(eye.xyz),pulse=.5+.5*sin(seed+uTime*(.6+1.15*position.z));
     float cluster=smoothstep(-1.25,.41,cos(p.z*1.22+sin(p.y))+.61*cos(p.x*1.91+p.y*.9));
-    alpha=uMood.y*(.36+.64*pulse)*(.49+.51*cluster)*smoothstep(.2,1.5,d)*(1.-smoothstep(6.,11.,d))*(1.-smoothstep(-.65,-.05,p.y));
+    float flash=pulse*pulse*pulse*pulse;
+    alpha=uMood.y*(.026+.57*flash*flash)*(.11+.89*cluster)*smoothstep(.2,1.5,d)*(1.-smoothstep(6.,11.,d))*(1.-smoothstep(-.65,-.05,p.y));
     tone=fract(37.217*seed);
     gl_Position=projectionMatrix*eye;
-    gl_PointSize=clamp((26.+58.*pulse)*(.63+.57*tone)/max(1.,-eye.z),2.,47.);
+    gl_PointSize=clamp((18.+49.*flash)*(.63+.57*tone)/max(1.,-eye.z),2.,33.);
    }`,
   fragmentShader:`varying float alpha,tone;
    void main(){
@@ -725,4 +746,123 @@ function makeRainAndGlow(T,scene,uniforms){
    if(rain.visible)lineGeometry.setDrawRange(0,low?1920:rainCount*2);
    if(plankton.visible)dotGeometry.setDrawRange(0,low?1290:glowCount);
  }};
+}
+
+// The fish stir a trail of tiny light pulses; the water, not the fish or
+// camera, owns each one after activation. A single ring serves both players.
+// Its clock is local so a lobby clock correction cannot replay old pulses.
+function makePlanktonWake(T,scene,uniforms){
+ const capacity=384,geo=new T.BufferGeometry();
+ const xyz=new T.BufferAttribute(new Float32Array(capacity*3),3).setUsage(T.DynamicDrawUsage);
+ const pulse=new T.BufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
+ geo.setAttribute('position',xyz);geo.setAttribute('pulse',pulse);geo.setDrawRange(0,0);
+ const clock={value:0},resolution={value:640},dims=new T.Vector2();
+ const points=new T.Points(geo,new T.ShaderMaterial({
+   transparent:true,depthTest:true,depthWrite:false,blending:T.AdditiveBlending,
+   uniforms:{uMood:uniforms.uMood,elapsed:clock,screenHeight:resolution},
+   vertexShader:`
+     uniform float elapsed,screenHeight;
+     uniform vec3 uMood;
+     attribute vec4 pulse;
+     varying float power,tone,haze;
+     void main(){
+       float age=elapsed-pulse.x;
+       tone=pulse.z;
+       haze=step(.82,tone);
+       float phase=age/(.42+.50*fract(tone*17.8));
+       if(phase>=1. || phase<=0.){
+         power=0.;gl_Position=vec4(-2.,0.,0.,1.);gl_PointSize=1.;return;
+       }
+       // Sheared water spreads and loses momentum; most cells flash once
+       // with a fast attack, then decay into the passing wake.
+       float arc=6.283185*tone,spread=pulse.y*phase*(1.-.52*phase);
+       vec3 p=position+spread*vec3(cos(arc),.44*sin(3.*arc),sin(arc));
+       p.xz+=age*vec2(.058,-.019);
+       vec4 eye=viewMatrix*vec4(p,1.);
+       float d=length(eye.xyz);
+       float fade=smoothstep(.04,.16+pulse.y*.9,d)*(1.-smoothstep(12.,36.,d));
+       float flash=smoothstep(0.,.084,phase)*(1.-smoothstep(.14,1.,phase))*exp(-1.82*phase);
+       power=uMood.y*pulse.w*flash*fade*(1.-smoothstep(-.09,.005,p.y));
+       gl_Position=projectionMatrix*eye;
+       float width=pulse.y*mix(.82,2.36,haze)*(.78+.51*phase);
+       gl_PointSize=clamp(.5*screenHeight*projectionMatrix[1][1]*width/max(.08,-eye.z),3.,64.);
+     }`,
+   fragmentShader:`
+     varying float power,tone,haze;
+     void main(){
+       vec2 uv=2.*gl_PointCoord-1.;
+       float r2=dot(uv,uv);
+       float soft=max(.0,exp(-4.8*r2)-.0083);
+       float dotLight=(1.-smoothstep(.0001,.028,r2))*(1.-haze);
+       vec3 cyan=mix(vec3(.028,.60,1.),vec3(.040,.97,.82),fract(tone*7.));
+       gl_FragColor=vec4(cyan+vec3(.405,.173,.084)*dotLight,
+         power*(dotLight+mix(.31,.175,haze)*soft));
+     }`
+ }));
+ points.name='Ночное сияние • след';points.frustumCulled=false;points.visible=false;
+ points.onBeforeRender=renderer=>{resolution.value=renderer.getDrawingBufferSize(dims).y;};
+ scene.add(points);
+ let head=0,count=0,until=0,seed=0x44a0d9f;
+ const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+ const stream=()=>({pose:null,prev:new T.Vector3(),ready:false,carry:0});
+ const players=[stream(),stream()];
+ function advect(s,dt,eye,low){
+   const pose=s.pose;s.pose=null;
+   const p=pose?.position;
+   if(!p||p.y>.05||p.distanceToSquared(eye)>42*42){
+     s.ready=false;s.carry=0;return;
+   }
+   const old=s.prev,step=p.distanceTo(old);
+   // No bright straight lines after a teleport, respawn or packet catch-up.
+   if(!s.ready||step>dt*60+.28){
+     old.copy(p);s.ready=true;s.carry=0;return;
+   }
+   const v=Math.min(step/dt,pose.speed);
+   if(!(v>.23)){old.copy(p);return;}
+   const len=Math.min(30,Math.max(.12,pose.length));
+   const speed=Math.min(1,(v-.23)/(4.2+.58*len));
+   const rate=(low?83:174)*Math.sqrt(speed);
+   const n=Math.floor(s.carry+=dt*rate);s.carry-=n;
+   const sn=Math.sin(pose.yaw),cs=Math.cos(pose.yaw),up=Math.sin(pose.pitch),flat=Math.cos(pose.pitch);
+   const width=Math.min(.78,.018+.091*Math.sqrt(len)+.014*len);
+   for(let i=0;i<n;i++){
+     const f=(i+rand())/n,birth=clock.value-dt*(1-f);
+     const flank=rand()<.32;
+     const back=(flank?rand()*.38-.16:.36+rand()*.21)*len;
+     const swing=.080*Math.sin(11.8*birth+back*.53);
+     const lateral=len*(flank?(rand()<.5?-1:1)*(.093+.126*rand()):swing+.25*(rand()-.5));
+     const down=(rand()-.5)*len*(flank?.132:.22);
+     const x=old.x+(p.x-old.x)*f-sn*(back*flat-down*up)+cs*lateral;
+     const y=old.y+(p.y-old.y)*f-up*back-flat*down;
+     const z=old.z+(p.z-old.z)*f-cs*(back*flat-down*up)-sn*lateral;
+     if(y>-.018)continue;
+     xyz.setXYZ(head,x,y,z);
+     pulse.setXYZW(head,birth,width*(.71+rand()*.66),rand(),(.35+.79*rand())*(.46+.54*speed));
+     head=(head+1)%capacity;
+     count=Math.min(count+1,capacity);
+     until=clock.value+.93;
+   }
+   old.copy(p);
+ }
+ return {
+   set(local,remote){players[0].pose=local;players[1].pose=remote;},
+   update(dt,night,depth,low,eye){
+     if(night<.005||!(dt>0)){
+       if(count){geo.setDrawRange(0,0);head=count=until=0;clock.value=0;}
+       for(const s of players){s.pose=null;s.ready=false;s.carry=0;}
+       points.visible=false;return;
+     }
+     clock.value+=dt;
+     const start=head;
+     for(const s of players)advect(s,dt,eye,low);
+     if(head!==start){
+       xyz.needsUpdate=pulse.needsUpdate=true;
+       geo.setDrawRange(0,count);
+     }
+     points.visible=clock.value<until;
+     // Above water, draw before the refracting sheet so it filters the
+     // light. Below, the surface depth clips emissions behind the waves.
+     points.renderOrder=depth<0?2:4;
+   }
+ };
 }

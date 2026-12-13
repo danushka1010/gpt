@@ -17,6 +17,7 @@ function tex(T,bytes,n,repeat=true){
 }
 import {makeRefuges} from "./refuges.mjs?v=11";
 import {makeKelpBrush} from "./kelp.mjs?v=10";
+import {makeBeachSand} from "./beach.mjs?v=24";
 
 // Periodic value noise, with independent scales for the long ridges and fine mineral grain.
 function noise(n,L,rand){
@@ -248,8 +249,16 @@ void main(){
 const reefFragment=waterGLSL+`
 uniform sampler2D shadowAtlas;
 uniform sampler2D uFace,uRelief,uLiving,uSand,uSandRelief;
+uniform vec4 uTrunkA,uTrunkB;
+uniform vec3 uPressA,uPressB;
 varying float reveal;
 varying vec3 P,N,C,K;
+float beachContact(vec4 trunk,vec3 pressure){
+  if(pressure.z<=0.)return 0.;
+  vec2 d=P.xz-trunk.xy;
+  vec2 q=vec2(dot(d,trunk.zw),dot(d,vec2(trunk.w,-trunk.z)))*pressure.xy;
+  return pressure.z*(1.-smoothstep(.07,1.23,dot(q,q)));
+}
 // Triplanar mapping uses the undeformed world normal. Thus deposits and
 // cracks stay put even when the viewer moves or a wave shadow passes.
 vec3 projectionWeight(vec3 n){
@@ -412,6 +421,7 @@ void main(){
     float sheen=pow(max(0.,dot(toSun,reflect(ray,n))),32.)*strand*.21;
     vec3 beach=albedo*(vec3(.54,.61,.68)+vec3(1.03,.942,.806)*facing)*shade;
     beach*=mix(vec3(1.03,.997,.96),vec3(.67,.605,.53),strand);
+    if(P.y>-.1)beach*=1.-max(beachContact(uTrunkA,uPressA),beachContact(uTrunkB,uPressB));
     color=mix(color,beach+sheen,exposed);
   }
   if(K.x>=6.){
@@ -505,8 +515,9 @@ function cayAt(i,j){
   if(cayCache.size>=1024)cayCache.delete(cayCache.keys().next().value);
   cayCache.set(key,island);return island;
 }
-function islandsNear(x,z,radius=64){
+function islandsNear(x,z,radius=64,placed=null){
   const out=[],r=Math.min(384,Math.max(0,radius));
+  if(placed)for(const c of placed)if((c.x-x)**2+(c.z-z)**2<=r*r)out.push(c);
   for(let j=Math.floor((z-r)/16);j<=Math.floor((z+r)/16);j++){
     for(let i=Math.floor((x-r)/16);i<=Math.floor((x+r)/16);i++){
       const c=cayAt(i,j); if(c&&(c.x-x)**2+(c.z-z)**2<=r*r)out.push(c);
@@ -532,7 +543,11 @@ function cayHeight(c,x,z){
   // Shallow sloping strand, not a vertical lip or a disc floating above
   // the shelf. Curvature increases only under water, beyond the swash.
   const shore=(q-1)*c.b;
-  return -shore*(1.4*c.h/c.b+.185*shore)-.028*Math.max(0,Math.sqrt(r2)-11)**3;
+  // The Y approach must stay open at the caller's *actual* depth. Leave
+  // a swash shelf, then fold the lee slope below even the deep seabed
+  // before v=-9. A full grid cell of clear water separates it from v=-10.
+  const apron=c.test&&c.lee?1.62*Math.max(0,-v-5.85)**3:0;
+  return -shore*(1.4*c.h/c.b+.185*shore)-.028*Math.max(0,Math.sqrt(r2)-11)**3-apron;
 }
 // Soft baked shade follows the tilt of the sun and the crown. Its edge is
 // broken up by the long leaves; no shadow pass on phones or older GPUs.
@@ -681,7 +696,7 @@ function withCoast(y,x,z,nearby){
   const overlap=Math.max(0,1-Math.abs(y-cap));
   return Math.max(cap,y)+.25*overlap*overlap;
 }
-function coastMap(T){
+function coastMap(T,placed){
   const n=128,pixels=new Uint8Array(n*n),origin=new T.Vector2(-1e9,-1e9);
   const map=new T.DataTexture(pixels,n,n,T.RedFormat,T.UnsignedByteType);
   map.wrapS=map.wrapT=T.ClampToEdgeWrapping;
@@ -690,7 +705,7 @@ function coastMap(T){
     const ox=Math.floor(x/16)*16-56,oz=Math.floor(z/16)*16-56;
     if(origin.x===ox&&origin.y===oz)return;
     origin.set(ox,oz);pixels.fill(0);
-    for(const c of islandsNear(ox+64,oz+64,110)){
+    for(const c of islandsNear(ox+64,oz+64,110,placed)){
       const x1=Math.min(n,Math.ceil(c.x-ox+16)),z1=Math.min(n,Math.ceil(c.z-oz+16));
       const x0=Math.max(0,Math.floor(c.x-ox-16)),z0=Math.max(0,Math.floor(c.z-oz-16));
       for(let j=z0;j<z1;j++)for(let i=x0;i<x1;i++){
@@ -814,14 +829,19 @@ function region(x,z){
 }
 // Padded tiles allow central differences to agree on shared edges. Keep data
 // only for the player's neighbourhood; rebuilding a tile reproduces it exactly.
-function outerBath(){
+function outerBath(placed=null){
   const grids=new Map(), n=oceanSteps, w=n+3;
   function grid(cx,cz){
     const id=cx+cz*65536;
     if(grids.has(id))return grids.get(id);
-    const Y=new Float32Array(w*w),nearby=islandsNear(cx*16+8,cz*16+8,37);
-    for(let j=-1;j<=n+1;j++)for(let i=-1;i<=n+1;i++)
-      Y[(j+1)*w+i+1]=outerBed((cx*n+i)*oceanStep,(cz*n+j)*oceanStep,nearby);
+    const Y=new Float32Array(w*w),nearby=placed||islandsNear(cx*16+8,cz*16+8,37);
+    for(let j=-1;j<=n+1;j++)for(let i=-1;i<=n+1;i++){
+      const x=(cx*n+i)*oceanStep,z=(cz*n+j)*oceanStep;
+      // The temporary shelf is a separate skin over the original reef.
+      // Its skirt ends below the deepest bottom; no underlying garden,
+      // cached tile, landmark, or natural island ever needs to be rebuilt.
+      Y[(j+1)*w+i+1]=placed?withCoast(-45,x,z,nearby):outerBed(x,z,nearby);
+    }
     const data={cx,cz,Y,nearby};
     grids.set(id,data);
     return data;
@@ -868,10 +888,75 @@ function outerBath(){
     }
     // The palm and brush live in the same streamed GPU batch as their
     // patch of sand. No extra draw call, texture, collider or frame loop.
-    const owner=cayAt(cx,cz);
-    if(owner)plantCay(batch,owner,floor);
+    if(placed){
+      for(const c of placed)if(Math.floor(c.x/16)===cx&&Math.floor(c.z/16)===cz)plantCay(batch,c,floor);
+    }else{
+      const owner=cayAt(cx,cz);
+      if(owner)plantCay(batch,owner,floor);
+    }
   }
   return {floor,seabed,trim};
+}
+
+// A single replaceable cluster, owned by this scene. Reuse the offshore
+// tessellation and foliage batches even inside the static home lagoon.
+// Sampling the same triangles for rendering and contact prevents a lip
+// at a grid boundary or an invisible beach after moving the cluster.
+function makeTestIslets(T,scene,mat,shore,placed){
+  const tiles=new Map();
+  let shelf=null,site=null;
+  function clear(){
+    if(!shelf)return;
+    for(const bed of tiles.values()){
+      api.beach?.unbind(bed,true);
+      scene.remove(bed);bed.geometry.dispose();
+    }
+    tiles.clear();placed.length=0;shelf=site=null;
+    shore.origin.set(-1e9,-1e9);
+  }
+  function place(x,z,yaw){
+    if(![x,z,yaw].every(Number.isFinite)||Math.max(Math.abs(x),Math.abs(z))>786660)return false;
+    if(site&&site.x===x&&site.z===z&&site.yaw===yaw)return true;
+    clear();site={x,z,yaw};
+    const a=cos(yaw),b=sin(yaw);
+    for(const [k,u,v] of [[0,0,0],[1,-16.6,12.4],[2,16.3,14.1]]){
+      const base=palmKeys[k],src=cayAt(Math.floor(base.x/16),Math.floor(base.z/16));
+      const angle=base.angle-yaw,c={...src,test:true,x:x+a*u+b*v,z:z-b*u+a*v,angle,c:cos(angle),s:sin(angle)};
+      const move=p=>({...p,x:c.x+a*(p.x-src.x)+b*(p.z-src.z),z:c.z-b*(p.x-src.x)+a*(p.z-src.z)});
+      const p=src.palm;
+      c.palm={...move(p),dx:a*p.dx+b*p.dz,dz:a*p.dz-b*p.dx};
+      c.tufts=src.tufts.map(move);
+      placed.push(c);
+    }
+    shelf=outerBath(placed);
+    for(const c of placed){
+      for(let j=Math.floor((c.z-24)/16);j<=Math.floor((c.z+24)/16);j++)
+        for(let i=Math.floor((c.x-24)/16);i<=Math.floor((c.x+24)/16);i++){
+          const key=i+j*131072;
+          if(tiles.has(key))continue;
+          const dx=Math.max(0,Math.abs(c.x-i*16-8)-8),dz=Math.max(0,Math.abs(c.z-j*16-8)-8);
+          if(dx*dx+dz*dz>=24*24)continue;
+          const batch=new Batch();shelf.seabed(batch,i,j);
+          if(!batch.p.some((v,k)=>k%3===1&&v> -40))continue;
+          const bed=batch.build(T,mat,true);
+          bed.name='Островки · песок и пальмы';bed.geometry.computeBoundingBox();
+          api.beach?.bind(bed,i,j,true);
+          tiles.set(key,bed);scene.add(bed);
+        }
+    }
+    shore.origin.set(-1e9,-1e9);
+    return true;
+  }
+  function floor(x,z){
+    if(!shelf||Math.abs(x-site.x)>49||Math.abs(z-site.z)>49)return -256;
+    return tiles.has(Math.floor(x/16)+Math.floor(z/16)*131072)?shelf.floor(x,z):-256;
+  }
+  function zone(x,z){return shelf&&floor(x,z)>-3.3?'Песчаный остров':region(x,z);}
+  function update(eye,reach){
+    if(shelf)for(const bed of tiles.values())bed.visible=bed.geometry.boundingBox.distanceToPoint(eye)<reach;
+  }
+  const api={place,clear,floor,zone,update,beach:null};
+  return api;
 }
 
 function bathymetry(){
@@ -997,11 +1082,20 @@ function showGarden(m,eye,tiers,extra){
   g.setDrawRange(0,g.userData.cut[k]);
 }
 
-function buildWorld(T,scene,sun,mat,kelp){
+function buildWorld(T,scene,sun,mat,kelp,tests){
   let rand=rng(3810016);const pick=a=>a[Math.floor(rand()*a.length)],angle=()=>rand(0,tau);
   const {size,W,step,Y,M,mesas,ground:home,kind:homeKind}=bathymetry(), O=new Batch(), white=[1,1,1];
+  const beach=makeBeachSand(T);
+  Object.assign(mat.uniforms,beach.uniforms);
+  tests.beach=beach;
   const outside=outerBath();
   const ground=(x,z)=>Math.abs(x)<64&&Math.abs(z)<64?home(x,z):outside.floor(x,z);
+  // The streamed habitat always roots itself on the permanent seabed;
+  // only swimmers and the surface sampler use the temporary overlay.
+  const contactGround=(x,z)=>{
+    const y=Math.max(ground(x,z),tests.floor(x,z));
+    return y>0?y+beach.delta(x,z):y;
+  };
   const diffuse=512,shadow=new Uint8Array(diffuse*diffuse*4).fill(255),shadeMap=tex(T,shadow,diffuse,false);
   mat.uniforms.shadowAtlas.value=shadeMap;
   const ig=diffuse/128;
@@ -1133,7 +1227,7 @@ function buildWorld(T,scene,sun,mat,kelp){
     }
   }
   function height(x,z){
-    let y=ground(x,z);
+    let y=contactGround(x,z);
     const nearby=obstacles.get(Math.floor(x/4)+128*Math.floor(z/4));
     if(nearby)for(const [cx,cz,w,d,base,h] of nearby){
       const r=((x-cx)/w)**2+((z-cz)/d)**2;
@@ -1142,10 +1236,10 @@ function buildWorld(T,scene,sun,mat,kelp){
     return y;
   }
   function sandAt(x,z){
-    const y=ground(x,z);
+    const y=contactGround(x,z);
     if(height(x,z)>y+.09)return 0;
-    const bedRock=Math.abs(x)<64&&Math.abs(z)<64?homeKind(x,z):reefRock(x,z,y);
-    const gx=ground(x-oceanStep,z)-ground(x+oceanStep,z),gz=ground(x,z-oceanStep)-ground(x,z+oceanStep);
+    const bedRock=Math.abs(x)<64&&Math.abs(z)<64&&tests.floor(x,z)<y?homeKind(x,z):reefRock(x,z,y);
+    const gx=contactGround(x-oceanStep,z)-contactGround(x+oceanStep,z),gz=contactGround(x,z-oceanStep)-contactGround(x,z+oceanStep);
     const up=1/Math.sqrt(1+(gx*gx+gz*gz)/(4*oceanStep*oceanStep));
     return 1-smooth(.10,.89,bedRock+.70*(1-up));
   }
@@ -1809,7 +1903,7 @@ function buildWorld(T,scene,sun,mat,kelp){
       const d=distance(t.x-x,t.z-z);
       if(d>lifeDist+14&&t.planted)releaseLife(t);
       if(d>maxDist+14){
-        if(t.bed){scene.remove(t.bed);t.bed.geometry.dispose();}
+        if(t.bed){beach.unbind(t.bed);scene.remove(t.bed);t.bed.geometry.dispose();}
         cache.delete(id);
       }
     }
@@ -1845,6 +1939,7 @@ function buildWorld(T,scene,sun,mat,kelp){
     outside.seabed(b,t.i,t.j);t.bed=b.build(T,mat,true);
     t.bed.name='Шельф · '+region(t.x,t.z);
     t.bed.geometry.computeBoundingBox();
+    if(t.bed.geometry.boundingBox.max.y>0)beach.bind(t.bed,t.i,t.j);
     scene.add(t.bed);
   }
   function loadLife(t){
@@ -1896,7 +1991,7 @@ function buildWorld(T,scene,sun,mat,kelp){
     [-16.3,-6.8,-18.7,'Янтарная отмель'],
     [0,-9.1,29.5,'Бирюзовый пролив']
   ].map(([x,y,z,label])=>({x,y:Math.max(y,height(x,z)+1.6),z,label}));
-  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setQuakeStrength,
+  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setQuakeStrength,beach,
     setRoomShoal:(pair)=>{roomShoal=pair;},menuShoals:(cam,t,low,dt)=>shoalUpdate(cam,t,low,dt,null)};
 }
 
@@ -2355,7 +2450,7 @@ export function createReef(THREE,scene){
   const bounce=new T.DirectionalLight(0x76dcff,.73);
   bounce.position.set(6,2,-8);
   scene.add(domeLight,sunlight,bounce);
-  const {wave,stone}=textures(T),shore=coastMap(T);
+  const placed=[],{wave,stone}=textures(T),shore=coastMap(T,placed);
   const uniforms={uLow:{value:false},uReveal:{value:4},uTime:{value:0},uVision:{value:0},uHorizon:{value:86},
     waves:{value:wave},strata:{value:stone},toSun:{value:sun},shadowAtlas:{value:null},...detailMaps(T)};
   const water=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
@@ -2365,8 +2460,8 @@ export function createReef(THREE,scene){
   water.name='Риф · окно Снеллиуса';water.frustumCulled=false;water.renderOrder=99;scene.add(water);
   const mat=new T.ShaderMaterial({vertexShader:reefVertex,fragmentShader:reefFragment,side:T.DoubleSide,uniforms});
   mat.defaultAttributeValues.frondBend=[0,0,0];
-  const kelp=makeKelpBrush(T);
-  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal,menuShoals,setQuakeStrength}=buildWorld(T,scene,sun,mat,kelp);
+  const kelp=makeKelpBrush(T),tests=makeTestIslets(T,scene,mat,shore,placed);
+  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal,menuShoals,setQuakeStrength,beach}=buildWorld(T,scene,sun,mat,kelp,tests);
   const dust=plankton(T,scene,uniforms,height,bubbles);
   function setLowQuality(low){
     uniforms.uLow.value=!!low;
@@ -2397,7 +2492,9 @@ export function createReef(THREE,scene){
     const extra=(low?10:13)*vision;
     if(!api.surface)scene.fog.density=.05*(1-.60*vision);
     shore.update(camera.position.x,camera.position.z);
+    tests.update(eye,reach);
     stream(camera,low,t,dt,swimmer,reach,extra,vision);
+    beach.flush(dt);
     kelp.update(swimmer,dt,t);
     const tiers=homeTiers[low?0:1];
     for(const mesh of details)showGarden(mesh,camera.position,tiers,extra);
@@ -2406,10 +2503,12 @@ export function createReef(THREE,scene){
       m.visible=sphere.center.distanceToSquared(camera.position)<(sphere.radius+reach)**2;
     }
   }
-  const api={height,sandAt,canSwim,coralBlocked,update,sites,setSwimmer,setRoomShoal,setLowQuality,region,zoneAt:region,
+  const api={height,sandAt,canSwim,coralBlocked,update,sites,setSwimmer,setRoomShoal,setLowQuality,region:tests.zone,zoneAt:tests.zone,
+    pressBeach:beach.press,beachDelta:beach.delta,clearBeach:beach.clear,
     setFishVision,setQuakeStrength,get fishVision(){return fishVision;},get visionStrength(){return uniforms.uVision.value;},
     animateLobbyFauna:(dt,t,camera)=>menuShoals(camera,t,uniforms.uLow.value,dt),
     refugeAt:refuges.at,findRefuge:refuges.closest,refuges:refuges.locations,
-    islandsNear,islandDemo,shallows:shore.map,shoreOrigin:shore.origin};
+    islandsNear:(x,z,r)=>islandsNear(x,z,r,placed),islandDemo,placeTestIslets:tests.place,clearTestIslets:tests.clear,
+    shallows:shore.map,shoreOrigin:shore.origin};
   return api;
 }

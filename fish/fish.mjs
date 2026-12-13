@@ -1619,5 +1619,183 @@ function spawn(T,value,small){
   }
   return {root,update,dispose};
 }
-export function makeFish(THREE,species=0){return spawn(THREE,species,false)}
+// Dry poses belong to a landed actor, not to every fish above sea level.
+// Bake the relaxed silhouette and its normals once into each hero mesh.
+// The land blend is individual, even when several actors share one skin.
+// This avoids a CPU mesh update on every frame or a second, duplicate draw.
+function bakeStrand(T,g,id){
+  const a=g.attributes;
+  if(a.aSandPosition)return;
+  const shark=id===4||id===8||id===9,side=!shark&&id!==5&&id!==7;
+  // Measurements in the authoring frame (root and mesh scale are external).
+  const length=heroExtent[id]||[0,0,0,0,3.51,2.51,2.31,0,6.02,7.50,3.2][id];
+  const depth=[.219,.171,.276,.160,.234,.120,.267,.345,.640,.640,.129][id];
+  const high=[.35,.415,.36,.51,0,0,.355,0,0,0,.202][id];
+  const pos=a.position.clone(),breathing=new Float32Array(pos.count);
+  const contact=new T.BufferAttribute(new Float32Array(pos.count*4),4);
+  const probes=[];
+  function weight(i,channel,w,y){
+    contact.array[i*4+channel]=w;
+    if(w>.83&&(!probes[channel]||y<probes[channel].y))probes[channel]={i,y,w};
+  }
+  for(let i=0;i<pos.count;i++){
+    let x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+    const s=Math.sign(x),ax=abs(x),station=z/length;
+    if(shark){
+      // Fold pectorals aft around their shoulders. This is a sweep, not a
+      // scale: the chord and rounded leading edge keep their thickness.
+      const h=id===9?.59:id===4?.20:.48,span=id===9?1.852:id===4?.794:1.387;
+      const pivot=id===9?.53:id===4?.47:.10;
+      const wing=id===9?a.whaleRig.getZ(i):id===4?a.aFishRig.getX(i):a.apexRig.getX(i)===2;
+      if(wing&&ax>h){
+        const q=smooth(h,span,ax),sweep=q*(id===9?.52:id===4?.39:.34);
+        x=s*(h+cos(sweep)*(ax-h)+sin(sweep)*(z-pivot));
+        z=pivot+cos(sweep)*(z-pivot)-sin(sweep)*(ax-h);
+        y-=q*(id===9?.115:id===4?.007:.038);
+        weight(i,s>0?0:1,smooth(h,h+.76*(span-h),ax),y);
+      }
+      // A shark rests belly-down; the much deeper lower caudal lobe would
+      // otherwise pierce the beach. Twist the *whole* flexible peduncle
+      // progressively, laying the blade over instead of cutting off its tip.
+      const tail=smooth(.176,id===4?.375:.441,-station),twist=(id===4?1.30:1.24)*tail;
+      const u=cos(twist)*x-sin(twist)*y;
+      y=sin(twist)*x+cos(twist)*y-depth*tail*(id===4?.412:.455);
+      x=u;
+      y-=depth*.28*smooth(id===4?.275:.20,.451,station);
+      if(station<-.18)weight(i,2,smooth(.18,.437,-station),y);
+      if(station>.20)weight(i,3,smooth(.20,.346,station),y);
+    }else if(id===5){
+      // A ray's wings settle from the keel outward onto the wet sand.
+      const sag=.139*smooth(.12,.99,ax)+.035*smooth(.51,1.55,-z);
+      if(sag)y-=min(sag,max(0,y+.116)*.985);
+      if(ax>.10)weight(i,s>0?0:1,smooth(.10,.57,ax),y);
+      if(z<-.5)weight(i,2,smooth(.50,1.38,-z),y);
+      if(z>.46)weight(i,3,smooth(.46,.81,z),y);
+    }else if(id===7){
+      // Boxfish have a rigid, flat-bottomed carapace.
+      if(a.aFishRig.getX(i)){
+        const excess=max(0,ax-.27);
+        x-=s*excess*.73;z-=excess*.68;y-=excess*.37;
+      }
+      y-=.135*smooth(.23,.50,-station);
+    }else{
+      // Thin-bodied fish rest on the right flank (root roll -PI/2).
+      // The lower paired fin flattens into the sand and the exposed fin
+      // folds aft. Lionfish bones and membranes follow the same mapping.
+      if(a.sailFold){
+        y+=a.sailFold.getX(i)*.90;z+=a.sailFold.getY(i)*.90;
+      }
+      const paired=id===10?a.sailWeight.getZ(i):a.aFishRig.getX(i);
+      if(paired){
+        const hinge=depth*.90,beyond=max(0,ax-hinge);
+        const range=depth*(s>0?.086:.27);
+        const folded=range*Math.tanh(beyond/range);
+        x-=s*(beyond-folded); z-=(beyond-folded)*(id===2?.44:.58);
+      }
+      // The fin edges and the free tail drape toward the beach without
+      // bending the skull or moving the attachment points off the body.
+      const drop=smooth(.13,.43,-station),fringe=smooth(.79,1.62,abs(y)/high);
+      const sag=depth*(.84*drop+.66*fringe*(1-drop));
+      x+=min(sag,max(0,depth-x)*.95);
+    }
+    // A subtle, local pulse at the operculum only. No resting tail beat,
+    // and no breathing into the ground on the weight-bearing flank.
+    if(!side||x<0)breathing[i]=x*.009*gauss((station-(id===9?.23:.17))*14);
+    pos.setXYZ(i,x,y,z);
+  }
+  const temp=new T.BufferGeometry();
+  temp.setAttribute('position',pos);temp.setIndex(g.index);temp.computeVertexNormals();
+  // Preserve smoothed seams and authored eye normals on the rigid trunk.
+  const normal=temp.attributes.normal;
+  for(let i=0;i<pos.count;i++)if(pos.getX(i)===a.position.getX(i)&&pos.getY(i)===a.position.getY(i)&&pos.getZ(i)===a.position.getZ(i))
+    normal.copyAt(i,a.normal,i);
+  g.setAttribute('aSandContact',contact);g.userData.sandProbes=probes;
+  g.setAttribute('aSandPosition',pos);g.setAttribute('aSandNormal',normal);
+  g.setAttribute('aSandBreath',new T.BufferAttribute(breathing,1));
+}
+
+function shoreRig(T,actor,id){
+  const pose=new T.Vector2(),bend=new T.Vector4(0,0,0,0),point=new T.Vector3(),update=actor.update;
+  for(const mesh of actor.root.children){
+    if(!mesh.isMesh)continue;
+    const mat=mesh.material,compile=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+    bakeStrand(T,mesh.geometry,id);
+    mat.customProgramCacheKey=()=>key+'-shore-v24';
+    mat.onBeforeCompile=function(shader,renderer){
+      compile.call(this,shader,renderer);
+      shader.uniforms.uSandPose={value:pose};
+      shader.uniforms.uSandBend={value:bend};
+      // anatomy.mjs inserts the displacement just after begin_vertex.
+      // Keep that displacement, rather than erasing bite marks on landing.
+      shader.vertexShader=`
+        attribute vec4 aSandContact;
+        uniform vec4 uSandBend;
+        attribute vec3 aSandPosition;
+        attribute vec3 aSandNormal;
+        attribute float aSandBreath;
+        uniform vec2 uSandPose;
+      `+shader.vertexShader
+        .replace('#include <defaultnormal_vertex>',`
+          if(uSandPose.x>0.)objectNormal=mix(objectNormal,aSandNormal,uSandPose.x);
+          #include <defaultnormal_vertex>
+        `)
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvec3 sandMark=transformed-position;')
+        .replace('#include <morphtarget_vertex>',`
+          if(uSandPose.x>0.){
+            vec3 resting=aSandPosition+sandMark;
+            resting.x+=uSandPose.y*aSandBreath;
+            resting.y+=dot(aSandContact,uSandBend);
+            transformed=mix(transformed,resting,uSandPose.x);
+          }
+          #include <morphtarget_vertex>
+        `);
+    };
+    const mirror=mesh.userData.poseForBite;
+    if(mirror)mesh.userData.poseForBite=()=>{
+      const out=mirror();
+      if(pose.x>0){
+        const {aSandPosition:p,aSandBreath:b,aSandContact:{array:c}}=mesh.geometry.attributes;
+        for(let k=0,i=0;k<out.length;k+=3,i++){
+          out[k]=mix(out[k],p.array[k]+pose.y*b.array[i],pose.x);
+          const j=4*i;
+          out[k+1]=mix(out[k+1],p.array[k+1]+c[j]*bend.x+c[j+1]*bend.y+c[j+2]*bend.z+c[j+3]*bend.w,pose.x);
+          out[k+2]=mix(out[k+2],p.array[k+2],pose.x);
+        }
+      }
+      return out;
+    };
+  }
+  actor.update=(dt,speed,t,state={})=>{
+    update(dt,speed,t,state);
+    const down=state.grounded;
+    if(typeof down==='number')pose.x=limit(down);
+    else {
+      const target=down?1:0;
+      pose.x=mix(pose.x,target,1-exp(-(down?22:15)*limit(dt,0,.15)));
+      if(abs(target-pose.x)<.0007)pose.x=target;
+    }
+    pose.y=pose.x?sin(t*2.52+.16*sin(.9*t)):0;
+    // Four small, local terrain probes flex the two wing tips, tail and
+    // chin independently. Never force an overhanging fin down to the seabed.
+    const m=actor.root.children[0],probes=m?.geometry?.userData.sandProbes;
+    if(down&&state.sandHeight&&probes?.length){
+      m.updateWorldMatrix(true,false);
+      const vertical=m.matrixWorld.elements[5];
+      if(vertical>.001)for(let k=0;k<4;k++){
+        const probe=probes[k];if(!probe)continue;
+        point.fromBufferAttribute(m.geometry.attributes.aSandPosition,probe.i).applyMatrix4(m.matrixWorld);
+        const floor=state.sandHeight(point.x,point.z);
+        const travel=id===5?.185:id===4?.14:id===8?.31:.44;
+        const gap=(floor-point.y)/vertical;
+        const goal=floor<-.10?0:limit(gap/probe.w+.003,-travel*(k===3?.46:.85),travel);
+        bend.setComponent(k,mix(bend.getComponent(k),goal,1-exp(-26*dt)));
+      }
+    }else if(!pose.x)bend.set(0,0,0,0);
+  };
+  return actor;
+}
+export function makeFish(THREE,species=0){
+  const id=limit(Number(species)|0,0,FISH_SPECIES.length-1);
+  return shoreRig(THREE,spawn(THREE,id,false),id);
+}
 export function makeSchoolFish(THREE,species=0){return spawn(THREE,species,true)}

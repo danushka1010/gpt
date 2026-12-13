@@ -125,10 +125,10 @@ export function createUI(callbacks={}) {
     for(const card of weatherCards)if(card.disabled!==disabled)card.disabled=disabled;
   }
   const islandBtn=$("islandBtn");
-  function setIslandAccess(allowed,canReturn){
+  function setIslandAccess(allowed,hasIslets){
     if(islandBtn.hidden===allowed)islandBtn.hidden=!allowed;
-    setText("islandTitle",canReturn?"Вернуться из теста":"Попробовать островок");
-    setText("islandHint",canReturn?"К месту, откуда ты приплыл":"Подплыть к песчаному берегу");
+    setText("islandTitle",hasIslets?"Переставить островки":"Создать островки");
+    setText("islandHint","Островки появятся в 10 м перед тобой");
   }
   islandBtn.onclick=()=>{
     if(!islandBtn.hidden&&callbacks.onIsland?.()&&weatherDialog.open)weatherDialog.close();
