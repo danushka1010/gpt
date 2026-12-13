@@ -59,57 +59,93 @@ export function hideDamageRate(margin){
   return margin < -3 ? 25 : margin < 0 ? 10 : 0;
 }
 
-// One unlit translucent curtain. Geometry and hit boundary share the radius.
-// The quiet variations in opacity drift along the current, with no emissive
-// rim, additive highlights, or pulse on damage.
+// The storm and the gameplay boundary share one radius. Duplicate the seam
+// vertex so the sheet can carry a continuous, repeating current around it.
 const veilVertex = `
   uniform float uRadius;
-  varying vec3 vWall;
+  varying vec2 vCurrent;
   varying vec3 vEye;
   void main(){
     vec3 p=vec3(position.x*uRadius,position.y,position.z*uRadius);
-    vWall=position;
+    vCurrent=vec2(uv.x,position.y);
     vec4 eye=modelViewMatrix*vec4(p,1.);
     vEye=eye.xyz;
     gl_Position=projectionMatrix*eye;
   }`;
 const veilFragment = `
+  uniform sampler2D uClouds;
   uniform float uTime;
-  varying vec3 vWall;
+  uniform vec3 uMood;
+  varying vec2 vCurrent;
   varying vec3 vEye;
   void main(){
-    vec2 dir=normalize(vWall.xz);
-    float bend=.72*sin(dot(dir,vec2(5.,7.))+uTime)+.42*cos(dot(dir,vec2(9.,-6.))-2.*uTime);
-    float longWave=.5+.5*sin(vWall.y*.34+bend-uTime);
-    float drift=.5+.5*sin(vWall.y*.84+bend*2.+dot(dir,vec2(13.,2.))+2.*uTime);
-    float layers=smoothstep(.15,.85,longWave)*(.40+.60*drift);
-    vec3 colour=mix(vec3(.035,.046,.270),vec3(.198,.065,.312),.18+.78*layers);
-    float fade=1.-smoothstep(27.,69.,length(vEye));
-    float alpha=(.30+.25*layers+.045*smoothstep(-1.4,.0,vWall.y))*fade;
+    // Integer circumferential repeats and whole-tile offsets make the noise
+    // continuous at both the cylinder seam and the shared time wrap.
+    float a=vCurrent.x, h=vCurrent.y, t=uTime;
+    vec4 current=texture2D(uClouds,vec2(3.*a-t,.021*h-t));
+    vec2 bend=(current.ar-.5)*vec2(.068,.122);
+    vec4 swell=texture2D(uClouds,vec2(5.*a-2.*t,.029*h+t)+bend);
+    vec4 vapour=texture2D(uClouds,vec2(9.*a-5.*t,.058*h-2.*t)+.59*bend+.051*swell.ra);
+    // Stretch the smaller eddies along the wind. These torn sheets of mist
+    // keep their shape on approach instead of magnifying the broad clouds.
+    float d=length(vEye);
+    float nearBank=1.-smoothstep(12.,51.,d);
+    vec2 trail=vec2(19.*a-6.*t+.019*h,.254*h+4.*t);
+    vec4 spray=texture2D(uClouds,trail+.27*bend+.065*vapour.ar);
+    float wisp=smoothstep(.39,.80,.66*spray.r+.34*vapour.a);
+    float wind=h*.78+6.2831853*(a*4.-3.*t)+2.1*current.a+2.6*swell.r;
+    float fold=.5+.5*sin(wind);
+    float bank=smoothstep(.22,.78,.49*swell.r+.23*current.r+.18*vapour.r+.10*fold);
+    float whorl=smoothstep(.19,.43,abs(swell.r-.49)+.19*vapour.r);
+    float streak=smoothstep(.57,.91,fold*.41+swell.a*.32+vapour.r*.27);
+    // Directional shading of broad billows and finer wind-torn folds. No
+    // flash, emissive edge, additional transparent layers or sprite bursts.
+    vec3 colour=mix(vec3(.049,.012,.182),vec3(.296,.058,.532),bank);
+    colour=mix(colour,vec3(.560,.243,.794),.46*streak+.20*whorl+.11*vapour.g);
+    colour=mix(colour,vec3(.493,.240,.686),nearBank*.33*wisp);
+    colour*=.938+.082*fold+.042*streak;
+    float surface=1.-smoothstep(0.,8.,abs(h));
+    colour*=mix(.69,1.,smoothstep(-31.,-1.,h))+.18*surface;
+    colour*=1.-.38*uMood.y-.10*uMood.x;
+    // The opening circle is 100 m across: its distant bank must be legible
+    // immediately, even when the swimmer faces away from the nearest wall.
+    float alpha=.566+.18*bank+.105*streak+.045*surface+nearBank*.045*(wisp-.5);
+    alpha*=mix(.67,1.,smoothstep(.3,9.,d));
+    alpha*=1.-smoothstep(110.,147.,d);
+    alpha*=1.-smoothstep(21.,61.,h+15.*(current.r-.5));
     gl_FragColor=vec4(colour,alpha);
     #include <colorspace_fragment>
   }`;
 
 export function makeHideArena(T,scene){
-  const uniforms={uRadius:{value:50},uTime:{value:0}};
+  // Borrow the shared periodic noise tile used by the weather system. No
+  // extra texture generation, external assets or shader loop on each frame.
+  const water=scene.getObjectByName?.('Риф · окно Снеллиуса')?.material?.uniforms;
+  const uniforms={uRadius:{value:50},uTime:{value:0},
+    uClouds:water?.strata??{value:null},uMood:water?.uMood??{value:new T.Vector3()}};
   let mesh=null;
   const segments=256;
   function build(){
-    const geo=new T.BufferGeometry(),vertex=new Float32Array(segments*6),faces=[];
-    for(let i=0;i<segments;i++){
-      const a=i*Math.PI*2/segments,x=Math.cos(a),z=Math.sin(a);
-      vertex.set([x,-80,z,x,.02,z],i*6);
-      const k=i*2,n=((i+1)%segments)*2;
-      faces.push(k,n,k+1,k+1,n,n+1);
+    const geo=new T.BufferGeometry(),vertex=new Float32Array((segments+1)*6),
+      current=new Float32Array((segments+1)*4),faces=[];
+    for(let i=0;i<=segments;i++){
+      const s=i/segments,a=s*Math.PI*2,x=Math.cos(a),z=Math.sin(a);
+      vertex.set([x,-80,z,x,70,z],i*6);
+      current.set([s,0,s,1],i*4);
+      if(i<segments){
+        const k=i*2,n=k+2;
+        faces.push(k,n,k+1,k+1,n,n+1);
+      }
     }
     geo.setAttribute('position',new T.BufferAttribute(vertex,3));
+    geo.setAttribute('uv',new T.BufferAttribute(current,2));
     geo.setIndex(faces);
     mesh=new T.Mesh(geo,new T.ShaderMaterial({
       uniforms,vertexShader:veilVertex,fragmentShader:veilFragment,
       transparent:true,depthWrite:false,depthTest:true,side:T.DoubleSide,
       toneMapped:false,forceSinglePass:true
     }));
-    mesh.name='Прятки · граница';
+    mesh.name='Прятки · фиолетовая буря';
     mesh.frustumCulled=false;
     mesh.renderOrder=5;
     scene.add(mesh);
@@ -119,7 +155,7 @@ export function makeHideArena(T,scene){
     mesh.visible=true;
     mesh.position.set(cx,0,cz);
     uniforms.uRadius.value=size*.5;
-    uniforms.uTime.value=(time%48)*(Math.PI*2/48);
+    uniforms.uTime.value=(time%144)/144;
   }
   function clear(){if(mesh)mesh.visible=false;}
   function dispose(){

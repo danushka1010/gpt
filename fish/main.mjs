@@ -1,9 +1,9 @@
-import {HIDE_DIAMETER,hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=27";
+import {HIDE_DIAMETER,hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=28";
 import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=25";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=25";
-import {createUI} from "./ui.mjs?v=27";
+import {createUI} from "./ui.mjs?v=28";
 import {installOptics} from "./optics.mjs?v=25";
 import {makeSplashes} from "./splash.mjs?v=13";
 import {makeSediment} from "./sediment.mjs?v=10";
@@ -1182,7 +1182,7 @@ async function setup(){
     return null;
   }
   function showHideStatus(){
-    const netRole=lobby.role(),cfg=hideRound?.cfg,showPost=hidePost&&tick<hidePost.until;
+    const netRole=lobby.role(),cfg=hideRound?.cfg,showPost=hidePost&&performance.now()<hidePost.until;
     const q=hideRound?.state;
     ui.setHideAndSeek?.({
       connected:roomLive&&(inRoom||mode==="lobby"),supported:lobby.hideSupported?.()===true,host:netRole==="host",
@@ -1200,7 +1200,7 @@ async function setup(){
     const role=lobby.role()===round.cfg.hider?"hider":"seeker";
     hideRound=null;hideActive=hideLocked=false;hideAimUntil=-Infinity;hideArena.clear();keys.clear();refreshVision();
     barrel.root.visible=!!(round.barrelVisible&&barrel.inspect().active);
-    hidePost={...result,role,until:tick+7.1};
+    hidePost={...result,role,until:performance.now()+7100};
     lastStats="";showHideStatus();actorStatus();return true;
   }
   function endHide(winner,reason,send=true){
@@ -1217,10 +1217,12 @@ async function setup(){
     const netRole=lobby.role(),seat=hideSafeSeat(cfg,netRole,options.fish);
     if(!seat)return false;
     const rules=hideRules(lengths[cfg.species]??lengths[options.fish]);
+    const now=lobby.worldTime()??cfg.startAt;
     hidePost=null;hideActive=hideLocked=true;
     hideRound={cfg,rules,hp:{host:100,guest:100},localRate:0,lastT:null,
-      state:{phase:"ready",remaining:Math.max(1,Math.ceil(cfg.startAt-(lobby.worldTime()??cfg.startAt))),size:HIDE_DIAMETER,nextShrink:null},
+      state:{phase:"ready",remaining:Math.max(1,Math.ceil(cfg.startAt-now)),size:HIDE_DIAMETER,nextShrink:null},
       blind:netRole!==cfg.hider,tagAt:-Infinity,barrelVisible:barrel.root.visible};
+    hideArena.update(cfg.x,cfg.z,HIDE_DIAMETER,now);
     refreshVision();
     resetRoomEvent();quake.clear();apex.clear();sand.clear();splashes.clear?.();
     energy.reset();keys.clear();p.set(seat.x,seat.y,seat.z);lastPosition.copy(p);velocity.set(0,0,0);resetMotion();contacts.resetWall();
@@ -1234,7 +1236,7 @@ async function setup(){
   onHideRound=cfg=>{if(lobby.role()!=="guest")return;openHide(cfg);};
   beginHide=hider=>{
     if(!hideReady()||hideActive||lobby.role()!=="host"||!hideSides.includes(hider)){
-      ui.notify("Для пряток оба игрока должны быть в воде в версии 26",2500);return false;
+      ui.notify("Откройте одну и ту же актуальную версию и оба войдите в воду",2500);return false;
     }
     const now=lobby.worldTime();
     if(now===null){ui.notify("Ждём общий таймер лобби",2200);return false;}
@@ -1255,7 +1257,7 @@ async function setup(){
   };
   function stepHide(ocean){
     const r=hideRound,netRole=lobby.role();
-    if(!r){if(hidePost&&tick>=hidePost.until){hidePost=null;showHideStatus();}return;}
+    if(!r){if(hidePost&&performance.now()>=hidePost.until){hidePost=null;showHideStatus();}return;}
     if(!inRoom||!roomLive){endHide("none","left",false);return;}
     const now=ocean??lobby.worldTime();
     if(!Number.isFinite(now))return;

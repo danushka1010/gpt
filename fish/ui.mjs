@@ -1,4 +1,4 @@
-import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=27";
+import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
 
 // These five hand-drawn profile plates follow the mesh order in fish.mjs.
 const species = [
@@ -252,6 +252,7 @@ export function createUI(callbacks={}) {
   // snapshot directly, so background tabs cannot accumulate local timer drift.
   const hidePanel=$("hidePanel"), hideHider=$("hideHider"), hideStart=$("hideStart"), hideStop=$("hideStop");
   const hideHud=$("hideHud"), hideBlind=$("hideBlind"), hideRule=$("hideRule").textContent;
+  const result=$("hideResult"), resultSlot=$("hideResultSlot");
   const hideLocks=weatherDialog.querySelectorAll("#powers,.weather-grid,.reef-settings-actions,#adminEvents");
   const touchQuery=matchMedia("(pointer:coarse)");
   let hideState={}, hideStamp="", blindTotal=18, hideError="";
@@ -268,12 +269,14 @@ export function createUI(callbacks={}) {
     hideStop.hidden=hideStop.disabled=!(s.active&&s.host);
     setText("hideFriend",s.peerName||"Друг");
     if(s.active){
-      setText("hideRule","До конца раунда способности и события отключены. Оставайся внутри сине-фиолетовой границы.");
+      setText("hideRule","Оставайся в круге, за его границей буря отнимает здоровье. До конца раунда способности и события отключены.");
       setText("hideStatus",$("hideTask").textContent+" · "+clock(s.remaining));
       return;
     }
     setText("hideRule",hideRule);
     let status=hideError;
+    if(!status&&s.phase==="end"&&!s.active&&weatherDialog.open)
+      status=$("hideResultTitle").textContent+" · "+$("hideResultDetail").textContent;
     if(!status){
       if(view==="lobby")status="Сначала оба нажмите «Плыть вместе».";
       else if(s.supported===false)status="Проверьте, что у обоих открыта новая версия игры.";
@@ -336,9 +339,11 @@ export function createUI(callbacks={}) {
     bite.setAttribute("aria-label",bite.title);
     $("stirBtn").disabled=running&&(ready||!!blind||s.phase==="end");
     hidePanel.hidden=!s.connected;
-    hideHud.hidden=!!blind||(!running&&!done);
+    hideHud.hidden=!!blind||!running;
+    result.hidden=!done;
+    document.body.toggleAttribute("data-hide-result",done);
     hideBlind.hidden=!blind;
-    hideHud.toggleAttribute("data-ending",done);
+
     setText("hideArea",side);
     setText("hideSize",side);
     setText("hideTime",done?"":time);
@@ -363,17 +368,25 @@ export function createUI(callbacks={}) {
           "Когда откроется риф, подплыви к рыбе друга, наведи на неё прицел и нажми ЛКМ или X.");
       }
     }else if(done){
-      const won=s.role===s.winner, draw=!s.winner||s.winner==="none";
-      setText("hideTask",draw?"Раунд завершён":won?"Победа!":"Победа друга");
-      const detail=s.reason==="tag"?(seeker?"Ты нашёл рыбу друга.":"Тебя нашли."):
-        s.reason==="timeout"||s.reason==="time"?(seeker?"Время на поиск вышло.":"Тебя не нашли. Время вышло."):
-        s.reason==="zone"?(won?"Друг не успел вернуться в зону.":"Здоровье за границей зоны закончилось."):
-        s.reason==="left"?"Друг отключился.":"Хозяин остановил раунд.";
+      // Only an authoritative result decides the outcome. The guest may
+      // already have run out of local time while a last-second tag arrives.
+      const draw=s.reason==="cancel"||s.reason==="left"||!s.winner||s.winner==="none";
+      const won=!draw&&s.role===s.winner;
+      const title=draw?"Раунд прерван":won?"Ты выиграл!":"Ты проиграл";
+      const detail=s.reason==="tag"?(seeker?"Ты поймал рыбу друга.":"Друг поймал твою рыбу."):
+        s.reason==="timeout"||s.reason==="time"?(seeker?"Время на поиск вышло.":"Тебя не нашли до конца раунда."):
+        s.reason==="zone"?(won?"Друг не успел уйти из бури.":"Ты не успел уйти из бури."):
+        s.reason==="left"?"Связь с другом прервалась.":"Хозяин остановил раунд.";
+      result.dataset.outcome=draw?"neutral":won?"win":"loss";
+      setText("hideResultTitle",title);
+      setText("hideResultDetail",detail);
+      setText("hideTask",title);
       setText("hideHint",detail);
     }
     const warning=running&&!!s.outside;
     $("hideWarning").hidden=!warning;
     hideHud.toggleAttribute("data-outside",warning);
+    document.body.toggleAttribute("data-in-storm",warning&&!blind);
     if(warning)setText("hideWarning","Вернись в зону · −"+(s.damageRate===25?25:10)+" HP/с");
     hidePreview();
   }
@@ -509,6 +522,10 @@ export function createUI(callbacks={}) {
     if(weatherDialog.open)weatherDialog.close();
     document.activeElement?.blur?.();
     stopTouch(); notify("");
+    // Move the same non-interactive status into the pause panel, rather
+    // than covering its resume/menu buttons on a narrow screen.
+    if(mode==="pause")$("pausedState").after(resultSlot);
+    else if(view==="pause")$("hud").before(resultSlot);
     view=mode;
     $("fatal").hidden=mode!=="fatal";
     document.body.dataset.view=mode;
