@@ -337,10 +337,8 @@ export function createReefProfile({
     const role = readIdentity && Object.hasOwn(next,"role") ? (next.role === "admin" ? "admin" : "") : previous?.role ?? "";
     const title = readIdentity && Object.hasOwn(next,"title") ? next.title : previous?.title ?? "";
     const playMs = Math.max(previous?.playMs || 0, next.playMs);
-    const ownerConsole=next.ownerConsole===true||
-      (!readIdentity&&!Object.hasOwn(next,"ownerConsole")&&previous?.ownerConsole===true);
-    const fisherUnlocked=next.fisherUnlocked===true||
-      (!readIdentity&&!Object.hasOwn(next,"fisherUnlocked")&&previous?.fisherUnlocked===true);
+    const ownerConsole=next.ownerConsole===true;
+    const fisherUnlocked=next.fisherUnlocked===true;
     user = { id: next.id, nick: next.nick, playMs, ownerConsole, fisherUnlocked,
       role, title: typeof title === "string" && canUseTitle(title,role,playMs,fisherUnlocked) ? title : "" };
     user.fishKills=validKillCount(next.fishKills)
