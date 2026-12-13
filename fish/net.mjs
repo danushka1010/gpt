@@ -271,14 +271,24 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     if(!seq||(kind!==1&&kind!==2&&kind!==3)||(value&32768)||kind!==2&&(value&24576)||((value&8192)&&!(value&16384)))return null;
     let seed=2166136261^Math.imul(seq+kind,0x9e3779b9);
     for(const glyph of room.code)seed=Math.imul(seed^glyph.charCodeAt(0),16777619);
+    // A quake has a shared epicentre, not an individual victim. V20 sent
+    // the host target bit (0) and ignored it on receipt. Preserve that as
+    // medium. With the spare bit set, odd/even serials mean weak/strong.
+    // Old peers still recognise a normal quake, without relay changes.
+    if(kind===3)return {seq,kind,target:"host",seed:seed>>>0,level:value&4096?(seq&1?1:3):2};
     return {seq,kind,target,seed:seed>>>0,breakHull:kind===2&&(value&16384)?!!(value&8192):undefined};
   }
-  function sendAdmin(kind,target,breakHull){
+  function sendAdmin(kind,target,option){
     if(!room||!linked||(role!=="host"&&!(role==="guest"&&leased))||(kind!==1&&kind!==2&&kind!==3)||(target!=="host"&&target!=="guest"))return null;
     if(adminOut&&performance.now()<adminOut.until)return null;
+    const level=kind===3&&option!==undefined?option:2;
+    if(!Number.isInteger(level)||level<1||level>3)return null;
     adminSerial=adminSerial%1023+1;
-    const decision=kind===2&&role==="host"&&typeof breakHull==="boolean"?16384|(breakHull?8192:0):0;
-    const value=adminSerial|(kind<<10)|(target==="guest"?4096:0)|decision;
+    const graded=level!==2;
+    if(graded)while((adminSerial&1)!==(level===1?1:0))adminSerial=adminSerial%1023+1;
+    const decision=kind===2&&role==="host"&&typeof option==="boolean"?16384|(option?8192:0):0;
+    const flag=kind===3?graded:target==="guest";
+    const value=adminSerial|(kind<<10)|(flag?4096:0)|decision;
     adminOut={value,until:performance.now()+4350,frames:0};
     return adminCommand(value);
   }

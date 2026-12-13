@@ -6,18 +6,32 @@ import {makeSailfish} from "./sailfish.mjs?v=17";
 import {makeWhaleShark} from "./whale.mjs?v=17";
 
 export const FISH_SPECIES = Object.freeze([
-  {id:0, name:'Рыба-клоун',     color:'#ff7622', length:1.88, latin:'Amphiprion ocellaris'},
-  {id:1, name:'Голубой хирург', color:'#3586ff', length:2.16, latin:'Paracanthurus hepatus'},
-  {id:2, name:'Крылатка',        color:'#c55c38', length:2.14, latin:'Pterois volitans'},
-  {id:3, name:'Мавританский идол', color:'#ffcc32', length:1.94, latin:'Zanclus cornutus'},
+  {id:0, name:'Рыба-клоун',     color:'#ff7622', length:.10, latin:'Amphiprion ocellaris'},
+  {id:1, name:'Голубой хирург', color:'#3586ff', length:.25, latin:'Paracanthurus hepatus'},
+  {id:2, name:'Крылатка',        color:'#c55c38', length:.30, latin:'Pterois volitans'},
+  {id:3, name:'Мавританский идол', color:'#ffcc32', length:.20, latin:'Zanclus cornutus'},
   {id:4, name:'Рифовая акула', color:'#8fa7b2', length:3.51, latin:'Carcharhinus melanopterus'},
   {id:5, name:'Синепятнистый скат', color:'#39caff', length:2.51, latin:'Taeniura lymma'},
   {id:6, name:'Рыба-попугай', color:'#39dcaf', length:2.31, latin:'Scarus quoyi'},
-  {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:1.60, latin:'Ostracion cubicus'},
+  {id:7, name:'Жёлтый кузовок', color:'#ffce26', length:.04, latin:'Ostracion cubicus'},
   {id:8, name:'Акула-мако', color:'#538cc5', length:4.80, latin:'Isurus oxyrinchus'},
   {id:9, name:'Китовая акула', color:'#7aa6b0', length:10, latin:'Rhincodon typus'},
   {id:10, name:'Парусник', color:'#2fa8cf', length:3.20, latin:'Istiophorus platypterus'}
 ].map(Object.freeze));
+
+// Total rest length in authoring units, from the tip of the caudal fin
+// to the lips. LODs differ slightly at both ends. Keep their skin, jaws,
+// animation and rest-space wound coordinates in the original rig frame,
+// and put the metre conversion on each mesh, *not* on the actor's root:
+// network growth and the prey lifecycle both own the latter.
+// IDs 0–3 are representative adults; the spotted yellow boxfish is a
+// juvenile. Their nominal lengths are 10, 25, 30, 20 and 4 cm respectively.
+const heroExtent=[1.89553708,2.16132766,2.14700282,1.95374137,0,0,0,1.60323000];
+const schoolExtent=[1.88200003,2.15099996,2.13399994,1.94293892,0,0,0,1.59567577];
+export function fishRigScale(id,school=false){
+  const nominal=(school?schoolExtent:heroExtent)[id];
+  return nominal?FISH_SPECIES[id].length/nominal:1;
+}
 
 const {sin,cos,pow,abs,sqrt,PI,max,min,floor,exp}=Math, TAU=2*PI;
 const limit=(x,a=0,b=1)=>min(b,max(a,x)), mix=(a,b,t)=>a+(b-a)*t;
@@ -1398,6 +1412,7 @@ transformed=fishRot*(transformed-vec3(0.,0.,shoulder))
 vFishWorld=(modelMatrix*vec4(transformed,1.)).xyz;
 `;
 const fragHeader=`
+uniform float uRigScale;
 vec3 dermalLamina(vec2 st,float style){
   vec2 footprint=fwidth(st);
   float res=1.-smoothstep(.23,1.03,max(footprint.x,footprint.y));
@@ -1529,7 +1544,9 @@ vec3 posDx=dFdx(-vViewPosition),posDy=dFdy(-vViewPosition);
 vec3 tangentY=cross(posDy,normal),tangentX=cross(normal,posDx);
 float det=dot(posDx,tangentY);
 vec3 grad=dFdx(micro)*tangentY+dFdy(micro)*tangentX;
-vec3 scatterN=grad*(sign(det)*.001205/max(abs(det),.00000002));
+// Height relief follows the same local-unit conversion as the skin.
+// Otherwise the pores of a 4 cm fish read as centimetre-deep cavities.
+vec3 scatterN=grad*(sign(det)*.001205*uRigScale/max(abs(det),.00000002*uRigScale*uRigScale));
 normal=normalize(normal-scatterN*min(1.,.36/max(.00001,length(scatterN))));
 `;
 const optical=`
@@ -1557,7 +1574,7 @@ function material(T,tex,uniforms,fin,small){
   const m=new T.MeshStandardMaterial({map:tex,vertexColors:true,side:T.DoubleSide,roughness:fin?.57:.49,metalness:.035,
     transparent:fin,depthWrite:!fin});
   m.forceSinglePass=true;
-  m.customProgramCacheKey=()=>small?'reef-school-skin-v17':'reef-hero-skin-v17';
+  m.customProgramCacheKey=()=>small?'reef-school-skin-v21':'reef-hero-skin-v21';
   m.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
     shader.vertexShader=vertexRig+shader.vertexShader
@@ -1584,10 +1601,13 @@ function spawn(T,value,small){
   const root=new T.Group();root.name=FISH_SPECIES[id].name;root.userData.biteHull=id===4;
   const {uniforms,update}=swimRig(T,id,((serial++*.61803398875)%1)*TAU);
   uniforms.uSpecies={value:id};
+  const scale=fishRigScale(id,small);
+  uniforms.uRigScale={value:scale};
   const materials=[];
   geometries.forEach((geo,i)=>{
     const mat=material(T,entry.tex,uniforms,i>0,small);
     const child=new T.Mesh(geo,mat);child.name=i?'Fin membranes':'Body';child.renderOrder=i?2:0;
+    child.scale.setScalar(scale);
     materials.push(mat);root.add(child);
   });
   function dispose(){

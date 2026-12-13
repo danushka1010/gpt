@@ -1,3 +1,4 @@
+import {fishRigScale} from "./fish.mjs?v=21";
 // Solid core in local metres [forward +Z, coral radius, floor clearance,
 // lateral offset, up]. This is a movement envelope, NOT bite or camera range.
 // Keep the head and trunk; the animated tail, fins, ray wings, sail and bill
@@ -23,6 +24,12 @@ for(const sign of [-1,1]){
 // Whale shark rig is authored at 7.5 m, now rendered at 10 m. Scale the
 // inset core (including its shoulder offsets), not the old fin envelope.
 profiles[9]=profiles[9].map(section=>section.map(d=>d*(10/7.5)));
+// The small species use centimetre-sized bodies. Scale all offsets and
+// radii together; growing / resetting an actor can never rescale them twice.
+for(let type=0;type<profiles.length;type++){
+  const unit=fishRigScale(type);
+  if(unit!==1)profiles[type]=profiles[type].map(section=>section.map(d=>d*unit));
+}
 // Angular sweep length is measured to the furthest *solid* sample.
 const reach=profiles.map(parts=>Math.max(...parts.map(([z,r,,x=0])=>Math.hypot(z,x)+r)));
 const directions=Array.from({length:16},(_,i)=>[Math.sin(i*Math.PI/8),Math.cos(i*Math.PI/8)]);
@@ -42,6 +49,7 @@ export function makeContacts(T,reef){
   const f=new T.Vector3(),r=new T.Vector3();
   const skin=hull(),trial=hull(),wall={nx:0,nz:0,contact:false,hold:0,tx:0,tz:0,ax:0,az:0,speed:0,x:0,z:0};
   let origin,posedType=-1,posedYaw=0,posedPitch=0,posedRoll=0,posedGrowth=1;
+  let stepLimit=.13,normalRadius=.104;
   function axes(yaw,pitch,roll){
     const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     const sr=Math.sin(roll),cr=Math.cos(roll);
@@ -49,6 +57,12 @@ export function makeContacts(T,reef){
   }
   function pose(type,yaw,pitch,roll=0,growth=1){
     posedType=type;posedYaw=yaw;posedPitch=pitch;posedRoll=roll;posedGrowth=growth;
+    // Preserve contact through narrow branch tips even when a minnow
+    // travels several body lengths in a frame. A fixed 13 cm chord could
+    // jump a whole coral, and a wide normal probe would see both banks.
+    const small=fishRigScale(type)<1;
+    stepLimit=small?Math.max(.016,Math.min(.054,.32*reach[type]*growth)):.13;
+    normalRadius=small?Math.max(.008,Math.min(.070,.46*reach[type]*growth)):.104;
     axes(yaw,pitch,roll);
     orient(skin,type,f,r,posedGrowth);
   }
@@ -75,7 +89,7 @@ export function makeContacts(T,reef){
   function clearStep(x,y,z){
     const dx=x-origin.x,dy=y-origin.y,dz=z-origin.z;
     if(!(dx||dy||dz))return true;
-    const count=Math.ceil(Math.sqrt(dx*dx+dy*dy+dz*dz)/.13);
+    const count=Math.ceil(Math.sqrt(dx*dx+dy*dy+dz*dz)/stepLimit);
     for(let i=1;i<count;i++){
       const a=i/count;
       if(obstruction(origin.x+dx*a,origin.y+dy*a,origin.z+dz*a))return false;
@@ -88,7 +102,7 @@ export function makeContacts(T,reef){
     if(!(dy||dp||dr))return true;
     // A bite can turn faster than a normal swimming substep. Sweep the
     // turn in short arcs too, so a snout can't pass across a thin branch.
-    const count=Math.max(1,Math.ceil(reach[type]*posedGrowth*Math.hypot(dy,dp,dr*.55)/.17));
+    const count=Math.max(1,Math.ceil(reach[type]*posedGrowth*Math.hypot(dy,dp,dr*.55)/(stepLimit<.13?stepLimit:.17)));
     for(let i=1;i<=count;i++){
       const a=i/count;
       axes(posedYaw+dy*a,posedPitch+dp*a,posedRoll+dr*a);
@@ -105,8 +119,8 @@ export function makeContacts(T,reef){
     {
       // The shore/draft check belongs to the game and can be tighter
       // than any of the hull samples. Query the same predicate then.
-      const blocked=s?(a,b)=>!reef.canSwim(x+s.x+a*.104,origin.y+s.y,z+s.z+b*.104,s.w,s.h)
-                     :(a,b)=>!swimOK(x+a*.104,z+b*.104);
+      const blocked=s?(a,b)=>!reef.canSwim(x+s.x+a*normalRadius,origin.y+s.y,z+s.z+b*normalRadius,s.w,s.h)
+                     :(a,b)=>!swimOK(x+a*normalRadius,z+b*normalRadius);
       // Sum each blocked arc, refining its end points. A raw 16-way normal
       // would be off by as much as 11 degrees on a nearly flat surface:
       // that points the tangent back inside the rock every few frames.

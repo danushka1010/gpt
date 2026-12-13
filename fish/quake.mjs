@@ -1,17 +1,26 @@
-// The event travels as (origin, seed, start time), not a stream of particles.
+// The event travels as (origin, seed, start time, level), not a stream of particles.
 // Closed-form paths let a late peer reconstruct the right stage immediately.
-const DURATION=24, TAU=2*Math.PI, SITES=48, VEILS=6, STONES=4, GAS=7;
+// Deliberately relative levels, not invented Richter magnitudes. A larger
+// footprint energises more bed sites, lifts the plume and strengthens later
+// arrivals. Level 2 preserves the original scene and timings exactly.
+const GRADES=[
+  null,
+  {sites:24,extent:23,range:62,amplitude:.40,echo:.64,silt:.66,lift:.52,gas:.70,rumble:.82,kick:.93},
+  {sites:48,extent:33,range:100,amplitude:1,echo:1,silt:1,lift:1,gas:1,rumble:1,kick:1},
+  {sites:72,extent:41,range:134,amplitude:1.53,echo:1.26,silt:1.32,lift:1.40,gas:1.22,rumble:1.27,kick:1.17},
+];
+const DURATION=24, TAU=2*Math.PI, SITES=GRADES[3].sites, VEILS=6, STONES=4, GAS=7;
 const unit=x=>x<=0?0:x>=1?1:x;
 const soft=x=>(x=unit(x),x*x*(3-2*x));
 const random=s=>()=>((s=(Math.imul(s,1664525)+1013904223)>>>0)/4294967296);
 const pulse=(t,attack,fade)=>t<=0?0:soft(t/attack)*Math.exp(-Math.max(0,t-attack)/fade);
-function envelope(t){
+function envelope(t,echoGain=1){
   if(t<=0||t>=17)return 0;
   // An initial nudge, a rolling main train, then two fading responses.
   const early=.19*pulse(t,.19,.81)+.095*pulse(t-.52,.09,.37);
   const main=.91*pulse(t-1.20,.60,2.14)+.48*pulse(t-3.13,.30,1.45)+.36*pulse(t-4.78,.42,1.29);
   const echo=.48*pulse(t-8.6,.21,.93)+.26*pulse(t-12.6,.33,.90);
-  return unit((early+main+echo)*(.91+.09*Math.sin(8.39*t+.7*Math.cos(t*3.15))))*soft((17-t)/2);
+  return unit((early+main+echo*echoGain)*(.91+.09*Math.sin(8.39*t+.7*Math.cos(t*3.15))))*soft((17-t)/2);
 }
 
 // One reusable, quiet, band-limited bed of pressure and grit. The local
@@ -144,6 +153,7 @@ export function makeQuake(T,scene,reef,audio={}){
   const center=new T.Vector3(),shake=new T.Vector3(),sound=rumble(audio);
   const still=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   let active=false,low=false,prepared=false,seed=0,epoch=0,age=0,strength=0;
+  let level=2,grade=GRADES[2];
   const sea=scene.getObjectByName('Риф · окно Снеллиуса')?.material?.uniforms;
   const white=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1);white.needsUpdate=true;
   const uniforms={strata:sea?.strata??{value:white},shade:sea?.shadowAtlas?.value?sea.shadowAtlas:{value:white},
@@ -181,16 +191,17 @@ export function makeQuake(T,scene,reef,audio={}){
     clouds.visible=stones.visible=bubbles.visible=false;
   }
   function clear(){
-    active=prepared=false;age=epoch=strength=seed=0;
+    active=prepared=false;age=epoch=strength=seed=0;level=2;grade=GRADES[2];
     fans.length=rocks.length=vents.length=queue.length=0;
     shake.set(0,0,0);center.set(0,0,0);sound.close();hide();
   }
   hide();
 
-  function start(position,s,t){
+  function start(position,s,t,intensity=2){
+    if(!Number.isInteger(intensity)||!GRADES[intensity])return false;
     const x=position?.x??position?.[0],z=position?.z??position?.[2];
     if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(s)||!Number.isFinite(t))return false;
-    clear();active=true;epoch=t;seed=s>>>0;
+    clear();active=true;epoch=t;seed=s>>>0;level=intensity;grade=GRADES[level];
     center.set(x,position?.y??position?.[1]??0,z);
     return true;
   }
@@ -200,8 +211,8 @@ export function makeQuake(T,scene,reef,audio={}){
     prepared=true;
     const rnd=random(seed^0x8216a43b),rotation=rnd()*TAU;
     center.y=reef.height(center.x,center.z);
-    for(let i=0;i<SITES;i++){
-      const angle=rotation+i*2.39996+.36*rnd(),d=33*((i+rnd())/SITES)**.89;
+    for(let i=0;i<grade.sites;i++){
+      const angle=rotation+i*2.39996+.36*rnd(),d=grade.extent*((i+rnd())/grade.sites)**.89;
       const x=center.x+d*Math.sin(angle),z=center.z+d*Math.cos(angle),y=reef.height(x,z);
       if(!Number.isFinite(y)||y>-.88)continue;
       const sand=unit(reef.sandAt?.(x,z)??1),delay=.018*d+rnd()*.22;
@@ -213,8 +224,8 @@ export function makeQuake(T,scene,reef,audio={}){
         const late=j>=4,force=(.82+.28*rnd())*(.66+.34*sand)*(late?(j===4?.69:.48):1);
         if(py>-.82)continue;
         fans.push({x:px,y:py,z:pz,j,phase:rnd(),birth:delay+[1.24,1.76,3.21,4.87,8.6,12.6][j]+rnd()*.45,
-          life:late?6.1+rnd()*4:9+rnd()*5,alpha:(.64+.31*rnd())*force,radius:(2.75+1.9*rnd())*force,
-          up:Math.min(-py*.50,(j===1||j===3?2.18+rnd()*2.45:.50+rnd()*1.08)*force),
+          life:late?6.1+rnd()*4:9+rnd()*5,alpha:(.64+.31*rnd())*force*Math.sqrt(grade.silt),radius:(2.75+1.9*rnd())*force*grade.silt,
+          up:Math.min(-py*.50,(j===1||j===3?2.18+rnd()*2.45:.50+rnd()*1.08)*force*grade.lift),
           dx:u*(.47+1.04*rnd())-dx*slope*1.8,dz:v*(.56+1.07*rnd())-dz*slope*1.8});
       }
       for(let j=0;j<STONES;j++){
@@ -227,14 +238,14 @@ export function makeQuake(T,scene,reef,audio={}){
       }
       if(i%3===0)for(let j=0;j<GAS;j++){
         vents.push({x,y,z,j,phase:rnd()*TAU,birth:delay+1.41+rnd()*5.2,
-          speed:.37+rnd()*.54,width:.023+.047*rnd(),life:5.5+rnd()*5});
+          speed:(.37+rnd()*.54)*Math.sqrt(grade.gas),width:(.023+.047*rnd())*grade.gas,life:5.5+rnd()*5});
       }
     }
   }
   function intensityAt(x,z){
     if(!active)return 0;
     const distance=Math.hypot(x-center.x,z-center.z);
-    return envelope(age-.006*distance)*(1-soft((distance-8)/92));
+    return unit(envelope(age-.006*distance,grade.echo)*grade.amplitude)*(1-soft((distance-8)/(grade.range-8)));
   }
   const farFirst=(a,b)=>b.dist-a.dist;
   function particles(eye){
@@ -271,7 +282,7 @@ export function makeQuake(T,scene,reef,audio={}){
       if((eye.x-r.sx)**2+(eye.y-r.sy)**2+(eye.z-r.sz)**2>28*28)continue;
       const t=age-r.delay;
       if(t<=.35||burial>=1)continue;
-      const tremor=envelope(t),vibrate=t*19+r.angle,slide=.72*soft((t-1.2)/4.7)+.19*soft((t-8.6)/1.02)+.09*soft((t-12.6)/1.2);
+      const tremor=envelope(t,grade.echo)*grade.lift,vibrate=t*19+r.angle,slide=.72*soft((t-1.2)/4.7)+.19*soft((t-8.6)/1.02)+.09*soft((t-12.6)/1.2);
       const a=r.radius,above=soft((t-.35)/1.45)-burial;
       const lift=tremor*(.35+.65*Math.abs(Math.sin(vibrate)))*(.10+.74*a);
       const x=r.sx+(r.ex-r.sx)*slide+.08*tremor*Math.sin(vibrate*.72);
@@ -299,30 +310,33 @@ export function makeQuake(T,scene,reef,audio={}){
     if(gas)points.needsUpdate=glints.needsUpdate=true;
   }
 
-  function update(dt,t,camera){
+  function update(dt,t,camera,viewDistance=3.55){
     shake.set(0,0,0);
     if(!active)return shake;
     age=Number.isFinite(t)?t-epoch:age+Math.max(0,dt||0);
     if(age>=DURATION){clear();return shake;}
     const eye=camera?.position??center,dist=Math.hypot(eye.x-center.x,eye.z-center.z);
     strength=intensityAt(eye.x,eye.z);
-    if(age<0||dist>=100){hide();sound.close();return shake;}
+    if(age<0||dist>=grade.range){hide();sound.close();return shake;}
     // Delayed, band-limited lateral motion; no camera rotation, FOV change,
     // heading correction or movement of the player's physical hitbox.
     const w=age-dist*.006,p=(seed%997)*.02,wet=soft((.48-eye.y)/.87);
-    const gain=strength*(still?.13:1)*(.24+.76*wet);
+    // A centimetre-scale portrait boom cannot safely absorb the same
+    // absolute displacement as the large shark's camera.
+    const scale=Number.isFinite(viewDistance)?unit(viewDistance/3.55):1;
+    const gain=strength*grade.kick*scale*(still?.13:1)*(.24+.76*wet);
     const x=.058*Math.sin(18.3*w+p)+.027*Math.cos(37.2*w-p)+.046*Math.sin(7.72*w+p);
     const y=.044*Math.cos(26.89*w+p)+.029*Math.sin(11.83*w-p);
     const z=.049*Math.sin(22.32*w-p)+.025*Math.sin(9.7*w+p);
     shake.set(x*gain,y*gain*soft(Math.abs(eye.y)/.27),z*gain);
-    sound.update(age,strength*(.18+.82*wet));
-    if(dist>84||eye.y>.32){hide();return shake;}
+    sound.update(age,strength*grade.rumble*(.18+.82*wet));
+    if(dist>grade.extent+51||eye.y>.32){hide();return shake;}
     if(!prepared)prepare();
     particles(eye);return shake;
   }
   function inspect(){
     const phase=!active?'idle':age<0?'waiting':age<1.2?'onset':age<7.7?'main':age<14.8?'aftershocks':'settling';
-    return {active,phase,age,seed,center:center.toArray(),strength,low,clouds:sheet.instanceCount,
+    return {active,phase,age,seed,level,range:grade.range,center:center.toArray(),strength,low,clouds:sheet.instanceCount,
       stones:stones.count,bubbles:grains.drawRange.count,rumble:sound.playing};
   }
   return {start,update,clear,inspect,center,duration:DURATION,intensityAt,setLowQuality:v=>{low=!!v;},

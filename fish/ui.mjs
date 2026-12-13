@@ -124,18 +124,29 @@ export function createUI(callbacks={}) {
     const disabled=!allow;
     for(const card of weatherCards)if(card.disabled!==disabled)card.disabled=disabled;
   }
-  const quakeBtn=$("quakeBtn");
+  const riverBtn=$("riverBtn");
+  function setRiverAccess(allowed,canReturn){
+    if(riverBtn.hidden===allowed)riverBtn.hidden=!allowed;
+    setText("riverTitle",canReturn?"Вернуться из теста":"Попробовать реку");
+    setText("riverHint",canReturn?"К месту, откуда ты приплыл":"Перейти к устью и заплыть в реку");
+  }
+  riverBtn.onclick=()=>{
+    if(!riverBtn.hidden&&callbacks.onRiver?.()&&weatherDialog.open)weatherDialog.close();
+  };
+  const quakeBtn=$("quakeBtn"),quakeControls=$("quakeControls"),quakeLevel=$("quakeLevel");
   let quakeRetryUntil=0;
   function setQuakeAccess(allowed,busy=false){
     const hide=!allowed,disabled=hide||Boolean(busy);
     if(quakeBtn.hidden!==hide)quakeBtn.hidden=hide;
+    if(quakeControls.hidden!==hide)quakeControls.hidden=hide;
+    if(quakeLevel.disabled!==disabled)quakeLevel.disabled=disabled;
     if(quakeBtn.disabled!==disabled)quakeBtn.disabled=disabled;
     if(disabled)quakeRetryUntil=0;
     setText("quakeLabel",busy?"Толчки уже идут":performance.now()<quakeRetryUntil?"Попробуй через несколько секунд":"Вызвать толчки на дне");
   }
   quakeBtn.onclick=()=>{
     if(quakeBtn.hidden||quakeBtn.disabled||!callbacks.onQuake)return;
-    if(callbacks.onQuake()===false){
+    if(callbacks.onQuake(Number(quakeLevel.value))===false){
       quakeRetryUntil=performance.now()+2500;
       setText("quakeLabel","Попробуй через несколько секунд");
     }else if(weatherDialog.open)weatherDialog.close();
@@ -264,7 +275,7 @@ export function createUI(callbacks={}) {
   function writeFishStats(i){
     const stats=fishStats[i];if(!stats)return;
     const display=n=>n.toLocaleString("ru-RU",{maximumFractionDigits:2});
-    setText("fishLength",display(stats[0])+" м");
+    setText("fishLength",stats[0]<1?display(stats[0]*100)+" см":display(stats[0])+" м");
     setText("fishCruise",display(stats[1])+" м/с");
     setText("fishBurst",display(stats[2])+" м/с");
   }
@@ -310,7 +321,7 @@ export function createUI(callbacks={}) {
     setText("waitLabel",state==="connecting"?"Подключение…":role==="guest"?"Ждём ведущего":"Ждём друга");
     if(state==="error" && (view==="play" || view==="pause")) notify(text);
   }
-  function setStatus({depth,speed,score,total,peer,goal,quality,sound:audio,health=null,energy=100,boosting=false,recharging=false,filter=false,canStir=false,canChew=false}={}){
+  function setStatus({depth,speed,habitat,score,total,peer,goal,quality,sound:audio,health=null,energy=100,boosting=false,recharging=false,filter=false,canStir=false,canChew=false}={}){
     $("combatHud").hidden=health==null;
     if(health!=null){
       $("healthFill").value=health;setText("healthNumber",health);
@@ -326,6 +337,7 @@ export function createUI(callbacks={}) {
       $("hud").dataset.depth=depth>=55?"deep":depth>=23?"slope":"shelf";
     }
     if(speed!=null) setText("speed",metric(speed));
+    setText("waterHabitat",habitat);
     setText("score",score);setText("total",total); 
     if(goal!==undefined){
       const direction="→↘↓↙←↖↑↗".indexOf(goal?.[0]);
@@ -512,6 +524,6 @@ export function createUI(callbacks={}) {
   }
   window.addEventListener("blur",stopTouch);
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
-  setLobby();setSpecies(0);setView("title");
-  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setPowers,setAdminEvents,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
+  setLobby();setSpecies(7);setView("title");
+  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setRiverAccess,setPowers,setAdminEvents,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
 }

@@ -1,5 +1,6 @@
 // Тихий риф • wind chop, the air–sea boundary and suspended-light scattering.
 // All lengths are in metres. The simulation and renderer share one wave table.
+import {riverAt,riverFresh} from "./river.mjs?v=21";
 const swell=[
  [ .067, .64, 1.04,2.81, .74],
  [ .046,-1.61,.49,3.78,2.62],
@@ -32,7 +33,20 @@ function waveCode(waves){
  float q=dot(k,p)-${w.toFixed(4)}*time+(${p.toFixed(4)});
  h+=${a.toFixed(4)}*vec3(sin(q),k*cos(q));}`).join('');
 }
-const swellField=`
+const riverField=`
+uniform sampler2D uShallows;
+uniform vec2 uShoreOrigin;
+uniform bool uHasShore;
+uniform float uRiverEye;
+vec4 shoreData(vec2 p){
+  vec2 uv=(p-uShoreOrigin)/128.;
+  vec4 farCoast=vec4(0.,0.,.5019608,.5019608);
+  if(!uHasShore||any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return farCoast;
+  vec2 margins=min(uv,1.-uv);
+  return mix(farCoast,texture2D(uShallows,uv),smoothstep(.004,.105,min(margins.x,margins.y)));
+}
+`;
+const swellField=riverField+`
 uniform vec3 uMood;
 vec3 chop(vec2 p,float time){
  vec3 h=vec3(0.);
@@ -43,7 +57,13 @@ vec3 chop(vec2 p,float time){
   ${waveCode(front)}
   sea+=h*uMood.x;
  }
- return sea;
+ // The same wave table is attenuated by local freshwater in CPU and GPU.
+ // Ocean waves disappear into wind ripples rather than continuing upriver.
+ float f=shoreData(p).g;
+ float h1=sin(dot(p,vec2(3.4,.84))-7.15*time),h2=sin(dot(p,vec2(-.78,5.3))-8.77*time);
+ vec2 ripple=cos(dot(p,vec2(3.4,.84))-7.15*time)*vec2(3.4,.84)*.018
+            +cos(dot(p,vec2(-.78,5.3))-8.77*time)*vec2(-.78,5.3)*.010;
+ return sea*(1.-.87*f)+f*vec3(.018*h1+.010*h2,ripple);
 }
 `;
 // A periodic surface irradiance atlas. Different wave groups have distinct
@@ -124,7 +144,7 @@ function lightPatches(T){
  return {table,update};
 }
 const column=`
-uniform float uTime, uWaterDepth, uCloudFire, uVision;
+uniform float uTime, uWaterDepth, uCloudFire, uVision, uRiverEye;
 uniform vec3 uMood;
 vec3 palette(vec3 daylight,vec3 storm,vec3 night,vec3 bronze){
   return daylight+uMood.x*(storm-daylight)+uMood.y*(night-daylight)+uMood.z*(bronze-daylight);
@@ -169,7 +189,12 @@ vec3 medium(vec3 col,vec3 dir,float dist,float visibility){
   // Fish vision resolves more contrast through the water, not through
   // walls. Retain wavelength-dependent absorption and the weather palette.
   float path=d*(1.-.60*uVision);
-  vec3 trans=exp(-vec3(.098,.056,.049)*path*(1.+uMood.x*.38))*visibility;
+  // Fine suspended mineral particles eat contrast and shift the
+  // river's scattering from ocean blue to olive/green, not a flat tint.
+  vec3 riverLight=mix(vec3(.035,.075,.058),vec3(.162,.275,.145),up)*(.73+.27*depth);
+  riverLight=palette(riverLight,riverLight*.44,riverLight*vec3(.19,.26,.49),riverLight*vec3(1.46,.81,.52));
+  haze=mix(haze,riverLight,uRiverEye);
+  vec3 trans=exp(-mix(vec3(.098,.056,.049),vec3(.117,.091,.150),uRiverEye)*path*(1.+uMood.x*.38))*visibility;
   vec3 result=col*trans+haze*(1.-trans);
   // The cloud deck occludes the direct sun. Do not integrate five shaft
   // samples, a polar projection and a streak lookup for every pixel in rain.
@@ -319,17 +344,9 @@ void main(){
  gl_Position=projectionMatrix*viewMatrix*vec4(vSeaPosition,1.);
 }
 `;
-const sheetFragment=column+atmosphere+`
+const sheetFragment=column+atmosphere+riverField.replace("uniform float uRiverEye;","")+`
 varying vec3 vSeaPosition;
 varying vec2 vSeaSlope;
-uniform sampler2D uShallows;
-uniform vec2 uShoreOrigin;
-uniform bool uHasShore;
-float shoreAt(vec2 p){
-  vec2 uv=(p-uShoreOrigin)/128.;
-  if(!uHasShore||any(lessThan(uv,vec2(.004)))||any(greaterThan(uv,vec2(.996))))return -4.;
-  return texture2D(uShallows,uv).r*7.-4.;
-}
 // Impact crowns expand in the water plane, not in screen space. The falloff
 // removes thin rings as soon as their angular size cannot resolve the width.
 float impact(in vec2 p,inout vec2 slope){
@@ -351,6 +368,20 @@ void main(){
   float d=length(delta);
   vec3 D=delta/max(d,.0001);
   vec2 st=vSeaPosition.xz;
+  vec4 coast=shoreData(st);
+  float fresh=coast.g;
+  vec2 flow=(coast.ba*255.-128.)/63.;
+  vec2 riverDir=length(flow)>.10?normalize(flow):vec2(0.,1.);
+  vec2 across=vec2(-riverDir.y,riverDir.x);
+  // Advect an anchored ripple field. Two out-of-phase samples trade
+  // weights before wrapping, so the bend flows without aliasing bands.
+  float ph=fract(uTime*.19),qPh=fract(ph+.5);
+  vec2 adv=flow*(.34/.19);
+  vec4 ripA=texture2D(waves,.34*st-adv*ph);
+  vec4 ripB=texture2D(waves,.34*st-adv*qPh+vec2(.61,.19));
+  vec4 rips=mix(ripB,ripA,1.-abs(2.*ph-1.));
+  vec2 riverChop=(rips.xy-.5)*fresh*vec2(.084,.054);
+  float slick=fresh*smoothstep(.74,.96,rips.b)*(1.-smoothstep(13.,38.,d));
   vec2 drift=uTime*vec2(.0095,-.0051);
   vec4 swell=texture2D(waves,.046*st+drift);
   vec2 n0=swell.xy-.5;
@@ -358,7 +389,8 @@ void main(){
   vec2 n2=texture2D(waves,st*.258+drift*.63-.09*n1).xy-.5;
   vec2 slope=.48*n0+.34*R*n1+.238*n2;
   if(!uLow) slope+=.113*(texture2D(waves,vec2(.89,1.31)*st+drift*1.62+.081*n2).xy-.5);
-  slope*=1.+uMood.x*.56-uMood.y*.33;
+  slope*=(1.+uMood.x*.56-uMood.y*.33)*(1.-.50*fresh);
+  slope+=across*riverChop.x+riverDir*riverChop.y;
   float spindrift=0.;
   if(uMood.x>.001 && !uLow && d<14.){
     vec2 waveslope=vec2(.0);
@@ -382,12 +414,12 @@ void main(){
   }
   vec3 N=normalize(vec3(slope.x,1.,slope.y));
   if(seenAbove){
-    float shore=shoreAt(st);
+    float shore=coast.r*7.-4.;
     float shoal=smoothstep(-3.4,-.64,shore);
     float beachDistance=vSeaPosition.y-shore;
     float backwash=sin(shore*12.+uTime*2.1+swell.a*4.5);
     float lapping=smoothstep(-.02,.13,beachDistance)*(1.-smoothstep(.32,.93,beachDistance));
-    float shoreline=lapping*(.25+.75*smoothstep(-.21,.87,backwash))*(.5+.5*swell.b);
+    float shoreline=lapping*(.25+.75*smoothstep(-.21,.87,backwash))*(.5+.5*swell.b)*(1.-.89*fresh);
     // Dielectric interface. The transmitted colour comes directly from the
     // submerged scene in the framebuffer, so a breaching fish stays visible.
     float cosView=clamp(dot(-D,N),.001,1.);
@@ -406,6 +438,8 @@ void main(){
     float white=smoothstep(.25,.64,vSeaPosition.y+.21*swell.b+length(vSeaSlope)*.45)*uMood.x;
     float froth=white*smoothstep(.31,.71,swell.a+.16*n0.y+.33*n2.x);
     body=mix(body,body*vec3(1.09,1.27,1.12)+vec3(.015,.058,.041),shoal*.67);
+    body=mix(body,palette(vec3(.079,.188,.119),vec3(.039,.092,.073),vec3(.008,.024,.045),vec3(.208,.144,.066)),fresh*.86);
+    refl=mix(refl,refl*vec3(.87,.99,.81),fresh);
     float turb=(.26+.65*smoothstep(1.,17.,d))*(1.-.38*shoal);
     float a=turb+(1.-turb)*F;
     vec3 sea=(refl*F+body*(1.-F)*turb)/a+vec3(1.,.80,.49)*spec;
@@ -413,7 +447,9 @@ void main(){
     sea+=uMood.y*vec3(.01,.73,.86)*pow(max(.0,swell.b),3.);
     vec3 farwater=palette(vec3(.12,.42,.58),vec3(.056,.092,.114),vec3(.009,.026,.062),vec3(.44,.151,.07));
     farwater+=vec3(.034,.060,.093)*uCloudFire;
+    farwater=mix(farwater,palette(vec3(.105,.218,.138),vec3(.056,.092,.083),vec3(.008,.023,.046),vec3(.24,.156,.088)),max(fresh,uRiverEye*.80));
     sea=mix(sea,farwater,smoothstep(25.,119.,d)*.94);
+    sea+=slick*palette(vec3(.094,.117,.076),vec3(.024,.042,.037),vec3(.004,.012,.026),vec3(.112,.072,.033));
     vec3 shoreFoam=palette(vec3(.78,.89,.87),vec3(.57,.68,.71),vec3(.035,.087,.16),vec3(.89,.66,.47));
     sea=mix(sea,shoreFoam,shoreline*.74);
     gl_FragColor=vec4(sea,clamp(a+spec+shoreline*.24,.0,1.));
@@ -434,6 +470,7 @@ void main(){
     sea+=glints*vec3(.057,.26,.30)*(1.+.56*uMood.x);
     sea=palette(sea,sea*vec3(.283,.272,.301)+vec3(.012,.018,.028),sea*vec3(.06,.093,.19),sea*vec3(3.8,.74,.37));
     float foam=max(0.,vSeaPosition.y+.52*length(vSeaSlope));
+    sea=mix(sea,sea*vec3(.80,1.13,.46)+vec3(.012,.037,.014),fresh*.86);
     sea+=uMood.x*vec3(.107,.185,.21)*smoothstep(.13,.81,foam)*(.54+.58*swell.a);
     sea+=uMood.y*vec3(.01,.73,.84)*pow(max(.0,swell.b),3.);
     float critical=mix(.067,.029,capillaryWeight*.75);
@@ -535,7 +572,7 @@ export function installOptics(T,scene,reef){
  uniforms.uMood={value:mood};uniforms.uCloudFire={value:0};
  uniforms.uStreak={value:patches.table};
  uniforms.uBraid={value:shafts(T)};
- uniforms.uWaterDepth={value:1.};
+ uniforms.uWaterDepth={value:1.};uniforms.uRiverEye={value:0.};
  uniforms.uShallows={value:reef.shallows||uniforms.waves.value};
  uniforms.uShoreOrigin={value:reef.shoreOrigin||new T.Vector2()};
  uniforms.uHasShore={value:!!reef.shallows};
@@ -549,7 +586,7 @@ export function installOptics(T,scene,reef){
   const start=m.fragmentShader.indexOf('uniform sampler2D shadowAtlas;');
   if(start<0)return;
   m.uniforms.uMood=uniforms.uMood;m.uniforms.uCloudFire=uniforms.uCloudFire;m.uniforms.uVision=uniforms.uVision;
-  m.uniforms.uStreak=uniforms.uStreak;m.uniforms.uBraid=uniforms.uBraid;m.uniforms.uWaterDepth=uniforms.uWaterDepth;
+  m.uniforms.uStreak=uniforms.uStreak;m.uniforms.uBraid=uniforms.uBraid;m.uniforms.uWaterDepth=uniforms.uWaterDepth;m.uniforms.uRiverEye=uniforms.uRiverEye;
   m.fragmentShader=column+m.fragmentShader.slice(start)
     .replace('float direct=(.80+1.87*ripple)*facing;',`
     float direct=(.75+2.33*ripple)*facing;
@@ -594,7 +631,7 @@ export function installOptics(T,scene,reef){
  const gust=makeRainAndGlow(T,scene,uniforms);
  const thunderstorm=makeThunderstorm(T,reef,uniforms);
  const original=scene.children.filter(l=>l.isLight).map(light=>({light,energy:light.intensity,rgb:light.color.clone()}));
- const normalFog=fog?.color.clone();
+ const normalFog=fog?.color.clone(), vegetableWater=new T.Color().setRGB(.075,.153,.083);
  const desired=new T.Vector3();
  reef.weather=0;reef.storm=0;reef.cloudGlow=0;
  reef.setWeather=function(id){
@@ -602,7 +639,11 @@ export function installOptics(T,scene,reef){
    reef.weather=id;
    desired.set(+(id===1),+(id===2),+(id===3));return true;
  };
- reef.surface=reef.seaLevel=(x,z,t=0)=>seaLevel(x,z,t,mood.x,mood.y);
+ reef.surface=reef.seaLevel=(x,z,t=0)=>{
+   const wave=seaLevel(x,z,t,mood.x,mood.y),f=riverFresh(x,z);
+   if(f<=0)return wave;
+   return wave*(1-.87*f)+f*(.018*Math.sin(3.4*x+.84*z-7.15*t)+.01*Math.sin(-.78*x+5.3*z-8.77*t));
+ };
  reef.update=function(dt,t,camera){
   tick.call(this,dt,t,camera);
   if(!camera)return;
@@ -611,6 +652,8 @@ export function installOptics(T,scene,reef){
   if(mood.distanceToSquared(desired)<1e-7)mood.copy(desired);
   const storm=mood.x,dusk=mood.z,night=mood.y;
   const e=camera.position,depth=reef.surface(e.x,e.z,t)-e.y;
+  const fresh=riverAt(e.x,e.z,e.y,t).fresh;
+  uniforms.uRiverEye.value=fresh;
   reef.storm=storm;
   const fire=storm*thunderstorm(Math.max(0.,dt),camera)*Math.exp(-.036*Math.max(0,depth));
   reef.cloudGlow=uniforms.uCloudFire.value=fire;
@@ -635,7 +678,8 @@ export function installOptics(T,scene,reef){
   sheet.geometry=uniforms.uLow.value?lo:hi;
   if(fog){
     const immersed=Math.min(1,Math.max(0,depth+.1)*2.25);
-    fog.density=(.004+.006*storm+(.046+.010*storm)*immersed)*(1-.60*uniforms.uVision.value*immersed);
+    fog.color.lerp(vegetableWater,fresh*immersed*(.68-.34*night-.22*storm));
+    fog.density=(.004+.006*storm+(.046+.010*storm+.030*fresh)*immersed)*(1-.60*uniforms.uVision.value*immersed);
   }
   if(dust)dust.visible=depth>-.09;
  };
