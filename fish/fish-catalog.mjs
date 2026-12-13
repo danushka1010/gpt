@@ -39,7 +39,7 @@ function portrait(source,prefix){
   return clone;
 }
 
-export function createFishCatalog({trigger,plates,species,traits,canOpen,selected,onChoose,makeModel}){
+export function createFishCatalog({trigger,plates,species,traits,canOpen,selected,onChoose,makeModel,allowed=()=>true,unlockLevel=()=>null}){
   const dialog=document.createElement("dialog");
   dialog.id="fishCatalog";
   dialog.setAttribute("aria-labelledby","fishCatalogTitle");
@@ -49,7 +49,7 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
       '<header class="fc-header"><div class="fc-heading">'+
         '<p class="fc-kicker">'+svg("school")+' <span>КАТАЛОГ РИФА</span></p>'+
         '<h2 id="fishCatalogTitle" tabindex="-1">Выбери рыбу</h2>'+
-        '<p id="fishCatalogIntro">Выбери вид для одиночной игры или лобби. В «Эволюции» рыбы открываются по мере роста.</p>'+
+        '<p id="fishCatalogIntro">Рыбы для одиночной игры и лобби открываются с уровнями в «Эволюции». Открытые виды сохраняются в твоём профиле.</p>'+
       '</div><button class="fc-x" type="button" aria-label="Закрыть каталог"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10m0-10L7 17"/></svg></button></header>'+
       '<div class="fc-bar">'+
         '<label class="fc-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>'+
@@ -83,7 +83,7 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
         '<input class="fc-radio" type="radio" name="reef-fish-picked">'+
         '<span class="fc-art"><span class="fc-id"></span><span class="fc-medal" aria-hidden="true">'+check+'</span></span>'+
         '<span class="fc-copy"><span class="fc-fish-name"></span><span class="fc-latin" lang="la"></span><span class="fc-trait"></span>'+
-          '<span class="fc-stats"></span></span>';
+          '<span class="fc-lock-note" hidden></span><span class="fc-stats"></span></span>';
       const find=s=>card.querySelector(s), input=find("input");
       find(".fc-id").textContent=String(i+1).padStart(2,"0");
       if(i===13){
@@ -99,14 +99,16 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
       find(".fc-latin").textContent=latin;
       const traitEl=find(".fc-trait");traitEl.id="fc-trait-"+i;traitEl.textContent=traits[i]||"";
       input.setAttribute("aria-labelledby",nameEl.id);
-      input.setAttribute("aria-describedby",traitEl.id);
+      const lockNote=find(".fc-lock-note");
+      lockNote.id="fc-lock-"+i;
+      input.setAttribute("aria-describedby",traitEl.id+" "+lockNote.id);
       input.value=String(i);
       const metrics=labels.map(label=>{
         const pair=document.createElement("span"), term=document.createElement("span"), amount=document.createElement("b");
         term.textContent=label;pair.append(term,amount);return {pair,amount};
       });
       find(".fc-stats").append(...metrics.map(m=>m.pair));
-      cards.push({card,input,key:normalize(name+" "+latin),values:metrics.map(m=>m.amount)});
+      cards.push({card,input,lockNote,key:normalize(name+" "+latin),values:metrics.map(m=>m.amount)});
       list.append(card);
     }
     grid.append(list);setStats(stats);
@@ -120,7 +122,7 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
     let count=0;
     for(const {card,key,input} of cards){
       card.hidden=query!==""&&!keys.every(token=>key.includes(token));
-      input.disabled=card.hidden;
+      input.disabled=card.hidden||!allowed(Number(input.value));
       if(!card.hidden)count++;
     }
     counter.textContent=(query ? count+" / "+cards.length : cards.length+" "+plural(cards.length));
@@ -129,7 +131,7 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
     scroll.scrollTop=0;
   }
   function setDraft(i){
-    if(!cards[i])return;
+    if(!cards[i]||!allowed(i))return;
     draft=i;
     cards.forEach(({card,input},j)=>{
       input.checked=j===i;
@@ -141,10 +143,21 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
     if(drawing)mini.prepend(drawing);
     models.syncMini();
   }
+  function refreshAccess(){
+    for(const [id,{card,input,lockNote}] of cards.entries()){
+      const locked=!allowed(id),level=unlockLevel(id);
+      card.toggleAttribute("data-locked",locked);
+      input.disabled=locked||card.hidden;
+      lockNote.hidden=!locked;
+      lockNote.textContent=locked?(level===null?"Недоступно в «Эволюции»":"Откроется на уровне "+level):"";
+    }
+    if(cards.length&&!allowed(draft))setDraft(allowed(selected())?selected():cards.findIndex((_,id)=>allowed(id)));
+    apply.disabled=draft<0||!allowed(draft);
+  }
   function open(){
     if(dialog.open||!canOpen()||document.querySelector("dialog[open]"))return false;
     buildCards();
-    search.value="";filter();setDraft(cards[selected()]?selected():0);
+    search.value="";filter();setDraft(cards[selected()]?selected():7);refreshAccess();
     dialog.showModal();models.start();
     // Focus the heading rather than the filter: browsing doesn't summon a
     // phone keyboard or jump straight to a card far down the scrolling list.
@@ -157,7 +170,7 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
     if(restore&&canOpen())trigger.focus({preventScroll:true});
   }
   function choose(){
-    if(!dialog.open||!cards[draft]||!canOpen())return;
+    if(!dialog.open||!cards[draft]||!allowed(draft)||!canOpen())return;
     const index=draft;
     close();
     onChoose(index);
@@ -181,5 +194,5 @@ export function createFishCatalog({trigger,plates,species,traits,canOpen,selecte
   dialog.addEventListener("pointerdown",event=>{backdropDown=event.target===dialog;});
   dialog.addEventListener("click",event=>{if(event.target===dialog&&backdropDown)close();backdropDown=false;});
   trigger.addEventListener("click",open);
-  return {get open(){return dialog.open;},close,setStats};
+  return {get open(){return dialog.open;},close,setStats,refreshAccess};
 }

@@ -5,9 +5,9 @@ import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=45";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=45";
-import {createUI} from "./ui.mjs?v=46";
-import {createReefProfile} from "./profile.mjs?v=47";
-import {makeEvolution} from "./evolution.mjs?v=44";
+import {createUI} from "./ui.mjs?v=48";
+import {createReefProfile} from "./profile.mjs?v=48";
+import {makeEvolution,fishUnlockLevel} from "./evolution.mjs?v=48";
 import {makePublicMod} from "./admin.mjs?v=45";
 import {installOptics} from "./optics.mjs?v=44";
 import {makePublicDayCycle} from "./daynight.mjs?v=34";
@@ -240,7 +240,22 @@ async function acceptLobbyInvite({code}={}){
   if(mode==="title")switchView("lobby");
   return await lobby.join(code)===true;
 }
+let fishLevel=1;
+const canSelectFish=id=>{
+  const level=fishUnlockLevel(id);
+  return level!==null&&level<=fishLevel;
+};
+function syncFishProgress(level){
+  const next=Number.isSafeInteger(level)?Math.max(1,Math.min(SPECIES_COUNT,level)):1;
+  if(next===fishLevel)return;
+  fishLevel=next;
+  queueMicrotask(()=>{
+    if((mode==="title"||mode==="lobby")&&!canSelectFish(options.fish))selectFish(7);
+    ui.refreshFishAccess();
+  });
+}
 const profile=createReefProfile({
+  onFishProgress:syncFishProgress,
   onPrepareLobbyInvite:prepareLobbyInvite,onAcceptLobbyInvite:acceptLobbyInvite,canAcceptLobbyInvite,
   onLobbyInviteSent:()=>{if(mode==="title"&&lobby.inviteSeat())switchView("lobby");},
   onThemeUnlock:names=>ui.notify((names.length===1?"Открыта тема: ":"Открыты темы: ")+names.join(", "),3400),
@@ -249,6 +264,7 @@ const profile=createReefProfile({
 });
 let makeCatalogModel;
 const ui=createUI({
+  fishUnlockLevel,canSelectFish,
   makeCatalogModel:(id,compact)=>makeCatalogModel?.(id,compact),
   onStart:()=>{if(mode==="title"&&!evolution?.busy)start(false);},
   onOpenLobby:()=>{if(mode==="title"&&!evolution?.busy)switchView("lobby");},
@@ -1200,7 +1216,7 @@ async function setup(){
     scene.add(item.root);drop(old);
     if(ui.setSpecies)ui.setSpecies(species);
   }
-  selectFish=pick;pick(options.fish);
+  selectFish=i=>{if(canSelectFish(i))pick(i);};pick(options.fish);
   ui.setLobby({state:"idle",code:"",text:"Создайте комнату или введите код друга.",role:""});
   function safeFishingSpot(pos){
     const sea=level(pos.x,pos.z);
@@ -1845,6 +1861,7 @@ async function setup(){
   });
   start=(withFriend,publicMe=null)=>{
     if(withFriend&&!roomLive)return;
+    if(!publicMe&&!canSelectFish(options.fish))pick(7);
     if(!withFriend){testIslets=null;reef.clearTestIslets?.();}
     apex.clear();resetRoomEvent();quake.clear();lastEventAt=-100;
     wakeSound();inRoom=withFriend;
@@ -1867,7 +1884,8 @@ async function setup(){
       if(nearShoal)nearShoal.userData.suspendPublic=false;
       dayCycle.leave();
       const restore=menuSpecies;menuSpecies=null;
-      if(restore!==null&&restore!==options.fish)pick(restore);
+      const selected=canSelectFish(restore)?restore:7;
+      if(selected!==options.fish)pick(selected);
       ui.actionFeedback("",1);
     }
     if(hideActive)endHide("none","left");hidePost=null;showHideStatus();

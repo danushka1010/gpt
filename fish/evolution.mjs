@@ -15,6 +15,11 @@ import {WildSwimmer,keepWildSlot,WILD_GRACE} from "./wild-swim.mjs?v=42";
 // the roster, the catch ledger and the player's stage; none are saved here.
 const ENDPOINT="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/evolve";
 const STAGES=REEF_BUILD>=44?[7,0,PORCUPINE,3,1,2,PIRANHA,11,6,5,10,4,8,9]:REEF_BUILD>=37?[7,0,3,1,2,PIRANHA,11,6,5,10,4,8,9]:[7,0,3,1,2,11,6,5,10,4,8,9];
+// The catalog and the live Evolution HUD use the same stage order.
+export function fishUnlockLevel(id){
+  const stage=STAGES.indexOf(id);
+  return stage<0?null:stage+1;
+}
 const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 const unit=n=>Math.atan2(Math.sin(n),Math.cos(n));
 const mix=(a,b,t)=>a+(b-a)*t;

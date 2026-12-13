@@ -198,3 +198,18 @@
 #fishCatalog [data-model-ready]>.fc-art .fc-drawing,#fishCatalog .fc-mini[data-model-ready] svg{visibility:hidden}
 #fishCatalog .fc-mini{position:relative;overflow:hidden}
 #fishCatalog .fc-mini .fc-model{filter:none}
+
+#fishCatalog .fc-card[data-locked]{cursor:default;border-color:#b3e5e52b}
+#fishCatalog .fc-card[data-locked] .fc-art{filter:saturate(.68) brightness(.80)}
+#fishCatalog .fc-card[data-locked] .fc-medal{color:#c6dde0;background:#061e2bbf}
+#fishCatalog .fc-card[data-locked] .fc-medal svg{display:none}
+#fishCatalog .fc-card[data-locked] .fc-medal::before{
+  content:"";position:absolute;top:9px;left:7px;width:7px;height:6px;border:1px solid currentColor;border-radius:2px
+}
+#fishCatalog .fc-card[data-locked] .fc-medal::after{
+  content:"";position:absolute;top:6px;left:8px;width:5px;height:5px;border:1px solid currentColor;border-radius:5px 5px 0 0
+}
+#fishCatalog .fc-lock-note{
+  color:#ffdfa6;font:650 10px/1.24 system-ui,sans-serif;
+  margin:0 0 7px;padding:4px 6px;border:1px solid #f2d28b43;border-radius:6px;background:#efcb8110
+}

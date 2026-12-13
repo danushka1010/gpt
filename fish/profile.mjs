@@ -122,7 +122,7 @@ function paintFish(index) {
 }
 
 export function createReefProfile({
-  onThemeUnlock,onEvolution,onLogout,onPrepareLobbyInvite,onLobbyInviteSent,onAcceptLobbyInvite,canAcceptLobbyInvite
+  onFishProgress,onThemeUnlock,onEvolution,onLogout,onPrepareLobbyInvite,onLobbyInviteSent,onAcceptLobbyInvite,canAcceptLobbyInvite
 } = {}) {
   const dialog = $("reefAccount"), accountTab = $("accountTab"), leadersTab = $("leadersTab");
   const form = $("authForm"), login = $("accountLogin"), nick = $("accountNick"), password = $("accountPassword");
@@ -259,6 +259,7 @@ export function createReefProfile({
     }
     const {unlockedThemes, ...progress}=data;
     user.evolution = { ...progress };
+    onFishProgress?.(user.evolution.level);
     if (dialog.open) paintMember();
   }
   function paintMember() {
@@ -297,6 +298,7 @@ export function createReefProfile({
     $("authRestore").hidden = !waiting;
     $("authMember").hidden = !user;
     $("retryAccount").hidden = $("forgetAccount").hidden = restoring;
+    onFishProgress?.(user?.evolution?.level);
     cardEditor.setProfile(user);
     bonusFrames(user?.bonusFrames);
     $("accountLabel").textContent = user?.nick || "Профиль";

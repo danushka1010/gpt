@@ -1,6 +1,6 @@
 import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=44";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
-import {createFishCatalog,formatFishStats} from "./fish-catalog.mjs?v=46";
+import {createFishCatalog,formatFishStats} from "./fish-catalog.mjs?v=48";
 import {bindTouchAction} from "./touch-controls.mjs?v=45";
 
 // Hand-drawn profile plates follow the mesh order in fish.mjs.
@@ -502,12 +502,23 @@ export function createUI(callbacks={}) {
     setText("latin",species[i][1]);setText("fishTrait",traits[i]);writeFishStats(i);
     Array.from($("fishTabs").children).forEach((button,n)=>button.setAttribute("aria-pressed",String(n===i)));
   }
+  const allowed=i=>callbacks.canSelectFish?.(i)!==false;
   function choose(index){
-    if((view!=="title" && view!=="lobby") || index===active) return;
+    if((view!=="title" && view!=="lobby") || index===active || !allowed(index)) return;
     setSpecies(index);
     callbacks.onSpecies?.(index);
   }
-  function nextFish(direction){ choose((active+direction+species.length)%species.length); }
+  function nextFish(direction){
+    for(let n=1;n<species.length;n++){
+      const idx=(active+n*direction+species.length)%species.length;
+      if(allowed(idx)){choose(idx);return;}
+    }
+  }
+  function refreshFishAccess(){
+    const multiple=species.filter((_,i)=>allowed(i)).length>1;
+    $("prevFish").disabled=$("nextFish").disabled=!multiple;
+    fishCatalog.refreshAccess();
+  }
   for(const [i,[label,,drawing]] of species.entries()){
     const el=document.createElement("button");
     el.type="button";
@@ -520,7 +531,7 @@ export function createUI(callbacks={}) {
   }
   const fishCatalog=createFishCatalog({
     trigger:$("chooseFish"),plates:$("fishTabs"),species,traits,
-    canOpen:()=>view==="title"||view==="lobby",selected:()=>active,onChoose:choose,makeModel:(id,compact)=>callbacks.makeCatalogModel?.(id,compact)
+    canOpen:()=>view==="title"||view==="lobby",selected:()=>active,onChoose:choose,allowed,unlockLevel:callbacks.fishUnlockLevel,makeModel:(id,compact)=>callbacks.makeCatalogModel?.(id,compact)
   });
   function setLobby({state="idle",code="",text="",role=""}={}){
     phase=state;
@@ -716,6 +727,6 @@ export function createUI(callbacks={}) {
     $("screenBtn").setAttribute("aria-label",label);
   });
 
-  setLobby();setSpecies(7);setView("title");
-  return {actionFeedback,xpReward,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setIslandAccess,setPowers,setAdminEvents,setHideAndSeek,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,fishCatalogOpen:()=>fishCatalog.open,notify,fatal};
+  setLobby();setSpecies(7);setView("title");refreshFishAccess();
+  return {actionFeedback,xpReward,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setIslandAccess,setPowers,setAdminEvents,setHideAndSeek,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,refreshFishAccess,fishCatalogOpen:()=>fishCatalog.open,notify,fatal};
 }
