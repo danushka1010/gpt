@@ -794,7 +794,7 @@ const profiles=[
 
 // The host sends one decision for the entire catch: peers can receive the
 // growth samples at slightly different times, especially on a slow link.
-function growth(scale){return Number.isFinite(scale)?clamp(scale,1,1.75):1;}
+function growth(scale){return Number.isFinite(scale)?clamp(scale,1,3):1;}
 export function breaksSkiff(id, scale=1){
   const p=profiles[id]??profiles[0], s=growth(scale);
   // The bill of a sailfish and the thin tail of a ray are not payload.

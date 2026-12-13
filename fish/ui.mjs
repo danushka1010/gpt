@@ -115,12 +115,106 @@ export function createUI(callbacks={}) {
   function setWeather(value){
     for(const opt of weatherDialog.querySelectorAll("[data-weather]"))opt.setAttribute("aria-pressed",String(+opt.dataset.weather===value));
   }
+  // Weather is shared; the personal settings must stay usable even without admin rights.
+  const weatherCards=weatherDialog.querySelectorAll("[data-weather]");
   function setWeatherAccess(allow,shared=false,role=""){
-    setText("weatherKicker",shared?(role==="host"?"ХОЗЯИН ЛОББИ · Y":"АДМИН ЛОББИ · Y"):"АДМИН-МЕНЮ · Y");
-    setText("weatherHint",shared?"Выбранный режим увидят оба игрока.":"Меняй освещение и погоду в одиночной игре.");
-    $("weatherBtn").hidden=!allow;
-    if(!allow&&weatherDialog.open)weatherDialog.close();
+    const label=role==="host"?"ХОЗЯИН ЛОББИ":allow?"АДМИН ЛОББИ":"ИГРА ВДВОЁМ";
+    setText("weatherKicker",(shared?label:"ОДИНОЧНАЯ ИГРА")+" · Y");
+    setText("weatherHint",shared?(allow?"Погода меняется у обоих игроков.":"Погоду меняет хозяин или админ лобби."):"");
+    const disabled=!allow;
+    for(const card of weatherCards)if(card.disabled!==disabled)card.disabled=disabled;
   }
+  const quakeBtn=$("quakeBtn");
+  let quakeRetryUntil=0;
+  function setQuakeAccess(allowed,busy=false){
+    const hide=!allowed,disabled=hide||Boolean(busy);
+    if(quakeBtn.hidden!==hide)quakeBtn.hidden=hide;
+    if(quakeBtn.disabled!==disabled)quakeBtn.disabled=disabled;
+    if(disabled)quakeRetryUntil=0;
+    setText("quakeLabel",busy?"Толчки уже идут":performance.now()<quakeRetryUntil?"Попробуй через несколько секунд":"Вызвать толчки на дне");
+  }
+  quakeBtn.onclick=()=>{
+    if(quakeBtn.hidden||quakeBtn.disabled||!callbacks.onQuake)return;
+    if(callbacks.onQuake()===false){
+      quakeRetryUntil=performance.now()+2500;
+      setText("quakeLabel","Попробуй через несколько секунд");
+    }else if(weatherDialog.open)weatherDialog.close();
+  };
+  const powerTarget=$("powerTarget"),sizeInput=$("powerSize"),speedInput=$("powerSpeed"),visionInput=$("powerVision");
+  const defaults={size:1,speed:1,vision:false};
+  const applied={self:{...defaults},peer:{...defaults}};
+  // Store only fields actually edited, separately for each player. Network snapshots
+  // can refresh the other values without fighting the sliders or changing the target.
+  const drafts={self:{},peer:{}};
+  let awaitingPeerUntil=0;
+  const factor=(value,max)=>Math.min(max,Math.max(1,Math.round((Number(value)||1)*10)/10));
+  function writePowerRange(el,value){
+    if(el.valueAsNumber!==value)el.value=String(value);
+    const text="×"+metric(value);
+    setText(el.id+"Value",text);
+    el.setAttribute("aria-valuetext",text);
+    el.style.setProperty("--power-fill",100*(value-1)/(Number(el.max)-1)+"%");
+  }
+  function paintPowers(message=""){
+    const target=powerTarget.value;
+    const values={...applied[target],...drafts[target]};
+    writePowerRange(sizeInput,values.size);
+    writePowerRange(speedInput,values.speed);
+    visionInput.checked=values.vision;
+    setText("powerApply",target==="peer"?"Выдать":"Применить");
+    setText("powerStatus",message||(values.barrel?"Эффект бочки действует отдельно.":""));
+  }
+  function setPowers({self,peer,canGive=false,peerName=""}={}){
+    const choosePeer=Boolean(canGive&&peer),hideTarget=!choosePeer;
+    let changed=powerTarget.hidden!==hideTarget;
+    if(changed){
+      powerTarget.disabled=powerTarget.hidden=hideTarget;
+      if(!choosePeer){powerTarget.value="self";drafts.peer={};awaitingPeerUntil=0;}
+    }
+    setText("powerPeer",choosePeer&&peerName?peerName:"Друг");
+    for(const target of ["self","peer"]){
+      const data=target==="self"?self:peer,prev=applied[target];
+      const size=factor(data?.size,3),speed=factor(data?.speed,2);
+      const vision=!!data?.vision,barrel=!!data?.barrel;
+      const same=prev.size===size&&prev.speed===speed&&prev.vision===vision;
+      // Do not immediately undo a sent grant with the previous in-flight pose.
+      if(target==="peer"&&awaitingPeerUntil){
+        if(!same&&performance.now()<awaitingPeerUntil)continue;
+        awaitingPeerUntil=0;
+      }
+      if(same&&prev.barrel===barrel)continue;
+      applied[target]={size,speed,vision,barrel};
+      if(powerTarget.value===target)changed=true;
+    }
+    if(changed)paintPowers();
+  }
+  function editPower(key,value){
+    const target=powerTarget.value;
+    if(applied[target][key]===value)delete drafts[target][key];
+    else drafts[target][key]=value;
+    paintPowers();
+  }
+  sizeInput.oninput=()=>editPower("size",sizeInput.valueAsNumber);
+  speedInput.oninput=()=>editPower("speed",speedInput.valueAsNumber);
+  visionInput.onchange=()=>editPower("vision",visionInput.checked);
+  powerTarget.onchange=()=>paintPowers();
+  function applyPowers(reset){
+    const target=powerTarget.value;
+    if(target!=="self"&&(target!=="peer"||powerTarget.disabled))return;
+    const chosen=reset?{...defaults}:{size:sizeInput.valueAsNumber,speed:speedInput.valueAsNumber,vision:visionInput.checked};
+    if(!callbacks.onPowersApply||callbacks.onPowersApply(target,chosen)===false){
+      paintPowers("Не удалось применить. Попробуй ещё раз.");
+      return;
+    }
+    drafts[target]={};
+    Object.assign(applied[target],chosen);
+    if(target==="peer")awaitingPeerUntil=performance.now()+3800;
+    paintPowers(reset?(applied[target].barrel?"Сброшено. Эффект бочки остался.":"Способности сброшены.")
+      :target==="peer"?"Отправлено игроку.":"Способности применены.");
+  }
+  $("powerApply").onclick=()=>applyPowers(false);
+  $("powerReset").onclick=()=>applyPowers(true);
+  paintPowers();
   function setAdminEvents(allow,friend=false,name="",busy=false,role="host",canGrant=false,granted=false){
     const section=$("adminEvents"),target=$("adminTarget");
     const own=role==="guest"?"guest":"host",peer=own==="host"?"guest":"host";
@@ -143,7 +237,9 @@ export function createUI(callbacks={}) {
   }
   function toggleWeather(value){
     if(weatherDialog.open){weatherDialog.close();return false;}
-    setWeather(value);weatherDialog.showModal();return true;
+    drafts.self={};drafts.peer={};powerTarget.value="self";
+    paintPowers();setWeather(value);
+    weatherDialog.showModal();weatherDialog.scrollTop=0;return true;
   }
   $("profileBtn").onclick=()=>{nickInput.value=savedNick;profileDialog.showModal();nickInput.select();};
   $("closeProfile").onclick=()=>profileDialog.close();
@@ -152,8 +248,8 @@ export function createUI(callbacks={}) {
   });
   $("closeWeather").onclick=()=>weatherDialog.close();
   weatherDialog.addEventListener("close",()=>callbacks.onWeatherClosed?.());
-  $("weatherBtn").onclick=()=>callbacks.onWeatherMenu?.();
-  for(const opt of weatherDialog.querySelectorAll("[data-weather]"))opt.onclick=()=>callbacks.onWeather?.(+opt.dataset.weather);
+  $("lobbySettings").onclick=$("weatherBtn").onclick=()=>callbacks.onWeatherMenu?.();
+  for(const opt of weatherCards)opt.onclick=()=>callbacks.onWeather?.(+opt.dataset.weather);
   for(const d of [profileDialog,weatherDialog])d.addEventListener("click",e=>{
     if(e.target!==d)return;
     const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();
@@ -417,5 +513,5 @@ export function createUI(callbacks={}) {
   window.addEventListener("blur",stopTouch);
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
   setLobby();setSpecies(0);setView("title");
-  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setAdminEvents,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
+  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setPowers,setAdminEvents,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
 }

@@ -124,7 +124,7 @@ function lightPatches(T){
  return {table,update};
 }
 const column=`
-uniform float uTime, uWaterDepth, uCloudFire;
+uniform float uTime, uWaterDepth, uCloudFire, uVision;
 uniform vec3 uMood;
 vec3 palette(vec3 daylight,vec3 storm,vec3 night,vec3 bronze){
   return daylight+uMood.x*(storm-daylight)+uMood.y*(night-daylight)+uMood.z*(bronze-daylight);
@@ -142,7 +142,7 @@ vec3 airSun(){
  vec2 v=toSun.xz*1.333;
  return vec3(v.x,sqrt(max(1.-dot(v,v),.001)),v.y);
 }
-vec3 medium(vec3 col,vec3 dir,float dist){
+vec3 medium(vec3 col,vec3 dir,float dist,float visibility){
   // Exclude the part of the camera ray in air, especially during a leap.
   float enter=clamp(-uWaterDepth/max(.0001,-dir.y),0.,dist);
   float d=dist-enter;
@@ -166,7 +166,10 @@ vec3 medium(vec3 col,vec3 dir,float dist){
   vec3 nocturne=vec3(.004,.011,.043)+(.085+.9*up)*vec3(.007,.022,.094)*depth;
   haze=palette(haze,mix(haze*.26,vec3(.032,.061,.076),.31)+vec3(.032,.069,.114)*uCloudFire*(.39+up),
       nocturne,mix(haze*vec3(1.63,.62,.35),vec3(.21,.138,.051),.17+.23*up));
-  vec3 trans=exp(-vec3(.098,.056,.049)*d*(1.+uMood.x*.38));
+  // Fish vision resolves more contrast through the water, not through
+  // walls. Retain wavelength-dependent absorption and the weather palette.
+  float path=d*(1.-.60*uVision);
+  vec3 trans=exp(-vec3(.098,.056,.049)*path*(1.+uMood.x*.38))*visibility;
   vec3 result=col*trans+haze*(1.-trans);
   // The cloud deck occludes the direct sun. Do not integrate five shaft
   // samples, a polar projection and a streak lookup for every pixel in rain.
@@ -202,8 +205,9 @@ vec3 medium(vec3 col,vec3 dir,float dist){
   light+=shaft*scatter*(.218+.523*s2+.426*up);
   light*=mix(.074,1.,smoothstep(-.18,.86,uWaterDepth));
   vec3 beamColor=palette(vec3(.432,.94,1.),vec3(.38,.69,1.),vec3(.14,.45,.96),vec3(1.64,.883,.422));
-  return max(vec3(.0),result+beamColor*light*sunGain());
+  return max(vec3(.0),result+beamColor*light*sunGain()*(1.-.47*uVision));
 }
+vec3 medium(vec3 col,vec3 dir,float dist){return medium(col,dir,dist,1.);}
 `;
 const atmosphere=`
 uniform sampler2D uLightning;
@@ -544,7 +548,7 @@ export function installOptics(T,scene,reef){
   if(!m.fragmentShader?.includes('vec3 medium('))return;
   const start=m.fragmentShader.indexOf('uniform sampler2D shadowAtlas;');
   if(start<0)return;
-  m.uniforms.uMood=uniforms.uMood;m.uniforms.uCloudFire=uniforms.uCloudFire;
+  m.uniforms.uMood=uniforms.uMood;m.uniforms.uCloudFire=uniforms.uCloudFire;m.uniforms.uVision=uniforms.uVision;
   m.uniforms.uStreak=uniforms.uStreak;m.uniforms.uBraid=uniforms.uBraid;m.uniforms.uWaterDepth=uniforms.uWaterDepth;
   m.fragmentShader=column+m.fragmentShader.slice(start)
     .replace('float direct=(.80+1.87*ripple)*facing;',`
@@ -556,7 +560,7 @@ export function installOptics(T,scene,reef){
     direct=mix(direct*(.77+.88*beam)*max(.21,1.-.49*uMood.x-.65*uMood.y)*diffuseSky,
       .91*max(.16,facing),waterline);`)
     .replace('color*=exp(-depth*vec3(.047,.026,.017));',`
-      color*=mix(vec3(.045,.085,.17),vec3(1.),exp(-depth*vec3(.054,.036,.025))); `)
+      color*=mix(vec3(.045,.085,.17),vec3(1.),exp(-depth*vec3(.054,.036,.025)*(1.-.26*uVision))); `)
     .replace('gl_FragColor=vec4(medium(color,ray,d),1.);',`
       float deepColor=1.-exp(-max(0.,-P.y-8.)*.028);
       // The blue-green band is the last natural illumination to reach
@@ -570,7 +574,7 @@ export function installOptics(T,scene,reef){
         vec3 phosphor=mix(vec3(.095,.82,1.16),vec3(.89,.11,.97),smoothstep(.07,.57,C.r-C.b));
         color+=phosphor*glowing*glimmer*uMood.y*exp(-max(0.,-P.y-11.)*.048);
       }
-      gl_FragColor=vec4(medium(color,ray,d),1.);`);
+      gl_FragColor=vec4(medium(color,ray,d,transmission),1.);`);
   m.needsUpdate=true;
  });
  const hi=sheetGrid(T,138),lo=sheetGrid(T,86);
@@ -629,7 +633,10 @@ export function installOptics(T,scene,reef){
   uniforms.uWaterDepth.value=depth;
   if(reef.shallows){uniforms.uHasShore.value=true;uniforms.uShallows.value=reef.shallows;if(reef.shoreOrigin)uniforms.uShoreOrigin.value=reef.shoreOrigin;}
   sheet.geometry=uniforms.uLow.value?lo:hi;
-  if(fog)fog.density=.004+.006*storm+(.046+.010*storm)*Math.min(1,Math.max(0,depth+.1)*2.25);
+  if(fog){
+    const immersed=Math.min(1,Math.max(0,depth+.1)*2.25);
+    fog.density=(.004+.006*storm+(.046+.010*storm)*immersed)*(1-.60*uniforms.uVision.value*immersed);
+  }
   if(dust)dust.visible=depth>-.09;
  };
  return reef;

@@ -131,7 +131,7 @@ function textures(T){
   return {wave:tex(T,wave,n),stone:tex(T,stone,n)};
 }
 const waterGLSL=`
-uniform float uTime;
+uniform float uTime,uVision;
 uniform sampler2D waves, strata;
 uniform bool uLow;
 uniform vec3 toSun;
@@ -144,7 +144,7 @@ vec3 medium(vec3 col, vec3 ray, float d) {
   vec3 brightSea=mix(vec3(.003,.128,.29),vec3(.019,.46,.62),depth);
   vec3 haze=mix(nearSea,brightSea,up)+vec3(.035,.165,.18)*day*day;
   haze *= .66+.42*depth;
-  vec3 T=exp(-vec3(.094,.057,.052)*d);
+  vec3 T=exp(-vec3(.094,.057,.052)*d*(1.-.60*uVision));
   vec3 outCol = col*T+haze*(1.-T);
   // Project paths into the slanting sunlight plane. These low-frequency
   // shafts are fixed in the water column, not on the camera or the screen.
@@ -221,8 +221,7 @@ attribute vec3 ink;
 attribute vec3 kind;
 attribute vec3 frondBend;
 attribute float band;
-uniform float uTime,uReveal;
-uniform bool uLow;
+uniform float uTime,uReveal,uHorizon,uVision;
 varying float reveal;
 varying vec3 P,N,C,K;
 void main(){
@@ -230,7 +229,7 @@ void main(){
   N=normal;
   // Continuous bed: the outer ring dissolves inside the water column.
   // Detail: fade only the departing band, not the whole coral garden.
-  reveal=band<.5?1.-smoothstep(uLow?56.:72.,uLow?70.:86.,length(P-cameraPosition))
+  reveal=band<.5?1.-smoothstep(uHorizon-14.-9.*uVision,uHorizon,length(P-cameraPosition))
                 :clamp(uReveal+1.-band,0.,1.);
   if(kind.z>.001){
     float f=.93*uTime+P.z*.41+P.x*.63-P.y*.81;
@@ -301,10 +300,17 @@ void faceMap(vec3 p,vec3 n,vec3 w,out vec3 base,out vec3 ts){
   ts-=n*dot(n,ts);
 }
 void main(){
-  // A stable subpixel mask keeps opaque depth testing and draw order intact.
-  if(reveal<1. && fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))>=reveal)discard;
   vec3 delta=P-cameraPosition;
   float d=max(.001,length(delta));
+  // In clear water a screen-door fade is conspicuous against bright sand.
+  // Keep the distant silhouettes solid longer and transfer their fade to
+  // the optical path. Opaque depth testing still occludes fish behind them.
+  float transmission=1.;
+  if(reveal<1.){
+    float cover=mix(reveal,min(1.,8.*reveal),uVision*smoothstep(23.,45.,d));
+    if(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))>=cover)discard;
+    transmission=reveal/max(.00001,cover);
+  }
   vec3 ray=delta/d;
   vec3 n=normalize(N+vec3(.000001));
   vec3 albedo=C;
@@ -788,17 +794,20 @@ function bindDetailLevel(renderer,scene,camera,geometry,material){
 }
 const homeTiers=[[43,23,15,0],[55,38,30,23]];
 const outerTiers=[[46,28,18,0],[59,40,30,20]];
-function showGarden(m,eye,tiers){
+function showGarden(m,eye,tiers,extra){
   const g=m.geometry,s=g.boundingSphere;
   let d=s.center.distanceTo(eye);
   if(s.radius>17.5){
     if(!g.boundingBox)g.computeBoundingBox();
     d=g.boundingBox.distanceToPoint(eye)+4;
   }
-  m.visible=d<tiers[0];
+  // Only extend the cheapest layer (large silhouettes). Small polyps and
+  // close-up details keep their original budget on both quality settings.
+  const edge=tiers[0]+extra;
+  m.visible=d<edge;
   if(!m.visible){m.userData.reveal=0;return;}
   const k=d<tiers[3]?3:d<tiers[2]?2:d<tiers[1]?1:0;
-  m.userData.reveal=k+smooth(0,k===0?10:5,tiers[k]-d);
+  m.userData.reveal=k+smooth(0,k===0?10+extra*.5:5,(k===0?edge:tiers[k])-d);
   g.setDrawRange(0,g.userData.cut[k]);
 }
 
@@ -1663,27 +1672,35 @@ function buildWorld(T,scene,sun,mat,kelp){
       scene.add(t.life);
     }
   }
-  function stream(cam,low,t,dt,swimmer){
+  function stream(cam,low,t,dt,swimmer,reach,extra,vision){
     const {x,z}=cam.position;
     requestTiles(x,z,low,swimmer);
     // Limit background work by time as well as job count. At low FPS a
     // little more time is available per frame, but never drain a full queue.
     const budget=clamp(dt*77,1.9,4.3),start=performance.now();
-    const reach=low?70:86,tiers=outerTiers[low?0:1];
+    const tiers=outerTiers[low?0:1];
     for(let n=0;n<4&&(pendingBed.length||pendingLife.length);n++){
       const bed=pendingBed.at(-1),life=pendingLife.at(-1);
-      if(!life||bed&&bed.priority-reach-8<=life.priority-tiers[0])loadBed(pendingBed.pop());
+      if(!life||bed&&bed.priority-reach-8<=life.priority-tiers[0]-extra)loadBed(pendingBed.pop());
       else loadLife(pendingLife.pop());
       if(performance.now()-start>=budget)break;
     }
     for(const slot of cache.values()){
       if(slot.bed)slot.bed.visible=slot.bed.geometry.boundingBox.distanceToPoint(cam.position)<reach;
-      if(slot.life)showGarden(slot.life,cam.position,tiers);
+      if(slot.life)showGarden(slot.life,cam.position,tiers,extra);
     }
-    shoalUpdate(cam,t,low,dt,roomShoal?roomShoal[0]:swimmer,roomShoal?roomShoal[1]:undefined);
+    // Limit the escape acceleration even if an event joins mid-pulse.
+    quake.amount+=clamp(quake.target-quake.amount,-1.35*dt,1.75*dt);
+    shoalUpdate(cam,t,low,dt,roomShoal?roomShoal[0]:swimmer,roomShoal?roomShoal[1]:undefined,vision);
   }
   let roomShoal=null;
-  const shoalUpdate=roamingShoals(T,scene,height,canSwim);
+  const quake={x:0,z:0,target:0,amount:0};
+  function setQuakeStrength(n,center){
+    quake.target=Number.isFinite(n)?clamp(n):0;
+    const x=center?.x??center?.[0],z=center?.z??center?.[2]??center?.[1];
+    if(quake.target&&Number.isFinite(x)&&Number.isFinite(z)){quake.x=x;quake.z=z;}
+  }
+  const shoalUpdate=roamingShoals(T,scene,height,canSwim,quake);
 
   const sites=[
     [0,-8.7,.18,'Каменная арка'],
@@ -1693,7 +1710,7 @@ function buildWorld(T,scene,sun,mat,kelp){
     [-16.3,-6.8,-18.7,'Янтарная отмель'],
     [0,-9.1,29.5,'Бирюзовый пролив']
   ].map(([x,y,z,label])=>({x,y:Math.max(y,height(x,z)+1.6),z,label}));
-  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,
+  return {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setQuakeStrength,
     setRoomShoal:(pair)=>{roomShoal=pair;},menuShoals:(cam,t,low,dt)=>shoalUpdate(cam,t,low,dt,null)};
 }
 
@@ -1701,7 +1718,7 @@ function buildWorld(T,scene,sun,mat,kelp){
 // Bubble streams have a moving rim, a tiny specular lobe and a hollow centre.
 // A single instanced mesh for all visible schools, with independent tails and
 // banking. Their paths are tied to reef coordinates, not to the chasing camera.
-function roamingShoals(T,scene,floor,canSwim){
+function roamingShoals(T,scene,floor,canSwim,quake){
   const rand=rng(5503823),groups=[],tmp=new T.Object3D();
   for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){
     const x=(i+.5)*51+rand(-9,9),z=(j+.5)*51+rand(-9,9);
@@ -1835,38 +1852,56 @@ function roamingShoals(T,scene,floor,canSwim){
     }
     return farNearby;
   }
+  // A pulse pushes away from the epicentre, with a different escape lane
+  // for each member. The lane is independent of camera, mesh slot and FPS.
+  // Use the normal wall-aware evasive response, never warp a whole group.
+  const impulse={};
+  function scatter(g,k,x,z,t){
+    const dx=x-quake.x,dz=z-quake.z,d2=dx*dx+dz*dz;
+    if(d2>=70*70)return null;
+    const d=Math.sqrt(d2),a=quake.amount*(1-smooth(9,70,d));
+    if(a<.002)return null;
+    const id=g.seed*3.27+k*2.39996323,angle=id+.36*sin(1.91*t+id);
+    const lane=1.18+.24*cos(2.14*t-id),out=.94/Math.max(2,d);
+    impulse.x=(dx*out+lane*cos(angle))*a;
+    impulse.z=(dz*out+lane*sin(angle))*a;
+    impulse.y=(.31+.57*sin(id*4.17+t*1.68))*a;
+    impulse.effort=a;
+    return impulse;
+  }
   // Escape offsets are local, temporary and stored by school/member, never
   // by a GPU slot. The path itself keeps moving, so the school can reunite
   // after a pass without snapping to a different point in the orbit.
-  function avoid(g,k,x,y,z,yaw,pitch,t,dt,swimmer){
+  function avoid(g,k,x,y,z,yaw,pitch,t,dt,swimmer,shock){
     const p=swimmer?.position;
-    if(!p)return null;
     let s=g.flight?.[k];
-    const rx=x-p.x,ry=y-p.y,rz=z-p.z;
-    if(!s&&rx*rx+ry*ry+rz*rz>36)return null;
-    const v=swimmer.velocity,dx=v?.x||0,dy=v?.y||0,dz=v?.z||0;
+    if(!p&&!shock&&!s?.shaken)return null;
+    const rx=p?x-p.x:0,ry=p?y-p.y:0,rz=p?z-p.z:0;
+    if(!s&&!shock&&rx*rx+ry*ry+rz*rz>36)return null;
+    const v=swimmer?.velocity,dx=v?.x||0,dy=v?.y||0,dz=v?.z||0;
     const speed=Math.hypot(dx,dy,dz),lead=Math.min(.12,1.45/Math.max(.01,speed));
     const range=2.95+Math.min(1.05,speed*.105);
-    if(!s||t-s.t>.4){
-      if((rx-lead*dx)**2+(ry-lead*dy)**2+(rz-lead*dz)**2>=range*range){
+    if(!s||t-s.t>.4||t<s.t-.02){
+      if(!shock&&(!p||(rx-lead*dx)**2+(ry-lead*dy)**2+(rz-lead*dz)**2>=range*range)){
         if(s)g.flight[k]=null;
         return null;
       }
       const bias=sin(g.seed*4.5+k*7.97);
       s={x,y,z,yaw,pitch,ox:x,oy:y,oz:z,fx:0,fy:0,fz:0,t,
-        side:bias>0?.25+.54*bias:-.25+.54*bias,lift:sin(g.seed*13.6+4.16*k)*.44};
+        side:bias>0?.25+.54*bias:-.25+.54*bias,lift:sin(g.seed*13.6+4.16*k)*.44,shaken:!!shock};
       (g.flight??=[])[k]=s;
       return s;
     }
-    const ax=s.x-p.x-lead*dx,ay=s.y-p.y-lead*dy,az=s.z-p.z-lead*dz;
-    const d=Math.hypot(ax,ay,az),panic=smooth(range,.76,d);
+    if(shock)s.shaken=true;
+    const ax=p?s.x-p.x-lead*dx:0,ay=p?s.y-p.y-lead*dy:0,az=p?s.z-p.z-lead*dz:0;
+    const d=Math.hypot(ax,ay,az),panic=p?smooth(range,.76,d):0;
     const inv=1/Math.max(d,.19),u=ax*inv,w=az*inv;
-    const hx=speed>.5?dx/speed:sin(swimmer.heading),hz=speed>.5?dz/speed:cos(swimmer.heading);
+    const hx=speed>.5?dx/speed:sin(swimmer?.heading??0),hz=speed>.5?dz/speed:cos(swimmer?.heading??0);
     const strength=panic*(3.15+s.side*s.side);
-    const goalX=(u+s.side*(.60*w+.75*hz))*strength;
-    const goalZ=(w-s.side*(.60*u+.75*hx))*strength;
-    const goalY=(.51*ay*inv+s.lift)*strength;
-    const body=1-Math.exp(-dt*(panic>.04?12:2.2));
+    const goalX=(u+s.side*(.60*w+.75*hz))*strength+(shock?.x??0);
+    const goalZ=(w-s.side*(.60*u+.75*hx))*strength+(shock?.z??0);
+    const goalY=(.51*ay*inv+s.lift)*strength+(shock?.y??0);
+    const body=1-Math.exp(-dt*(panic>.04||shock?12:2.2));
     s.fx+=body*(goalX-s.fx);s.fy+=body*(goalY-s.fy);s.fz+=body*(goalZ-s.fz);
     const turn=1-Math.exp(-dt*5.1);
     const vx=x-s.ox+turn*(s.ox+s.fx-s.x),vz=z-s.oz+turn*(s.oz+s.fz-s.z);
@@ -1942,18 +1977,18 @@ function roamingShoals(T,scene,floor,canSwim){
     to.f=f;to.x=(u*.81+side*(.55*w+1.12*hz))*pace;
     to.y=(v*.52+lift)*pace;to.z=(w*.81-side*(.55*u+1.12*hx))*pace;
   }
-  function roomAvoid(g,k,a,x,y,z,bottom,pitch,yaw,spread,dy,da,t){
+  function roomAvoid(g,k,a,x,y,z,bottom,pitch,yaw,spread,dy,da,t,shock){
     // Early reject across both tracks; far shoals pay only a few adds.
     let near=false;
     for(const track of roomTracks){
       for(const s of track)if(s.active&&Math.abs(s.x-x)<9&&Math.abs(s.y-y)<7&&Math.abs(s.z-z)<9){near=true;break;}
       if(near)break;
     }
-    if(!near)return null;
+    if(!near&&!shock)return null;
     const side=sin(g.seed*4.5+k*7.97),lane=(side<0?-.36:.36)+side*.49;
     const lift=sin(g.seed*13.6+4.16*k)*.38;
-    let dx=0,dyWake=0,dz=0,effort=0;
-    for(let i=0;i<offsets.length;i++){
+    let dx=shock?.x??0,dyWake=shock?.y??0,dz=shock?.z??0,effort=shock?.effort??0;
+    if(near)for(let i=0;i<offsets.length;i++){
       const lag=offsets[i],past=t-lag;
       const u=a-lag*(.23+.05*sin(g.seed))+da+.05*sin(past*.9+k);
       const bx=i?g.x+cos(u)*(g.rx+spread):x,bz=i?g.z+sin(u)*(g.rz+spread):z;
@@ -1994,21 +2029,21 @@ function roamingShoals(T,scene,floor,canSwim){
     roomPose.x=x+dx*limit;roomPose.y=y+dyWake*limit;roomPose.z=z+dz*limit;
     roomPose.yaw=yaw+orient*Math.atan2(.83*sideways,Math.max(.45,1.2+forward*.62));
     roomPose.pitch=clamp(pitch-tilt*orient,-.67,.67);
-    roomPose.effort=effort;
+    roomPose.effort=Math.min(1,effort);
     return roomPose;
   }
   const school=new T.InstancedMesh(geo,material,capacity);
   school.name='Стаи ставрид';school.count=0;school.frustumCulled=false;
   school.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(school);
-  return (camera,t,low,dt,swimmer,otherSwimmer)=>{
+  return (camera,t,low,dt,swimmer,otherSwimmer,vision=0)=>{
     let n=0;
     const cam=camera.position,p=swimmer?.position,proj=camera.projectionMatrix?.elements;
     const room=otherSwimmer!==undefined,q=otherSwimmer?.position;
     if(room){samples(hostSamples,swimmer);samples(guestSamples,otherSwimmer);}
     const cone=proj?1/Math.sqrt(1+1/(proj[0]*proj[0])+1/(proj[5]*proj[5])):0;
     if(cone)look.set(0,0,-1).applyQuaternion(camera.quaternion);
-    const extra=nearbyFarSchools(cam.x,cam.z),reach=low?40:49,limit=low?128:capacity;
+    const extra=nearbyFarSchools(cam.x,cam.z),reach=low?40+14*vision:49+20*vision,limit=low?128:capacity;
     visibleGroups.length=0;
     for(let k=0;k<groups.length+extra.length;k++){
       const g=k<groups.length?groups[k]:extra[k-groups.length];
@@ -2037,8 +2072,9 @@ function roamingShoals(T,scene,floor,canSwim){
           (!q||(q.x-x)**2+(q.y-y)**2+(q.z-z)**2>13*13)&&
           (x-cam.x)*look.x+(y-cam.y)*look.y+(z-cam.z)*look.z<dist*cone-3)continue;
         const pitch=-.11*cos(2*u+.53*t+k*.27),yaw=Math.atan2(-(g.rx+spread)*s,(g.rz+spread)*c);
-        const f=room?roomAvoid(g,k,a,x,y,z,bottom,pitch,yaw,spread,dy,da,t):
-          avoid(g,k,x,y,z,yaw,pitch,t,dt,swimmer);
+        const shock=quake.amount>0?scatter(g,k,x,z,t):null;
+        const f=room?roomAvoid(g,k,a,x,y,z,bottom,pitch,yaw,spread,dy,da,t,shock):
+          avoid(g,k,x,y,z,yaw,pitch,t,dt,swimmer,shock);
         const fade=smooth(reach,reach-10,dist)*smooth(-1.22,-1.89,bottom);
         if(fade<.015||school.userData.skipFish?.(g,k,t,n))continue;
         tmp.position.set(f?.x??x,f?.y??y,f?.z??z);tmp.scale.setScalar(scale*fade);
@@ -2134,7 +2170,8 @@ export function createReef(THREE,scene){
   bounce.position.set(6,2,-8);
   scene.add(domeLight,sunlight,bounce);
   const {wave,stone}=textures(T),shore=coastMap(T);
-  const uniforms={uLow:{value:false},uReveal:{value:4},uTime:{value:0},waves:{value:wave},strata:{value:stone},toSun:{value:sun},shadowAtlas:{value:null},...detailMaps(T)};
+  const uniforms={uLow:{value:false},uReveal:{value:4},uTime:{value:0},uVision:{value:0},uHorizon:{value:86},
+    waves:{value:wave},strata:{value:stone},toSun:{value:sun},shadowAtlas:{value:null},...detailMaps(T)};
   const water=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
     vertexShader:waterVertex,fragmentShader:waterFragment,uniforms,side:T.FrontSide,
     depthWrite:false,depthFunc:T.LessEqualDepth
@@ -2143,7 +2180,7 @@ export function createReef(THREE,scene){
   const mat=new T.ShaderMaterial({vertexShader:reefVertex,fragmentShader:reefFragment,side:T.DoubleSide,uniforms});
   mat.defaultAttributeValues.frondBend=[0,0,0];
   const kelp=makeKelpBrush(T);
-  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal,menuShoals}=buildWorld(T,scene,sun,mat,kelp);
+  const {height,sandAt,canSwim,coralBlocked,sites,details,terrainTiles,stream,bubbles,refuges,setRoomShoal,menuShoals,setQuakeStrength}=buildWorld(T,scene,sun,mat,kelp);
   const dust=plankton(T,scene,uniforms,height,bubbles);
   function setLowQuality(low){
     uniforms.uLow.value=!!low;
@@ -2157,22 +2194,36 @@ export function createReef(THREE,scene){
     swimmer.species=species;
     swimmer.pitch=pitch;
   }
+  // A local eye adaptation, not a new weather preset. Use the same factor
+  // for foreground fog, seabed absorption, mesh cutoffs and shoal visibility.
+  let fishVision=false;
+  function setFishVision(active){fishVision=!!active;return fishVision;}
   function update(dt,t,camera){
     uniforms.uTime.value=t;
     if(!camera)return;
-    const low=uniforms.uLow.value;
+    const low=uniforms.uLow.value,eye=camera.position;
+    const target=fishVision?smooth(-.10,.46,(api.surface?.(eye.x,eye.z,t)??0)-eye.y):0;
+    let vision=target+(uniforms.uVision.value-target)*Math.exp(-Math.max(0,dt)*6.6);
+    if(Math.abs(vision-target)<.0005)vision=target;
+    uniforms.uVision.value=vision;
+    // Reuse the existing preloaded rings; no tile regeneration on toggle.
+    const reach=uniforms.uHorizon.value=low?70+14*vision:86+18*vision;
+    const extra=(low?10:13)*vision;
+    if(!api.surface)scene.fog.density=.05*(1-.60*vision);
     shore.update(camera.position.x,camera.position.z);
-    stream(camera,low,t,dt,swimmer);
+    stream(camera,low,t,dt,swimmer,reach,extra,vision);
     kelp.update(swimmer,dt,t);
     const tiers=homeTiers[low?0:1];
-    for(const mesh of details)showGarden(mesh,camera.position,tiers);
+    for(const mesh of details)showGarden(mesh,camera.position,tiers,extra);
     for(const m of terrainTiles){
       const sphere=m.geometry.boundingSphere;
-      m.visible=sphere.center.distanceToSquared(camera.position)<(sphere.radius+(low?70:86))**2;
+      m.visible=sphere.center.distanceToSquared(camera.position)<(sphere.radius+reach)**2;
     }
   }
-  return {height,sandAt,canSwim,coralBlocked,update,sites,setSwimmer,setRoomShoal,setLowQuality,region,zoneAt:region,
+  const api={height,sandAt,canSwim,coralBlocked,update,sites,setSwimmer,setRoomShoal,setLowQuality,region,zoneAt:region,
+    setFishVision,setQuakeStrength,get fishVision(){return fishVision;},get visionStrength(){return uniforms.uVision.value;},
     animateLobbyFauna:(dt,t,camera)=>menuShoals(camera,t,uniforms.uLow.value,dt),
     refugeAt:refuges.at,findRefuge:refuges.closest,refuges:refuges.locations,
     islandsNear,shallows:shore.map,shoreOrigin:shore.origin};
+  return api;
 }

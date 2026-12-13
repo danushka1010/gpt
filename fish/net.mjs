@@ -77,8 +77,18 @@ function lifeFrom(m){
 }
 // Values below ecology's reserved flag bits carry a growing fish's scale
 // through the existing relay, with no added transport fields.
-const GROWTH_NOTE=2048,MAX_GROWTH_NOTE=GROWTH_NOTE+750;
+const GROWTH_NOTE=2048,MAX_GROWTH_NOTE=GROWTH_NOTE+2000;
 const noteGrowth=m=>m?.i===31&&m.value>=GROWTH_NOTE&&m.value<=MAX_GROWTH_NOTE?1+(m.value-GROWTH_NOTE)/1000:undefined;
+// Two bounded notes in the same metadata field. The note below 8192
+// describes the sender; the note starting at 8192 targets the other seat.
+const POWER_STATE=4096,POWER_GIVE=8192;
+const bitsPowers=p=>Math.round(bound((Number(p?.size)||1)-1,0,2)*10)
+  |(Math.round(bound((Number(p?.speed)||1)-1,0,1)*10)<<5)|(p?.vision?512:0);
+function fromPowerBits(b){
+  if((b&31)>20||((b>>>5)&15)>10)return null;
+  return {size:1+(b&31)/10,speed:1+((b>>>5)&15)/10,vision:!!(b&512)};
+}
+const notePowers=m=>m?.i===31&&m.value>=POWER_STATE&&m.value<POWER_STATE+1024?fromPowerBits(m.value-POWER_STATE):undefined;
 // Whole sectors ride in a color field kept by the same relay; coordinates
 // within each sector retain the original four-centimetre precision.
 function decode(v){
@@ -88,8 +98,9 @@ function decode(v){
     !Array.isArray(v.p)||v.p.length!==3||!v.p.every(a=>valid(a,-64,64))||
     !valid(v.y,-10,10)||!valid(v.g,1,2)||!valid(v.s,0,16)||typeof v.a!=="boolean")return null;
   // One additional model without changing the relay's accepted pose shape.
-  const stamp=parseInt(v.l[1].slice(1),16),tag=stamp>>>20,mako=tag===(MAKO_TAG>>>20),whale=tag===(WHALE_TAG>>>20),sail=tag===(SAIL_TAG>>>20);
-  const withActions=tag===(TIME_TAG>>>20)||mako||whale||sail,sectorized=withActions||tag===13;
+  const stamp=parseInt(v.l[1].slice(1),16),tag=stamp>>>20,extended=tag>=7&&tag<=10;
+  const mako=tag===(MAKO_TAG>>>20)||tag===9,whale=tag===(WHALE_TAG>>>20)||tag===8,sail=tag===(SAIL_TAG>>>20)||tag===7;
+  const withActions=tag===(TIME_TAG>>>20)||extended||mako||whale||sail,sectorized=withActions||tag===13;
   const action=withActions?stamp&ACTION_MASK:0;
   if(!sectorized&&v.l[0]!==sign)return null;
   const meta=decodeMeta(v.l[2],sectorized);
@@ -98,8 +109,8 @@ function decode(v){
     pp[0]+=((packed>>>12)-SECTOR_BIAS)*SECTOR_SIZE;
     pp[2]+=((packed&4095)-SECTOR_BIAS)*SECTOR_SIZE;
   }
-  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:sail?v.s/.60:whale?v.s*1.25:v.s,species:sail?10:whale?9:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
-    stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3,growth:noteGrowth(meta),...lifeFrom(meta)};
+  return {p:pp,yaw:v.y,pitch:(v.g-1.5)*Math.PI,speed:extended?v.s*3.25:sail?v.s/.60:whale?v.s*1.25:v.s,extended,species:sail?10:whale?9:mako?8:v.l[3]+((meta?.shark||(!withActions&&v.l[2]===sharkSign))?4:0),tick:stamp&(WRAP-1)&(withActions?~ACTION_MASK:-1),active:v.a,meta,
+    stir:!!(action&1),bite:!!(action&2),biteSeq:(action>>>2)&3,growth:noteGrowth(meta),powers:notePowers(meta),...lifeFrom(meta)};
 }
 function encode(x,clock,m=null){
   if(!m&&Number.isFinite(x.health))m=lifeMeta(x);
@@ -110,10 +121,14 @@ function encode(x,clock,m=null){
   const sx=sid(0),sz=sid(2);
   if(sx<0||sx>4095||sz<0||sz>4095)return null;
   const actions=(x.stir?1:0)|(x.bite?2:0)|((x.biteSeq&3)<<2);
+  const basic=x.species===10?.60:x.species===9?.8:1;
+  const standard=x.species===10?25.7:x.species===9?16.2:x.species===8?15.7:x.species===4?14.1:11.2;
+  const fast=x.speed>standard||x.speed*basic>16;
+  const tag=fast?(x.species===10?7:x.species===9?8:x.species===8?9:10)<<20
+       :(x.species===10?SAIL_TAG:x.species===9?WHALE_TAG:x.species===8?MAKO_TAG:TIME_TAG);
   const v={k:"pose",p:local.map(n=>Math.round((n/WORLD_SCALE)*100)/100),y:unitAngle(x.yaw),g:1.5+bound(x.pitch,-Math.PI/2,Math.PI/2)/Math.PI,
-    // The established relay bounds this field at 16. The extended whale
-    // tag scales only its speed; all older model packets stay unchanged.
-    s:bound(x.speed*(x.species===10?.60:x.species===9?.8:1),0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex((x.species===10?SAIL_TAG:x.species===9?WHALE_TAG:x.species===8?MAKO_TAG:TIME_TAG)|(Math.floor(clock)&(WRAP-1)&~ACTION_MASK)|actions),encodeMeta(x,m??{i:31,value:0,weather:0}),(x.species>=8?0:bound(x.species|0,0,7)&3),0,0,0]};
+    // Reuse the established 0–16 speed field, reserving new pose tags for bursts.
+    s:bound(x.speed*(fast?1/3.25:basic),0,16),a:!!x.active,l:[fmtHex((sx<<12)|sz),fmtHex(tag|(Math.floor(clock)&(WRAP-1)&~ACTION_MASK)|actions),encodeMeta(x,m??{i:31,value:0,weather:0}),(x.species>=8?0:bound(x.species|0,0,7)&3),0,0,0]};
   return decode(v)?v:null;
 }
 export class SwimmerTimeline {
@@ -150,6 +165,8 @@ export class SwimmerTimeline {
     const b=this.samples;
     if(!b.length)return null;
     const latest=b.at(-1);
+    const standard=latest.species===10?25.7:latest.species===9?16.2:latest.species===8?15.7:latest.species===4?14.1:11.2;
+    const pace=latest.extended?bound(latest.speed*1.11,standard,55):standard;
     if(!latest.active)return {...latest,visible:false};
     if(!this.display)this.display={p:b[0].p.slice(),yaw:b[0].yaw,pitch:b[0].pitch,speed:0};
     const wantTime=now-this.delay;
@@ -187,7 +204,7 @@ export class SwimmerTimeline {
         const elapsed=bound(drawTime-latest.t,0,horizon);
         const d=Math.max(58,latest.t-a.t),e=elapsed*(1-.42*elapsed/horizon);
         const dv=latest.p.map((p,j)=>(p-a.p[j])*1000/d);
-        const scale=Math.min(1,(latest.species===10?25.5:latest.species===9?19.8:latest.species===8?15.2:latest.species===4?14:12.2)/(Math.hypot(...dv)||1));
+        const scale=Math.min(1,(latest.extended?pace:latest.species===10?25.5:latest.species===9?19.8:latest.species===8?15.2:latest.species===4?14:12.2)/(Math.hypot(...dv)||1));
         for(let j=0;j<3;j++)goal.p[j]+=dv[j]*scale*e/1000;
         if(elapsed>=horizon)goal.speed*=Math.exp(-(drawTime-latest.t-horizon)/145);
       }
@@ -197,7 +214,7 @@ export class SwimmerTimeline {
     // Hard bound applies after initial fade-in even after long losses:
     // never assign a live actor a received position directly.
     const seconds=ms*.001, smoothing=1-Math.exp(-seconds*25);
-    const ordinary=latest.species===10?25.7:latest.species===9?16.2:latest.species===8?15.7:latest.species===4?14.1:11.2;
+    const ordinary=pace;
     const catchup=bound((d-ordinary*.16)*1.65,0,6.4);
     const maxStep=(ordinary+catchup)*seconds;
     const share=Math.min(smoothing,maxStep/(d||1));
@@ -212,11 +229,11 @@ export class SwimmerTimeline {
 }
 
 const messages={missing:"Комната не найдена. Проверьте код и оставьте вкладку хозяина открытой.",full:"В комнате уже два игрока.",busy:"Сервер занят. Попробуйте ещё раз.",closed:"Хозяин закрыл комнату. Создайте новую.",service:"Не удалось связаться с сервером лобби."};
-export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{},onAdmin=()=>{},onAdminAccess=()=>{},onEcology=()=>{}}={}){
+export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{},onAdmin=()=>{},onAdminAccess=()=>{},onEcology=()=>{},onPowers=()=>{}}={}){
   let room=null, mode="idle", role="", linked=false, peerEpoch="", serial=0, timer=0, fails=0, lastTick="";
   let outbound=null, weather=0, remoteWeather=-1, nick="", chunks=profileChunks(""), chunkNo=0, remoteNick="";
   let lifeFrame=0,lifeKey="",woundDue=false;
-  let adminOut=null,adminSerial=0,lastAdmin=-1;
+  let adminOut=null,adminSerial=0,lastAdmin=-1,powersOut=null,powersSerial=0,lastPowers=-1;
   let grant=false,leased=false,grantSent=0,grantEpoch=0;
   let guestWeatherOut=null,guestWeatherSeq=0,lastGuestWeather=-1,metaFrame=0;
   let roomZero=0,worldOffset=null,lastWorldStamp=-1,unwrapped=0;
@@ -224,7 +241,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   const incoming=new ProfileIn();
   const restPose={p:[0,-4.6,-18],yaw:0,pitch:0,speed:0,species:0,active:false};
   function resetPeer(){
-    lastTick="";remoteWeather=-1;incoming.reset();lifeFrame=0;lifeKey="";woundDue=false;adminOut=null;lastAdmin=-1;
+    lastTick="";remoteWeather=-1;incoming.reset();lifeFrame=0;lifeKey="";woundDue=false;adminOut=null;lastAdmin=-1;powersOut=null;lastPowers=-1;
     const hadAdmin=grant||leased;
     grant=leased=false;grantSent=metaFrame=grantEpoch=0;guestWeatherOut=null;lastGuestWeather=-1;
     ecologyOut.length=0;seenEcology.clear();worldOffset=null;lastWorldStamp=-1;unwrapped=0;
@@ -251,19 +268,25 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   }
   function adminCommand(value){
     const seq=value&1023,kind=(value>>>10)&3,target=(value&4096)?"guest":"host";
-    if(!seq||(kind!==1&&kind!==2)||(value&32768)||kind!==2&&(value&24576)||((value&8192)&&!(value&16384)))return null;
+    if(!seq||(kind!==1&&kind!==2&&kind!==3)||(value&32768)||kind!==2&&(value&24576)||((value&8192)&&!(value&16384)))return null;
     let seed=2166136261^Math.imul(seq+kind,0x9e3779b9);
     for(const glyph of room.code)seed=Math.imul(seed^glyph.charCodeAt(0),16777619);
     return {seq,kind,target,seed:seed>>>0,breakHull:kind===2&&(value&16384)?!!(value&8192):undefined};
   }
   function sendAdmin(kind,target,breakHull){
-    if(!room||!linked||(role!=="host"&&!(role==="guest"&&leased))||(kind!==1&&kind!==2)||(target!=="host"&&target!=="guest"))return null;
+    if(!room||!linked||(role!=="host"&&!(role==="guest"&&leased))||(kind!==1&&kind!==2&&kind!==3)||(target!=="host"&&target!=="guest"))return null;
     if(adminOut&&performance.now()<adminOut.until)return null;
     adminSerial=adminSerial%1023+1;
     const decision=kind===2&&role==="host"&&typeof breakHull==="boolean"?16384|(breakHull?8192:0):0;
     const value=adminSerial|(kind<<10)|(target==="guest"?4096:0)|decision;
     adminOut={value,until:performance.now()+4350,frames:0};
     return adminCommand(value);
+  }
+  function sendPowers(change){
+    if(!room||!linked||(role!=="host"&&!(role==="guest"&&leased)))return false;
+    powersSerial=(powersSerial+1)&7;
+    powersOut={value:POWER_GIVE+(powersSerial<<10)+bitsPowers(change),until:performance.now()+3600,frames:0};
+    return true;
   }
   function observeWorldClock(stamp,now){
     if(lastWorldStamp<0)unwrapped=stamp;
@@ -317,9 +340,13 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     if(role==="host"&&grantEpoch>0&&(grantSent<3||metaFrame%10===0)){
       m={i:29,value:(grantEpoch<<1)|Number(grant)};grantSent++;
     }
-    if(!m&&metaFrame%5===0&&Number.isFinite(x.growth)){
-      m={i:31,value:GROWTH_NOTE+Math.round(1000*bound(x.growth-1,0,.75))};
+    if(powersOut&&performance.now()<powersOut.until&&(role==="host"||leased)&&powersOut.frames++%4===0&&(!m||m.i===26&&x.health>0)){
+      m={i:31,value:powersOut.value};
     }
+    if(!m&&metaFrame%5===0&&Number.isFinite(x.growth)){
+      m={i:31,value:GROWTH_NOTE+Math.round(1000*bound(x.growth-1,0,2))};
+    }
+    if(!m&&metaFrame%7===0&&x.powers)m={i:31,value:POWER_STATE+bitsPowers(x.powers)};
     if(!m){const i=chunkNo++%chunks.length;m={i,value:chunks[i]};}
     return {p:encode(x,Math.max(0,performance.now()-roomZero),{...m,weather:role==="host"?weather:0}),e:[]};
   }
@@ -396,6 +423,10 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
             const id=a.meta.value>>>2;
             if(id!==lastGuestWeather){lastGuestWeather=id;weather=a.meta.value&3;onWeather(weather);}
           }
+          if((role==="guest"||role==="host"&&grant)&&a.meta?.i===31&&a.meta.value>=POWER_GIVE&&a.meta.value<16384){
+            const value=a.meta.value-POWER_GIVE,change=fromPowerBits(value);
+            if(change&&value!==lastPowers){lastPowers=value;onPowers(change);}
+          }
           if(a.meta?.i===31&&a.meta.value>=16384){
             const mark=a.meta.value,prior=seenEcology.get(mark)??-Infinity;
             if(now-prior>5000){seenEcology.set(mark,now);onEcology(mark,a);}
@@ -415,7 +446,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   }
   addEventListener("pagehide",()=>leave(false));
   return {create:()=>start("create"),join:v=>start("join",String(v).toUpperCase().replace(/[\s-]/g,"").replace(/^F(?=.{8}$)/,"")),
-    leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,nickname:setNickname,weather:setWeather,admin:sendAdmin,
+    leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,nickname:setNickname,weather:setWeather,admin:sendAdmin,powers:sendPowers,
     grantAdmin,worldTime,markEcology,adminAllowed:()=>role==="host"||role==="guest"&&leased,granted:()=>role==="host"?grant:leased,
     pose:x=>{outbound=x;}};
 }

@@ -491,6 +491,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .weather-card small,.weather-card b{display:block}
 .weather-card small{margin-top:3px;color:#c5e7e4;font-size:12px}
 #weatherBtn{flex-shrink:0;color:#ffe19e}
+.lobby-code-head { display:flex; justify-content:space-between; gap:6px; align-items:center; margin-bottom:7px; }
+.lobby-code-head .section-label { margin:0; }
+#lobbySettings { gap:6px; height:35px; padding:0 11px; font-size:13px; color:#ffdf9f; }
+#lobbySettings .icon { width:16px; height:16px; }
+@media(max-width:380px),(max-height:420px){ #lobbySettings { gap:4px; font-size:12px; height:32px; padding:0 8px; } }
 #peer{min-width:0;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:500px){.left-tools{gap:4px}#menuNick{max-width:17vw}#profileBtn{gap:4px}.hud-tools{gap:6px;max-width:48vw}.hud-tools .tool{flex-shrink:0}}
 @media(max-width:360px){#profileBtn #menuNick{display:none}}
@@ -560,6 +565,141 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .admin-grant{margin-top:7px;padding:7px 10px;border:1px solid #8bc6bb5a;border-radius:9px;}
 .admin-grant[hidden]{display:none;}
 .admin-grant[aria-pressed=true]{color:#ffe3a0;}
+
+/* The Y dialog uses the same gold accent as the fish selector. Two independent
+   recipients keep changing a friend's powers separate from triggering an event. */
+#weatherDialog {
+  --settings-pad:clamp(16px,3vw,26px);
+  width:min(94vw,752px); max-height:94vh; max-height:94dvh; padding:0;
+  overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#76adad66 transparent;
+}
+.reef-settings-head {
+  position:sticky; z-index:2; top:0; padding:20px calc(var(--settings-pad) + 44px) 16px var(--settings-pad);
+  background:linear-gradient(120deg,#09404d,#052936); border-bottom:1px solid #96d3ce36;
+}
+#weatherTitle { font-size:clamp(29px,5vw,38px); line-height:1; margin:6px 0 0; }
+#closeWeather { top:50%; right:var(--settings-pad); translate:0 -50%; }
+.reef-settings-body { padding:17px var(--settings-pad) 22px; }
+.reef-settings-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(24px,4vw,38px); }
+.settings-row,.power-vision { display:flex; align-items:center; gap:8px; justify-content:space-between; }
+.settings-row { min-height:36px; margin-bottom:11px; }
+.settings-row h3 { margin:0; font:600 17px/1.2 "Segoe UI",Arial,sans-serif; }
+#powerTarget,#adminTarget {
+  font:500 14px/1.25 "Segoe UI",Arial,sans-serif; background-color:#052834; color:#e2faf4;
+  padding:5px 9px; border:1px solid #93d4cc77; border-radius:10px; min-height:36px;
+  text-overflow:ellipsis; cursor:pointer;
+}
+#powerTarget { min-width:0; max-width:59%; }
+#weatherDialog :is(input,select,button):focus-visible { outline:2px solid #ffda88; outline-offset:3px; }
+.power-line {
+  display:grid; grid-template-columns:1fr auto; align-items:center; margin-top:12px;
+  color:#dff7f4; font-size:14px; font-weight:500;
+}
+.power-line output { color:var(--gold); font-size:16px; font-weight:650; font-variant-numeric:tabular-nums; }
+.power-line input {
+  grid-column:1/-1; appearance:none; -webkit-appearance:none; width:100%; min-width:0;
+  --track:linear-gradient(to right,#8ce0d0 var(--power-fill,0%),#659ca36b var(--power-fill,0%));
+  height:32px; cursor:pointer; touch-action:pan-y;
+}
+.power-line input::-webkit-slider-runnable-track { height:5px; border-radius:5px; background:var(--track); }
+.power-line input::-moz-range-track { height:5px; border-radius:5px; background:var(--track); }
+.power-line input::-webkit-slider-thumb {
+  appearance:none; -webkit-appearance:none; margin-top:-6.5px; width:18px; height:18px;
+  border:1px solid #fff2c9; background:var(--gold); border-radius:50%; box-shadow:0 1px 6px #00141ecc;
+}
+.power-line input::-moz-range-thumb {
+  width:17px; height:17px; border:1px solid #fff2c9; background:var(--gold); border-radius:50%; box-shadow:0 1px 6px #00141ecc;
+}
+.power-vision {
+  gap:11px; padding:11px 0; margin:6px 0 14px; border-top:1px solid #96d3ce32;
+  font:600 14px/1.2 "Segoe UI",Arial,sans-serif; cursor:pointer;
+}
+.power-vision .icon { width:23px; height:23px; color:#a2e9df; }
+.power-vision span { flex:1; }
+.power-vision small { display:block; margin-top:3px; color:#bddedb; font-size:12px; font-weight:400; }
+#powerVision {
+  flex:none; width:42px; height:24px; border:1px solid #a3d8db70; border-radius:16px;
+  appearance:none; -webkit-appearance:none; background:#0d2935; cursor:pointer;
+}
+#powerVision::before {
+  content:""; display:block; width:16px; height:16px; border-radius:50%;
+  margin:3px; background:#d4e7e5; transition:transform .15s;
+}
+#powerVision:checked { background:#88e5d1; border-color:#aff5e6; }
+#powerVision:checked::before { transform:translateX(18px); background:#093441; }
+.power-actions { display:grid; gap:8px; grid-template-columns:1.3fr 1fr; }
+.power-actions .action { justify-content:center; font-size:14px; height:42px; padding:0 6px; border-radius:11px; }
+#powerApply { background:linear-gradient(108deg,#ffebbc,#ffd78e); transition:transform .15s,filter .15s; }
+#powerApply:hover { filter:brightness(1.07); }
+#powerStatus,#weatherHint { margin:8px 0 0; font-size:12px; line-height:1.4; color:#b8e1de; }
+#powerStatus { color:#a8ebdb; min-height:1.4em; }
+#weatherHint:empty { display:none; }
+#weatherSound { padding:0 11px; font-size:12px; height:35px; gap:6px; margin:0; }
+#weatherSound .icon { width:17px; height:17px; }
+#weatherDialog .weather-grid { margin-top:0; grid-template-columns:minmax(0,1fr); gap:7px; }
+#weatherDialog .weather-card { grid-template-columns:26px 1fr; font-size:14px; padding:8px 10px; min-height:54px; gap:10px; border-radius:12px; }
+#weatherDialog .weather-card:disabled:not([aria-pressed=true]) { opacity:.56; }
+#weatherDialog .weather-card:disabled[aria-pressed=true] { opacity:1; }
+#weatherDialog .weather-card:disabled:not([aria-pressed=true]):hover { background:#a8e6e20d; }
+.reef-settings-actions { display:flex; flex-wrap:wrap; align-items:center; gap:0 14px; }
+#quakeBtn {
+  flex:1 1 270px; gap:12px; margin-top:13px; padding:10px 13px;
+  text-align:left; justify-content:flex-start; font-size:14px; font-weight:650;
+  color:#ffebcb; background:#af603726; border:1px solid #eaa36a88; border-radius:12px;
+}
+#quakeBtn .icon { stroke:#ffc390; width:26px; height:24px; }
+#quakeBtn small { display:block; margin-top:3px; font-size:12px; font-weight:400; color:#e6d7c2; }
+#quakeBtn:hover:enabled { background:#af60374f; border-color:#ffc102aa; }
+#weatherDialog .admin-grant { margin:13px 0 0; min-height:38px; }
+#weatherDialog .admin-events { margin-top:13px; }
+#weatherDialog .admin-event-grid button { align-items:flex-start; flex-direction:column; padding:9px 12px; font-size:14px; }
+@media(max-width:680px) {
+  #weatherDialog { width:min(94vw,448px); border-radius:19px; }
+  .reef-settings-head { padding-block:14px; }
+  .reef-settings-body { padding-block:12px 17px; }
+  .reef-settings-grid { grid-template-columns:minmax(0,1fr); gap:15px; }
+  .reef-weather { padding-top:12px; border-top:1px solid #96d3ce36; }
+  .power-line { margin-top:8px; }
+  .power-vision { margin-bottom:7px; }
+  #powerTarget { max-width:54%; }
+  #weatherDialog .admin-event-grid button { padding:8px 9px; }
+}
+@media(max-height:460px) {
+  #weatherDialog { --settings-pad:15px; }
+  .reef-settings-head { padding-block:10px; }
+  #weatherTitle { font-size:24px; margin-top:4px; }
+  .reef-settings-body { padding-block:10px 14px; }
+  .settings-row { margin-bottom:5px; }
+  .power-line { margin-top:4px; }
+  .power-vision { padding-block:8px; margin:4px 0 6px; }
+  .power-actions .action { height:38px; }
+  #weatherDialog .weather-card { padding-block:6px; min-height:47px; }
+}
+@media(max-height:460px) and (min-width:565px) {
+  #weatherDialog { width:min(94vw,752px); }
+  .reef-settings-head { display:flex; flex-direction:row-reverse; justify-content:flex-end; align-items:center; gap:16px; padding-block:11px; }
+  #weatherTitle { margin:0; }
+  .reef-settings-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+  .settings-row h3 { font-size:15px; }
+  .power-line { grid-template-columns:64px minmax(0,1fr) auto; gap:7px; }
+  .power-line input { grid-column:2; grid-row:1; }
+  .power-line output { grid-column:3; grid-row:1; font-size:14px; }
+  .reef-weather { padding-top:0; border-top:none; }
+  #weatherDialog .weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #weatherDialog .weather-card { grid-template-columns:1fr; justify-items:center; text-align:center; font-size:13px; min-height:73px; gap:3px; }
+  #weatherDialog .weather-card small { display:none; }
+  #quakeBtn { margin-top:6px; padding-block:7px; }
+}
+@media(max-width:370px) {
+  #weatherDialog { --settings-pad:12px; }
+  #weatherTitle { font-size:25px; }
+  #weatherDialog .reef-kicker { font-size:10px; letter-spacing:.12em; }
+  .settings-row h3 { font-size:16px; }
+  #powerTarget { font-size:13px; max-width:52%; padding-inline:5px; }
+  .power-vision { gap:8px; }
+  #weatherDialog .admin-events { padding:8px; }
+  #adminTarget { max-width:51%; }
+}
 
 /* World-anchored player caption, drawn after the sea regardless of depth. */
 #peerBadge {

@@ -7,7 +7,7 @@
 <meta name="description" content="Выбери рыбу и исследуй коралловую лагуну. Сыграй один или пригласи друга в свой риф по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=16">
+<link rel="stylesheet" href="./style.css?v=20">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -36,6 +36,7 @@
     <symbol id="kbd" viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15.5h8"/></symbol>
     <symbol id="pad" viewBox="0 0 24 24"><path d="M10 5h4c6-2 7 4 8 11 .5 4-2 5-5 2l-2-2H9l-2 2c-3 3-5.5 2-5-2C3 9 4 3 10 5ZM5 11h5M7.5 8.5v5M15 11.5h.2M18 9.5h.2"/></symbol>
     <symbol id="quality" viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
+    <symbol id="settingsIcon" viewBox="0 0 24 24"><path d="M3 6h4m5 0h9M3 12h11m5 0h2M3 18h2m5 0h11"/><circle cx="9.5" cy="6" r="2.5"/><circle cx="16.5" cy="12" r="2.5"/><circle cx="7.5" cy="18" r="2.5"/></symbol>
     <symbol id="sound-on" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
     <symbol id="sound-off" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3zM17 10l5 5m0-5-5 5"/></symbol>
     <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M4 15v5h5M15 20h5v-5"/></symbol>
@@ -115,7 +116,10 @@
     </div>
     <div id="roomActive" class="actions" hidden>
       <div id="shareCode">
-        <label class="section-label" for="roomCode">Код лобби</label>
+        <div class="lobby-code-head">
+          <label class="section-label" for="roomCode">Код лобби</label>
+          <button class="tool" id="lobbySettings" type="button" aria-haspopup="dialog" aria-controls="weatherDialog" aria-keyshortcuts="Y" title="Способности и погода (Y)"><svg class="icon" aria-hidden="true"><use href="#settingsIcon"/></svg>Способности</button>
+        </div>
         <div class="code-entry">
           <input id="roomCode" type="text" readonly translate="no">
           <button type="button" id="copyCode" class="submit" aria-label="Скопировать код" title="Скопировать код"><svg class="icon"><use href="#copy"/></svg></button>
@@ -143,7 +147,7 @@
     </div>
     <div class="hud-tools">
       <span id="peer"></span>
-      <button class="tool round" id="weatherBtn" type="button" aria-label="Меню погоды" title="Меню погоды (Y)" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16a4 4 0 1 1 .8-7.8A5.6 5.6 0 0 1 17.5 11 2.5 2.5 0 1 1 0 5H6m4 2-1 2m5-2-1 2"/></svg></button>
+      <button class="tool round" id="weatherBtn" type="button" aria-label="Способности и погода" title="Способности и погода (Y)" aria-keyshortcuts="Y" aria-haspopup="dialog" aria-controls="weatherDialog"><svg class="icon" aria-hidden="true"><use href="#settingsIcon"/></svg></button>
       <button class="tool round" id="pauseBtn" type="button" aria-label="Пауза" title="Пауза (Esc)"><svg class="icon"><use href="#pauseIcon"/></svg></button>
     </div>
     <div id="combatHud" hidden>
@@ -195,6 +199,7 @@
     <div><dt>Укусить рыбу или риф</dt><dd><kbd>ЛКМ</kbd> или <kbd>X</kbd></dd></div>
     <div><dt>Осмотреться</dt><dd>Мышь · Esc возвращает курсор</dd></div>
     <div><dt>Приблизить / отдалить</dt><dd>Колесо мыши</dd></div>
+    <div><dt>Способности и погода</dt><dd><kbd>Y</kbd></dd></div>
     <div><dt>Пауза</dt><dd><kbd>Esc</kbd></dd></div>
   </dl>
   <dl class="touch">
@@ -203,8 +208,9 @@
     <div><dt>Ускориться</dt><dd><svg class="icon"><use href="#sprint"/></svg></dd></div>
     <div><dt>Осмотреться</dt><dd>Проведи по воде</dd></div>
     <div><dt>Песок и укус</dt><dd>Две кнопки над стрелками</dd></div>
+    <div><dt>Способности и погода</dt><dd>Кнопка рядом с паузой</dd></div>
   </dl>
-  <p>Смотри мышью, а W ведёт рыбу в направлении взгляда. Для прыжка удерживай пробел при подъёме к поверхности. Рыба-попугай и кузовок также обгрызают риф. Y открывает меню погоды. В игре вдвоём погодой управляет хозяин.</p>
+  <p>Для прыжка удерживай пробел при подъёме к поверхности. Рыба-попугай и кузовок также обгрызают риф. Размер, скорость и зрение своей рыбы можно менять и без лобби. Хозяин и админ могут менять погоду и давать способности другу.</p>
 </dialog>
 <dialog class="reef-dialog" id="profileDialog" aria-labelledby="profileTitle">
   <button class="tool round reef-close" id="closeProfile" type="button" aria-label="Закрыть настройку ника"><svg class="icon"><use href="#close"/></svg></button>
@@ -219,32 +225,78 @@
   <p class="reef-fine">До 16 символов: буквы, цифры, пробел, точка, дефис или подчёркивание.</p>
 </dialog>
 <dialog class="reef-dialog" id="weatherDialog" aria-labelledby="weatherTitle">
-  <button class="tool round reef-close" id="closeWeather" type="button" aria-label="Закрыть меню погоды"><svg class="icon"><use href="#close"/></svg></button>
-  <p class="reef-kicker" id="weatherKicker">АДМИН-МЕНЮ · Y</p>
-  <h2 id="weatherTitle">Погода на рифе</h2>
-  <p class="reef-subtitle" id="weatherHint">Меняй освещение и погоду в одиночной игре.</p>
-  <button class="tool admin-grant" id="adminGrant" type="button" aria-pressed="false" hidden>Выдать админку другу</button>
-  <section id="adminEvents" class="admin-events" aria-label="События для игроков" hidden>
-    <label for="adminTarget">Событие для</label>
-    <select id="adminTarget" aria-label="Выбрать игрока">
-      <option value="host" id="adminHost">Себя</option>
-      <option value="guest" id="adminFriend">Друга</option>
-    </select>
-    <div class="admin-event-grid">
-      <button type="button" data-admin-event="1"><b>Три акулы</b><small>Слабые укусы</small></button>
-      <button type="button" data-admin-event="2"><b>Рыбак</b><small>Поймает и добьёт на палубе</small></button>
+  <header class="reef-settings-head">
+    <button class="tool round reef-close" id="closeWeather" type="button" aria-label="Закрыть настройки"><svg class="icon"><use href="#close"/></svg></button>
+    <p class="reef-kicker" id="weatherKicker">ОДИНОЧНАЯ ИГРА · Y</p>
+    <h2 id="weatherTitle">Настройки рифа</h2>
+  </header>
+  <div class="reef-settings-body">
+    <div class="reef-settings-grid">
+      <section id="powers" aria-labelledby="powersTitle">
+        <div class="settings-row">
+          <h3 id="powersTitle">Способности</h3>
+          <select id="powerTarget" aria-label="Чьи способности изменить" hidden disabled>
+            <option value="self">Моя рыба</option>
+            <option value="peer" id="powerPeer">Друг</option>
+          </select>
+        </div>
+        <div class="power-line">
+          <label for="powerSize">Размер</label>
+          <output id="powerSizeValue" for="powerSize">×1,0</output>
+          <input id="powerSize" type="range" min="1" max="3" step="0.1" value="1">
+        </div>
+        <div class="power-line">
+          <label for="powerSpeed">Скорость</label>
+          <output id="powerSpeedValue" for="powerSpeed">×1,0</output>
+          <input id="powerSpeed" type="range" min="1" max="2" step="0.1" value="1">
+        </div>
+        <label class="power-vision" for="powerVision">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg>
+          <span>Рыбье зрение<small id="powerVisionHint">Видно дальше под водой</small></span>
+          <input type="checkbox" role="switch" id="powerVision" aria-label="Рыбье зрение" aria-describedby="powerVisionHint">
+        </label>
+        <div class="power-actions">
+          <button class="action primary" id="powerApply" type="button">Применить</button>
+          <button class="action" id="powerReset" type="button">Сбросить</button>
+        </div>
+        <div id="powerStatus" role="status" aria-live="polite"></div>
+      </section>
+      <section class="reef-weather" aria-labelledby="weatherLabel">
+        <div class="settings-row">
+          <h3 id="weatherLabel">Погода</h3>
+          <button class="tool weather-audio" id="weatherSound" type="button" aria-pressed="false" aria-label="Звук игры"><svg class="icon"><use id="weatherSoundGlyph" href="#sound-off"/></svg><span id="weatherSoundLabel">Звук выключен</span></button>
+        </div>
+        <div class="weather-grid" role="group" aria-label="Выбор погоды" aria-describedby="weatherHint">
+          <button type="button" class="weather-card" data-weather="0" aria-pressed="true"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.8"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span><b>Ясно</b><small>Солнечные лучи и тихая зыбь</small></span></button>
+          <button type="button" class="weather-card" data-weather="1" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H6a4 4 0 0 1-.1-8A6.5 6.5 0 0 1 18.2 7a3.5 3.5 0 1 1 .3 7h-1M13 10l-4.3 6h5.5L10.9 22M5.5 17l-1 2m14-2-1 2"/></svg><span><b>Шторм</b><small>Молнии, гром и высокие волны</small></span></button>
+          <button type="button" class="weather-card" data-weather="2" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 2A10 10 0 1 0 22 14 9 9 0 0 1 10.5 2Zm7 0 .8 3.1L21 6l-2.7.9-.8 3.1-.8-3.1L14 6l2.7-.9Z"/></svg><span><b>Светящаяся ночь</b><small>Планктон светится в темноте</small></span></button>
+          <button type="button" class="weather-card" data-weather="3" aria-pressed="false"><svg class="icon weather-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 15h22M5 15a7 7 0 0 1 14 0M12 2v3M3 6l2 2m14 0 2-2M4 18h16M8 21h8"/></svg><span><b>Закат</b><small>Тёплый свет над рифом</small></span></button>
+        </div>
+        <p class="reef-subtitle" id="weatherHint"></p>
+      </section>
     </div>
-    <span id="adminEventStatus" class="reef-fine" aria-live="polite"></span>
-  </section>
-  <div class="weather-grid" role="group" aria-label="Выбор погоды">
-    <button type="button" class="weather-card" data-weather="0" aria-pressed="true"><span class="weather-icon">☀</span><span><b>Ясно</b><small>Солнечные лучи и тихая зыбь</small></span></button>
-    <button type="button" class="weather-card" data-weather="1" aria-pressed="false"><span class="weather-icon">⛈</span><span><b>Шторм</b><small>Молнии, гром и высокие волны</small></span></button>
-    <button type="button" class="weather-card" data-weather="2" aria-pressed="false"><span class="weather-icon">✦</span><span><b>Светящаяся ночь</b><small>Планктон светится в темноте</small></span></button>
-    <button type="button" class="weather-card" data-weather="3" aria-pressed="false"><span class="weather-icon">☼</span><span><b>Закат</b><small>Тёплый свет над рифом</small></span></button>
+    <div class="reef-settings-actions">
+      <button id="quakeBtn" type="button" hidden disabled>
+        <svg class="icon" viewBox="0 0 28 24" aria-hidden="true"><path d="M1 12h5l3-6 3 13 4-17 3 14 2-4h6M2 22h8m5 0h11"/></svg>
+        <span>Подводное землетрясение<small id="quakeLabel">Вызвать толчки на дне</small></span>
+      </button>
+      <button class="tool admin-grant" id="adminGrant" type="button" aria-pressed="false" hidden>Выдать админку другу</button>
+    </div>
+    <section id="adminEvents" class="admin-events" aria-label="События для игроков" hidden>
+      <label for="adminTarget">Событие для</label>
+      <select id="adminTarget" aria-label="Для кого запустить событие">
+        <option value="host" id="adminHost">Себя</option>
+        <option value="guest" id="adminFriend">Друга</option>
+      </select>
+      <div class="admin-event-grid">
+        <button type="button" data-admin-event="1"><b>Три акулы</b><small>Слабые укусы</small></button>
+        <button type="button" data-admin-event="2"><b>Рыбак</b><small>Поднимет рыбу на борт</small></button>
+      </div>
+      <span id="adminEventStatus" class="reef-fine" aria-live="polite"></span>
+    </section>
   </div>
-  <button class="tool weather-audio" id="weatherSound" type="button" aria-pressed="false" aria-label="Звук игры"><svg class="icon"><use id="weatherSoundGlyph" href="#sound-off"/></svg><span id="weatherSoundLabel">Звук выключен</span></button>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./main.mjs?v=19"></script>
+<script type="module" src="./main.mjs?v=20"></script>
 </body>
 </html>
