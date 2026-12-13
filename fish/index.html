@@ -7,7 +7,7 @@
 <meta name="description" content="Выбери рыбу и исследуй коралловую лагуну. Сыграй один или пригласи друга в свой риф по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=23">
+<link rel="stylesheet" href="./style.css?v=26">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -47,6 +47,14 @@
     <symbol id="depthIcon" viewBox="0 0 24 24"><path d="M2 5q2-2 5 0t5 0 5 0 5 0M12 9v11m-5-5 5 5 5-5"/></symbol>
     <symbol id="speedIcon" viewBox="0 0 24 24"><path d="M2 8h11a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M2 16h11a3 3 0 1 1-3 3"/></symbol>
     <symbol id="sprint" viewBox="0 0 24 24"><path d="m7 15 5-5 5 5M7 21l5-5 5 5M7 9l5-5 5 5" /></symbol>
+    <symbol id="seekMark" viewBox="0 0 24 24">
+      <path d="M9 3H4a1 1 0 0 0-1 1v4m12-5h5a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h5m12-5v4a1 1 0 0 1-1 1h-5"/>
+      <path d="M4 12q5-6.5 11-1.5l4-2a9 9 0 0 0 0 7l-4-2Q9 18.5 4 12Z"/><circle cx="8.5" cy="11.5" r=".85" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="zoneMark" viewBox="0 0 20 20">
+      <rect x="2" y="2" width="16" height="16" rx="2" stroke-dasharray="3 3"/>
+      <rect x="5.5" y="5.5" width="9" height="9" rx="1" fill="currentColor" fill-opacity=".23"/>
+    </symbol>
     <symbol id="rise" viewBox="0 0 24 24"><path d="m5 15 7-7 7 7" stroke-width="2.3"/></symbol>
   </defs>
 </svg>
@@ -140,7 +148,29 @@
     </div>
   </section>
 
+  <section id="hideBlind" aria-labelledby="blindTitle" hidden>
+    <svg class="icon" aria-hidden="true"><use href="#seekMark"/></svg>
+    <p class="blind-kicker">Прятки · Ты ищешь</p>
+    <h2 id="blindTitle">Друг прячется</h2>
+    <div id="blindDial">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="60" cy="60" r="55" class="dial-base"/>
+        <circle id="blindArc" cx="60" cy="60" r="55" pathLength="100" stroke-dasharray="100"/>
+      </svg>
+      <strong id="blindTime" role="timer"></strong><span>до поиска</span>
+    </div>
+    <p id="blindGuide">Когда начнётся поиск, наведи прицел на рыбу друга.</p>
+  </section>
   <section id="hud" aria-label="Показатели погружения">
+    <section id="hideHud" aria-label="Прятки" hidden>
+      <div class="hide-score"><b id="hideTask" role="status"></b><strong id="hideTime" role="timer"></strong></div>
+      <div class="hide-bounds">
+        <svg class="icon" aria-hidden="true"><use href="#zoneMark"/></svg>
+        <span id="hideSize"></span><span id="hideShrink"></span>
+      </div>
+      <div id="hideHint"></div>
+      <div id="hideWarning" role="alert" hidden></div>
+    </section>
     <div class="mission">
       <div class="progress"><svg class="icon"><use href="#depthIcon"/></svg><span class="prize-label" id="waterHabitat">Открытый океан</span></div>
       <div id="goal"><svg id="bearing" class="icon" role="img" hidden><use href="#next"/></svg><span id="clue"></span></div>
@@ -169,7 +199,7 @@
       <div id="stick" role="group" aria-label="Двигай джойстик, чтобы плыть"><span></span></div>
       <div class="float-actions">
         <button type="button" id="stirBtn" aria-label="Взворошить песок" title="Взворошить песок"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M5 16c1.5-3.5 4.6-5.5 6.4-4.3 2.4-3.2 6.4-2.7 7.7 3.9M10 7v.1M17 7v.1M7 10v.1"/></svg></button>
-        <button type="button" id="biteBtn" aria-label="Укусить" title="Укусить"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c2-4 6-5 10-4l6 4-5 2 5 4-6 4c-4 1-8 0-10-4m2-5 3 2-3 2m5-2 3 2"/></svg></button>
+        <button type="button" id="biteBtn" aria-label="Укусить" title="Укусить"><svg class="icon seek-tag" aria-hidden="true"><use href="#seekMark"/></svg><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c2-4 6-5 10-4l6 4-5 2 5 4-6 4c-4 1-8 0-10-4m2-5 3 2-3 2m5-2 3 2"/></svg></button>
       </div>
       <div class="touch-buttons">
         <button id="sprintBtn" type="button" data-key="ShiftLeft" aria-label="Ускорение"><svg class="icon"><use href="#sprint"/></svg></button>
@@ -199,7 +229,7 @@
     <div><dt>Укусить рыбу или риф</dt><dd><kbd>ЛКМ</kbd> или <kbd>X</kbd></dd></div>
     <div><dt>Осмотреться</dt><dd>Мышь · Esc возвращает курсор</dd></div>
     <div><dt>Приблизить / отдалить</dt><dd>Колесо мыши</dd></div>
-    <div><dt>Способности и погода</dt><dd><kbd>Y</kbd></dd></div>
+    <div><dt>Прятки, способности, погода</dt><dd><kbd>Y</kbd></dd></div>
     <div><dt>Пауза</dt><dd><kbd>Esc</kbd></dd></div>
   </dl>
   <dl class="touch">
@@ -208,7 +238,7 @@
     <div><dt>Ускориться</dt><dd><svg class="icon"><use href="#sprint"/></svg></dd></div>
     <div><dt>Осмотреться</dt><dd>Проведи по воде</dd></div>
     <div><dt>Песок и укус</dt><dd>Две кнопки над стрелками</dd></div>
-    <div><dt>Способности и погода</dt><dd>Кнопка рядом с паузой</dd></div>
+    <div><dt>Прятки, способности, погода</dt><dd>Кнопка рядом с паузой</dd></div>
   </dl>
   <p>Для прыжка удерживай пробел при подъёме к поверхности. Рыба-попугай и кузовок также обгрызают риф. Размер, скорость и зрение своей рыбы можно менять и без лобби. Хозяин и админ могут менять погоду и давать способности другу.</p>
 </dialog>
@@ -231,6 +261,29 @@
     <h2 id="weatherTitle">Настройки рифа</h2>
   </header>
   <div class="reef-settings-body">
+    <section id="hidePanel" aria-labelledby="hideTitle" hidden>
+      <div class="hide-copy">
+        <div class="hide-head">
+          <svg class="icon" aria-hidden="true"><use href="#seekMark"/></svg>
+          <h3 id="hideTitle">Прятки</h3>
+          <span id="hideArea">60 × 60 м</span>
+        </div>
+        <p id="hideRule">На укрытие 18 с. Зона сужается каждые 10 с. Чем меньше рыба, которую ищут, тем быстрее сужается зона и дольше идёт поиск.</p>
+      </div>
+      <div class="hide-controls">
+        <div id="hideLaunch" hidden>
+          <label for="hideHider">Кто прячется?</label>
+          <select id="hideHider" disabled>
+            <option value="host">Я</option>
+            <option value="guest" id="hideFriend" selected>Друг</option>
+          </select>
+          <button type="button" class="action primary" id="hideStart" disabled>Начать раунд</button>
+        </div>
+        <div id="hideStatus"></div>
+        <button type="button" class="tool" id="hideStop" hidden disabled>Остановить раунд</button>
+      </div>
+      <p id="hideDamage">За границей зоны теряешь 10 HP/с. Дальше 3 м от границы теряешь 25 HP/с.</p>
+    </section>
     <div class="reef-settings-grid">
       <section id="powers" aria-labelledby="powersTitle">
         <div class="settings-row">
@@ -311,6 +364,6 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./main.mjs?v=25"></script>
+<script type="module" src="./main.mjs?v=26"></script>
 </body>
 </html>

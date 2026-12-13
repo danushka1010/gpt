@@ -1,8 +1,9 @@
+import {hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=26";
 import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=25";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=25";
-import {createUI} from "./ui.mjs?v=24";
+import {createUI} from "./ui.mjs?v=26";
 import {installOptics} from "./optics.mjs?v=25";
 import {makeSplashes} from "./splash.mjs?v=13";
 import {makeSediment} from "./sediment.mjs?v=10";
@@ -12,7 +13,7 @@ import {makePredator} from "./predator.mjs?v=25";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
 import {makeContacts} from "./contact.mjs?v=25";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=24";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=26";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");
@@ -72,13 +73,16 @@ const weatherNames=["Ясно","Шторм","Светящаяся ночь","З�
 let selectFish=()=>{}, start=()=>{}, goHome=()=>{}, toggleQuality=()=>{}, toggleAudio=()=>{};
 const neutralPowers=()=>({size:1,speed:1,vision:false});
 let roomLive=false, inRoom=false, peerGrowth=1, peerPowers=neutralPowers();
+let hideActive=false,hideLocked=false,lastRemoteAt=-Infinity;
+let beginHide=()=>false,stopHide=()=>false,onHideRound=()=>{},onHideEnd=()=>{},onHideTag=()=>{},onHideParted=()=>{};
 let setPowers=()=>false,receivePowers=()=>{},resetPowers=()=>{};
 let keys=new Set(),remotePose=null,timeline=new SwimmerTimeline(),actorStatus=()=>{},onPeerAction=()=>{},resetPeerAction=()=>{};
 let stirNow=()=>{},attackNow=()=>{},triggerAdmin=()=>{},triggerQuake=()=>false,visitIsland=()=>false,onIslets=()=>{},onRoomEvent=()=>{},onEcoEvent=()=>{};
 const lobby=makeLobby({
   onLobby:(state)=>{ui.setLobby(state);actorStatus();},
-  onPresence:(on)=>{roomLive=on;timeline.reset();remotePose=null;peerGrowth=1;peerPowers=neutralPowers();resetPeerAction();actorStatus();},
+  onPresence:(on)=>{roomLive=on;timeline.reset();remotePose=null;lastRemoteAt=-Infinity;peerGrowth=1;peerPowers=neutralPowers();resetPeerAction();if(!on)onHideParted();actorStatus();},
   onRemote:(p,t)=>{
+    lastRemoteAt=t;
     // A travel waypoint is not swimming. Avoid drawing the friend's fish
     // streaking across 1 km of ocean after they explicitly use the test.
     if(p.active&&remotePose?.active){
@@ -91,7 +95,8 @@ const lobby=makeLobby({
   onProfile:(name)=>{peerName=name;actorStatus();},
   onWeather:value=>applyWeather(value),
   onAdmin:event=>onRoomEvent(event),onIslets:site=>onIslets(site),onEcology:(mark,packet)=>onEcoEvent(mark,packet),
-  onAdminAccess:()=>actorStatus()
+  onAdminAccess:()=>actorStatus(),onHideSupport:()=>actorStatus(),
+  onHideRound:cfg=>onHideRound(cfg),onHideEnd:result=>onHideEnd(result),onHideTag:(id,pose)=>onHideTag(id,pose)
 });
 function switchView(next){
   mode=next;lobbyDirty=true;keys.clear();
@@ -105,6 +110,7 @@ function applyWeather(value,quiet=false){
   if(!quiet&&mode==="play")ui.notify("Погода · "+weatherNames[next],2450);
 }
 function hostWeatherAllowed(){
+  if(hideActive)return false;
   if(mode==="play"&&!inRoom)return true;
   return (mode==="play"||mode==="lobby")&&lobby.hasRoom()&&lobby.adminAllowed();
 }
@@ -158,6 +164,8 @@ const ui=createUI({
   onAdminEvent:(kind,target)=>triggerAdmin(kind,target),
   onQuake:strength=>triggerQuake(strength),
   onIsland:()=>visitIsland(),
+  onHideStart:role=>beginHide(role),
+  onHideStop:()=>stopHide(),
   onAdminGrant:()=>{if(lobby.role()==="host"&&lobby.grantAdmin(!lobby.granted()))actorStatus();},
   onWeatherClosed:()=>{if(mode==="play")lockMouse();},
   onWeather:value=>{if(hostWeatherAllowed()&&((mode==="play"&&!inRoom)||lobby.weather(value)))applyWeather(value);},
@@ -166,7 +174,7 @@ const ui=createUI({
   onMenu:()=>goHome(),
   onQuality:()=>toggleQuality(),
   onSound:()=>toggleAudio(),
-  onTouch:(key,on)=>on?keys.add(key):keys.delete(key),
+  onTouch:(key,on)=>on&&!hideLocked?keys.add(key):keys.delete(key),
   onBite:()=>attackNow(),
   onStir:()=>stirNow()
 });
@@ -205,7 +213,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=25"),import("./fish.mjs?v=25")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=26"),import("./fish.mjs?v=25")]);
   rigScale=fishRigScale;
   for(let i=0;i<SPECIES_COUNT;i++){
     const f=rigScale(i);
@@ -222,7 +230,7 @@ async function setup(){
   installOptics(T,scene,reef);
   const barrel=makeGrowthBarrel(T,scene,reef),quake=makeQuake(T,scene,reef,{context:()=>audio,isAudible:()=>options.sound&&mode==="play"});
   let mutant=1,swimPower=1,selfPowers=neutralPowers(),noticedBarrel=false,noticedGrowth=false;
-  function refreshVision(){reef.setFishVision?.((mode==="play"||mode==="pause")&&selfPowers.vision);}
+  function refreshVision(){reef.setFishVision?.(!hideActive&&(mode==="play"||mode==="pause")&&selfPowers.vision);}
   function applyPersonal(values){
     selfPowers={
       size:Math.round(10*clamp(Number(values?.size)||1,1,3))/10,
@@ -239,7 +247,7 @@ async function setup(){
     ui.notify("Способности изменены в лобби",2350);
   };
   setPowers=(target,values)=>{
-    if(!powerMenuAllowed())return false;
+    if(hideActive||!powerMenuAllowed())return false;
     if(target==="peer"){
       if(!roomLive||!lobby.adminAllowed()||!lobby.powers(values))return false;
       return true;
@@ -719,7 +727,7 @@ async function setup(){
     // retrigger the brake or drain HP, even after the damage timer expires.
     const fresh=tick-lastSolid>.58;
     lastSolid=tick;
-    if(!fresh||tick-lastImpact<1.55||airborne||wetEntry>0||health<=0||liftHeld)return false;
+    if(hideActive||!fresh||tick-lastImpact<1.55||airborne||wetEntry>0||health<=0||liftHeld)return false;
     const vertical=!nx&&!nz,[cruise,burst]=SWIM[options.fish];
     const threshold=Math.min(vertical?6:Infinity,Math.max(5.4,cruise+.72,Math.min(9.4,burst*.65)));
     const pace=velocity.length();
@@ -775,7 +783,7 @@ async function setup(){
     return sand.emit(position.x,position.z,yaw,power,{manual})!==false;
   }
   stirNow=()=>{
-    if(mode!=="play"||health<=0||ui.weatherOpen()||tick-stirAt<.76)return;
+    if(mode!=="play"||hideLocked||health<=0||ui.weatherOpen()||tick-stirAt<.76)return;
     if(!stirAtPoint(p,cameraMouse.yaw,1.33,true)){
       if(tick-stirAt>1.7){ui.notify("Подплыви ближе к песчаному дну",1800);stirAt=tick-.57;}
       return;
@@ -793,6 +801,7 @@ async function setup(){
     return true;
   }
   attackNow=()=>{
+    if(hideActive){hideTagAction();return;}
     if(mode!=="play"||ui.weatherOpen()||liftHeld||airborne||p.y>level(p.x,p.z)-.045||health<=0)return;
     const idx=options.fish,stats=BITERS[idx];if(tick-biteAt<stats[3])return;
     biteAt=tick;biteUntil=tick+.61;biteSerial=(biteSerial+1)&3;attackCount++;
@@ -837,6 +846,7 @@ async function setup(){
     readPeerLife(packet);
     if(!packet.active||peerDeath)return;
     peerPoint.fromArray(packet.p);
+    if(hideActive)return;
     if(!packet.stir)peerStirArmed=true;
     else if(peerStirArmed&&peerPoint.distanceToSquared(p)<48*48){
       peerStirArmed=false;stirAtPoint(peerPoint,packet.yaw,1.24,true);
@@ -947,7 +957,7 @@ async function setup(){
     }
   }
   function startRoomEvent(evt){
-    if(!evt||!inRoom||!roomLive||(mode!=="play"&&mode!=="pause")||eventState)return false;
+    if(hideActive||!evt||!inRoom||!roomLive||(mode!=="play"&&mode!=="pause")||eventState)return false;
     const local=lobby.role()===evt.target;
     const src=local?p:remotePose?.active?eventProbe.fromArray(remotePose.p):null;
     if(!src||!Number.isFinite(src.y))return false;
@@ -959,7 +969,7 @@ async function setup(){
     return true;
   }
   function requestRoomEvent(kind,target){
-    if(!inRoom||!roomLive||mode!=="play"||!lobby.adminAllowed()||!(kind===1||kind===2)||eventState||tick-lastEventAt<1)return;
+    if(hideActive||!inRoom||!roomLive||mode!=="play"||!lobby.adminAllowed()||!(kind===1||kind===2)||eventState||tick-lastEventAt<1)return;
     if(target!=="host"&&target!=="guest")return;
     const src=target===lobby.role()?p:remotePose?.active?eventProbe.fromArray(remotePose.p):null;
     if(!src){ui.notify("Игрок ещё не в воде",1900);return;}
@@ -980,7 +990,7 @@ async function setup(){
     ui.notify("Подводное землетрясение · "+({1:"слабое",2:"среднее",3:"сильное"}[strength]??"среднее"),2700);actorStatus();return true;
   }
   triggerQuake=(strength=2)=>{
-    if(mode!=="play"||quake.active)return false;
+    if(hideActive||mode!=="play"||quake.active)return false;
     if(!inRoom)return playQuake((Math.random()*0x100000000)>>>0,p,strength);
     if(!roomLive||!lobby.adminAllowed())return false;
     const evt=lobby.admin(3,"host",strength);
@@ -1125,13 +1135,15 @@ async function setup(){
     if(!site||!reef.placeTestIslets)return false;
     const {x,z,yaw}=site;
     if(![x,z,yaw].every(Number.isFinite))return false;
-    if(testIslets&&testIslets.x===x&&testIslets.z===z&&testIslets.yaw===yaw)return true;
-    if(reef.placeTestIslets(x,z,yaw)===false)return false;
-    testIslets={x,z,yaw};
+    const depthHint=Number.isFinite(site.y)?site.y:inRoom?undefined:p.y;
+    if(testIslets&&testIslets.x===x&&testIslets.z===z&&testIslets.yaw===yaw&&testIslets.depthHint===depthHint)return true;
+    if(reef.placeTestIslets(x,z,yaw,depthHint)===false)return false;
+    testIslets={x,z,yaw,depthHint};
     if(announce)ui.notify(remote?"Друг создал островки · "+Math.round(Math.hypot(p.x-x,p.z-z))+" м":"Островки впереди · 10 м. W + пробел — выпрыгнуть на песок",3450);
     actorStatus();return true;
   }
   visitIsland=()=>{
+    if(hideActive)return false;
     if(mode!=="play"||health<=0||liftHeld||airborne&&!grounded||eventState?.local){
       ui.notify("Попробуй, когда рыба свободно плывёт",2450);
       return false;
@@ -1145,7 +1157,175 @@ async function setup(){
     return placeNearbyIslets(synced);
   };
   onIslets=site=>{
-    if((inRoom||mode==="lobby")&&lobby.hasRoom())placeNearbyIslets(site,mode==="play",true);
+    if(!hideActive&&(inRoom||mode==="lobby")&&lobby.hasRoom())placeNearbyIslets(site,mode==="play",true);
+  };
+  const hideArena=makeHideArena(T,scene,reef);
+  const tagSelf=v(),tagVector=v(),tagDirection=v();
+  const hideSides=Object.freeze(["host","guest"]);
+  let hideRound=null,hideSerial=0,hidePost=null,hideAimUntil=-Infinity,hideAimYaw=0,hideAimPitch=0;
+  const hideReady=()=>mode==="play"&&inRoom&&roomLive&&remotePose?.active&&health>0&&!liftHeld&&peerHealth>0&&
+    performance.now()-lastRemoteAt<2600&&lobby.hideSupported?.()===true;
+  function hideSafeSeat(cfg,role,species){
+    const direction=role===cfg.hider?1:-1;
+    const clear=clamp(.60+lengths[species]*.12,.65,2.0);
+    for(let i=0;i<49;i++){
+      const reach=i?2.55*Math.sqrt(i):0,angle=i*2.399963;
+      const dx=reach*Math.sin(angle),dz=direction*9.25+reach*Math.cos(angle);
+      if(Math.max(Math.abs(dx),Math.abs(dz))>24)continue;
+      const x=cfg.x+dx,z=cfg.z+dz,sea=level(x,z),floor=reef.height(x,z);
+      const y=Math.max(sea-4.3,floor+clear+1.28);
+      if(y<sea-.78&&isFree(x,y,z,clear))return {x,y,z,yaw:Math.atan2(cfg.x-x,cfg.z-z)};
+    }
+    return null;
+  }
+  function showHideStatus(){
+    const netRole=lobby.role(),cfg=hideRound?.cfg,showPost=hidePost&&tick<hidePost.until;
+    const q=hideRound?.state;
+    ui.setHideAndSeek?.({
+      connected:roomLive&&(inRoom||mode==="lobby"),supported:lobby.hideSupported?.()===true,host:netRole==="host",
+      eligible:!!hideReady(),active:hideActive,phase:q?.phase??(showPost?"end":undefined),
+      role:cfg?(netRole===cfg.hider?"hider":"seeker"):showPost?hidePost.role:undefined,
+      remaining:q?.remaining,side:q?.size,nextShrink:q?.nextShrink,
+      outside:hideActive&&(hideRound.localRate??0)>0,damageRate:hideRound?.localRate??0,hp:hideRound?.hp[netRole]??100,
+      winner:showPost?hidePost.winner:null,reason:showPost?hidePost.reason:null,blind:hideRound?.blind??false,
+      hiderRole:cfg?.hider,peerName,selfLength:lengths[options.fish],peerLength:lengths[remotePose?.species]
+    });
+  }
+  function completeHide(result){
+    const round=hideRound;
+    if(!round||result.roundId!==round.cfg.roundId)return false;
+    const role=lobby.role()===round.cfg.hider?"hider":"seeker";
+    hideRound=null;hideActive=hideLocked=false;hideAimUntil=-Infinity;hideArena.clear();keys.clear();refreshVision();
+    barrel.root.visible=!!(round.barrelVisible&&barrel.inspect().active);
+    hidePost={...result,role,until:tick+7.1};
+    lastStats="";showHideStatus();actorStatus();return true;
+  }
+  function endHide(winner,reason,send=true){
+    if(!hideRound)return false;
+    const evt={roundId:hideRound.cfg.roundId,winner,reason};
+    if(send&&lobby.role()==="host")lobby.hideEnd?.(evt);
+    return completeHide(evt);
+  }
+  onHideEnd=evt=>completeHide(evt);
+  onHideParted=()=>endHide("none","left",false);
+  stopHide=()=>lobby.role()==="host"&&endHide("none","cancel");
+  function openHide(cfg){
+    if(!cfg||hideRound||!inRoom||!roomLive||(mode!=="play"&&mode!=="pause"))return false;
+    const netRole=lobby.role(),seat=hideSafeSeat(cfg,netRole,options.fish);
+    if(!seat)return false;
+    const rules=hideRules(lengths[cfg.species]??lengths[options.fish]);
+    hidePost=null;hideActive=hideLocked=true;
+    hideRound={cfg,rules,hp:{host:100,guest:100},localRate:0,lastT:null,
+      state:{phase:"ready",remaining:Math.max(1,Math.ceil(cfg.startAt-(lobby.worldTime()??cfg.startAt))),size:60,nextShrink:null},
+      blind:netRole!==cfg.hider,tagAt:-Infinity,barrelVisible:barrel.root.visible};
+    refreshVision();
+    resetRoomEvent();quake.clear();apex.clear();sand.clear();splashes.clear?.();
+    energy.reset();keys.clear();p.set(seat.x,seat.y,seat.z);lastPosition.copy(p);velocity.set(0,0,0);resetMotion();contacts.resetWall();
+    heading=cameraMouse.yaw=seat.yaw;cameraMouse.pitch=0;pitch=roll=speed=turnRate=0;
+    grounded=airborne=airCrossed=onStrand=settlingDraft=false;strandFold=restPitch=restRoll=shoreCarryX=shoreCarryZ=0;
+    waitBreach=wetEntry=0;canBreach=true;fish.root.position.copy(p);fish.root.rotation.set(0,heading,0,"YXZ");
+    biteAt=biteUntil=stirPulseUntil=-100;hideAimUntil=-Infinity;mutant=swimPower=1;fish.root.scale.setScalar(fish.baseScale);
+    timeline.reset();trail.length=0;recentRoom.length=0;netTime=.06;snapCamera=true;lastStats="";
+    actorStatus();return true;
+  }
+  onHideRound=cfg=>{if(lobby.role()!=="guest")return;openHide(cfg);};
+  beginHide=hider=>{
+    if(!hideReady()||hideActive||lobby.role()!=="host"||!hideSides.includes(hider)){
+      ui.notify("Для пряток оба игрока должны быть в воде в версии 26",2500);return false;
+    }
+    const now=lobby.worldTime();
+    if(now===null){ui.notify("Ждём общий таймер лобби",2200);return false;}
+    const cfg={roundId:hideSerial%255+1,hider,species:hider==="host"?options.fish:remotePose.species,x:0,z:0,startAt:now+5.2};
+    if(!Number.isInteger(cfg.species)||!lengths[cfg.species])return false;
+    let viable=false;
+    for(let i=0;i<8;i++){
+      const d=i?8.9*Math.sqrt(i):0,angle=i*2.399963;
+      cfg.x=Math.round(p.x+d*Math.sin(angle));cfg.z=Math.round(p.z+d*Math.cos(angle));
+      if(hideSafeSeat(cfg,"host",options.fish)&&hideSafeSeat(cfg,"guest",remotePose.species)){viable=true;break;}
+    }
+    if(!viable){ui.notify("Для поля 60×60 м нужен свободный участок воды",2450);return false;}
+    const sent=lobby.hideRound?.(cfg);
+    if(!sent){ui.notify("Не удалось запустить раунд. Попробуй ещё раз",2200);return false;}
+    hideSerial=sent.roundId;
+    if(openHide(sent))return true;
+    lobby.hideEnd?.({roundId:sent.roundId,winner:"none",reason:"cancel"});return false;
+  };
+  function stepHide(ocean){
+    const r=hideRound,netRole=lobby.role();
+    if(!r){if(hidePost&&tick>=hidePost.until){hidePost=null;showHideStatus();}return;}
+    if(!inRoom||!roomLive){endHide("none","left",false);return;}
+    const now=ocean??lobby.worldTime();
+    if(!Number.isFinite(now))return;
+    const before=r.state.phase;
+    const pending=now<r.cfg.startAt;
+    r.state=pending?{phase:"ready",remaining:Math.max(1,Math.ceil(r.cfg.startAt-now)),size:60,nextShrink:null}:hideSnapshot(r.rules,r.cfg.startAt,now);
+    const phase=r.state.phase;
+    r.blind=netRole!==r.cfg.hider&&(phase==="hide"||pending);
+    const locked=pending||r.blind||phase==="end"||r.hp[netRole]<=0;
+    if(locked&&!hideLocked)keys.clear();
+    hideLocked=locked;
+    if(before!==phase){lastStats="";keys.clear();showHideStatus();}
+    const elapsed=r.lastT===null?0:clamp(now-r.lastT,0,.26);r.lastT=now;
+    const signed=hideMargin(p.x,p.z,r.cfg.x,r.cfg.z,r.state.size);
+    const prev=r.localRate??0;r.localRate=pending||phase==="end"?0:hideDamageRate(signed);
+    if(r.localRate!==prev)showHideStatus();
+    if(!pending&&phase!=="end"&&elapsed>0){
+      r.hp[netRole]=Math.max(0,r.hp[netRole]-elapsed*r.localRate);
+      if(netRole==="host"&&remotePose?.active&&performance.now()-lastRemoteAt<2000){
+        const [x,,z]=remotePose.p;
+        const rate=hideDamageRate(hideMargin(x,z,r.cfg.x,r.cfg.z,r.state.size));
+        r.hp.guest=Math.max(0,r.hp.guest-elapsed*rate);
+      }
+    }
+    const rival=netRole==="host"?"guest":"host";
+    if(netRole==="host"){
+      if(phase==="end"){endHide("hider","timeout");return;}
+      if(r.hp.host<=0||r.hp.guest<=0){
+        const seeker=r.cfg.hider==="host"?"guest":"host";
+        endHide(r.hp[seeker]<=0?"hider":"seeker","zone");return;
+      }
+      r.peerInactive=remotePose?.active?null:(r.peerInactive??now);
+      if(performance.now()-lastRemoteAt>8500||r.peerInactive!==null&&now-r.peerInactive>2.8||
+          remotePose?.active&&r.cfg.hider===rival&&remotePose.species!==r.cfg.species){
+        endHide("none","left");return;
+      }
+    }
+    if(r.hp[netRole]<=0)hideLocked=true;
+    hideArena.update(r.cfg.x,r.cfg.z,r.state.size,now,r.localRate>0);
+  }
+  function canHideTag(origin,yaw,angle,target){
+    if(!hideRound||!Number.isFinite(yaw)||!Number.isFinite(angle))return false;
+    const r=hideRound;
+    tagVector.subVectors(target,origin);
+    const d=tagVector.length(),radius=clamp(.14*r.rules.length,.13,1.35),reach=r.rules.catchReach;
+    if(d>reach+radius||hideMargin(target.x,target.z,r.cfg.x,r.cfg.z,r.state.size)<-.12||hideMargin(origin.x,origin.z,r.cfg.x,r.cfg.z,r.state.size)<-.12)return false;
+    lookVector(yaw,angle,tagDirection);
+    const forward=tagVector.dot(tagDirection),side=Math.sqrt(Math.max(0,d*d-forward*forward));
+    if(d>.72&&(forward<.03||side>radius+.43+forward*.19))return false;
+    const steps=Math.max(2,Math.ceil(d/.19));
+    for(let i=1;i<steps;i++){
+      const f=i/steps;
+      if(!reef.canSwim(origin.x+tagVector.x*f,origin.y+tagVector.y*f,origin.z+tagVector.z*f,.03,.045))return false;
+    }
+    return true;
+  }
+  function hideTagAction(){
+    const r=hideRound,netRole=lobby.role();
+    if(!r||mode!=="play"||ui.weatherOpen()||hideLocked||r.state.phase!=="seek"||netRole===r.cfg.hider||tick-r.tagAt<.46)return;
+    r.tagAt=tick;
+    if(!remotePose?.active||!other?.root.visible||!canHideTag(p,cameraMouse.yaw,cameraMouse.pitch,other.root.position)){
+      ui.actionFeedback?.("Наведись на рыбу и подплыви ближе",730);return;
+    }
+    if(netRole==="host"){endHide("seeker","tag");return;}
+    hideAimYaw=cameraMouse.yaw;hideAimPitch=cameraMouse.pitch;hideAimUntil=tick+1.2;
+    lobby.pose({p:p.toArray(),yaw:hideAimYaw,pitch:hideAimPitch,speed,species:options.fish,active:true,growth:1,health});
+    if(lobby.hideTag?.(r.cfg.roundId))ui.actionFeedback?.("Отметка отправлена",680);
+  }
+  onHideTag=(id,packet)=>{
+    const r=hideRound,remote=packet??remotePose;
+    if(!r||lobby.role()!=="host"||r.cfg.hider!=="host"||r.cfg.roundId!==id||r.state.phase!=="seek"||!remote?.active)return;
+    tagSelf.fromArray(remote.p);
+    if(canHideTag(tagSelf,remote.yaw,remote.pitch,p))endHide("seeker","tag");
   };
   start=(withFriend)=>{
     if(withFriend&&!roomLive)return;
@@ -1160,6 +1340,7 @@ async function setup(){
     ui.notify(finePointer()?"Мышь — смотреть, W — плыть, Esc — пауза.":"Проведи по экрану, чтобы осмотреться.");
   };
   goHome=()=>{
+    if(hideActive)endHide("none","left");hidePost=null;showHideStatus();
     testIslets=null;reef.clearTestIslets?.();
     apex.clear();resetRoomEvent();quake.clear();reef.setQuakeStrength?.(0);
     reef.clearBeach?.();barrel.reset();noticedBarrel=noticedGrowth=false;mutant=peerGrowth=swimPower=1;selfPowers=neutralPowers();reef.setFishVision?.(false);fish.root.scale.setScalar(fish.baseScale);
@@ -1170,11 +1351,12 @@ async function setup(){
   toggleAudio=()=>{options.sound=!options.sound;saveOptions();wakeSound();lastStats="";actorStatus();};
   actorStatus=()=>{
     const visibleRemote=inRoom&&roomLive&&remotePose?.active;
+    showHideStatus();
     ui.setWeatherAccess(hostWeatherAllowed(),inRoom||mode==="lobby",lobby.role());
-    ui.setIslandAccess?.(mode==="play"&&(!inRoom||lobby.adminAllowed()),!!testIslets);
-    ui.setQuakeAccess?.(mode==="play"&&(!inRoom||roomLive&&lobby.adminAllowed()),quake.active);
-    ui.setPowers?.({self:{...selfPowers,barrel:noticedGrowth},peer:{...peerPowers,barrel:peerGrowth>peerPowers.size+.04},canGive:roomLive&&lobby.adminAllowed(),peerName});
-    ui.setAdminEvents(mode==="play"&&inRoom&&roomLive&&lobby.adminAllowed(),Boolean(visibleRemote),peerName,Boolean(eventState),lobby.role(),
+    ui.setIslandAccess?.(!hideActive&&mode==="play"&&(!inRoom||lobby.adminAllowed()),!!testIslets);
+    ui.setQuakeAccess?.(!hideActive&&mode==="play"&&(!inRoom||roomLive&&lobby.adminAllowed()),quake.active);
+    ui.setPowers?.({self:{...selfPowers,barrel:noticedGrowth},peer:{...peerPowers,barrel:peerGrowth>peerPowers.size+.04},canGive:!hideActive&&roomLive&&lobby.adminAllowed(),peerName});
+    ui.setAdminEvents(!hideActive&&mode==="play"&&inRoom&&roomLive&&lobby.adminAllowed(),Boolean(visibleRemote),peerName,Boolean(eventState),lobby.role(),
       (mode==="play"||mode==="lobby")&&roomLive&&lobby.role()==="host",lobby.granted());
     const depth=Math.max(0,level(p.x,p.z)-p.y);
     const cover=reef.refugeAt?.(p.x,p.y,p.z);
@@ -1200,7 +1382,8 @@ async function setup(){
       if(mutant>1.007)goal+=" · размер ×"+shown(mutant);
       if(swimPower>1.007)goal+=" · скорость ×"+shown(swimPower);
     }
-    const snapshot={depth,speed,habitat:grounded?"На берегу":region==="Песчаный остров"?"Песчаный берег":"Открытый океан",health:Math.ceil(health),energy:Math.round(energy.amount),boosting:energy.boosting,recharging:energy.recharging,filter:options.fish===WHALE,canStir:mode==="play"&&sand.canStir(p.x,p.y,p.z,2.55),canChew:REEF_EATERS.has(options.fish),peer:inRoom?(peerDeath?"Друг возрождается":visibleRemote?(peerName||"Друг")+" в воде":roomLive?(peerName||"Друг")+" ещё в меню":"Друг отключился"):"Свободное плавание",goal,quality:options.economy?"Плавнее":"Высокое",sound:options.sound};
+    if(hideActive)goal=hideRound.localRate>0?"Вернись в безопасную зону":"";
+    const snapshot={depth,speed,habitat:grounded?"На берегу":region==="Песчаный остров"?"Песчаный берег":"Открытый океан",health:Math.ceil(hideActive?(hideRound?.hp[lobby.role()]??100):health),energy:Math.round(energy.amount),boosting:energy.boosting,recharging:energy.recharging,filter:options.fish===WHALE,canStir:mode==="play"&&sand.canStir(p.x,p.y,p.z,2.55),canChew:REEF_EATERS.has(options.fish),peer:hideActive?"Прятки":inRoom?(peerDeath?"Друг возрождается":visibleRemote?(peerName||"Друг")+" в воде":roomLive?(peerName||"Друг")+" ещё в меню":"Друг отключился"):"Свободное плавание",goal,quality:options.economy?"Плавнее":"Высокое",sound:options.sound};
     const sig=JSON.stringify({...snapshot,depth:Math.round(depth*10),speed:Math.round(speed*10)});
     if(sig!==lastStats){lastStats=sig;ui.setStatus(snapshot);}
   };
@@ -1498,7 +1681,7 @@ async function setup(){
   }
   function drawPeerSignal(){
     peerGlow.visible=false;
-    if(!inRoom||!other?.root.visible||peerHealth<=0||mode!=="play"){
+    if(hideActive||!inRoom||!other?.root.visible||peerHealth<=0||mode!=="play"){
       peerBadge.hidden=true;return;
     }
     const loc=other.root.position,d=loc.distanceTo(p),far=clamp((d-16)/22,0,1);
@@ -1740,11 +1923,12 @@ async function setup(){
     hadMouseLock=locked;
   });
   function lookBy(dx,dy){
+    if(hideLocked)return;
     cameraMouse.yaw=unitAngle(cameraMouse.yaw-clamp(dx,-115,115)*.0041);
     cameraMouse.pitch=clamp(cameraMouse.pitch-clamp(dy,-110,110)*.0041,-1.29,1.28);
   }
   canvas.addEventListener("pointerdown",e=>{
-    if(mode!=="play"||ui.weatherOpen())return;
+    if(mode!=="play"||hideLocked||ui.weatherOpen())return;
     if(e.pointerType==="mouse"){
       if(document.pointerLockElement!==canvas&&finePointer()&&canvas.requestPointerLock){lockMouse();return;}
       if(e.button===0)attackNow();
@@ -1761,7 +1945,7 @@ async function setup(){
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;lookBy(dx,dy);
   });
   for(const n of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(n,()=>drag=null);
-  canvas.addEventListener("wheel",e=>{if(mode==="play"){e.preventDefault();cameraMouse.length=clamp(cameraMouse.length*Math.exp(e.deltaY*.0011),options.fish===WHALE?8.35:options.fish===SAIL?3.85:options.fish===MAKO?4.5:isShark(options.fish)?3.3:1.9,options.fish===WHALE?21:options.fish===SAIL?11.5:options.fish===MAKO?12:isShark(options.fish)?10:7.3);}},{passive:false});
+  canvas.addEventListener("wheel",e=>{if(mode==="play"&&!hideLocked){e.preventDefault();cameraMouse.length=clamp(cameraMouse.length*Math.exp(e.deltaY*.0011),options.fish===WHALE?8.35:options.fish===SAIL?3.85:options.fish===MAKO?4.5:isShark(options.fish)?3.3:1.9,options.fish===WHALE?21:options.fish===SAIL?11.5:options.fish===MAKO?12:isShark(options.fish)?10:7.3);}},{passive:false});
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail("Потеряна связь с видеокартой. Обнови страницу, чтобы вернуться на риф.",e);});
   addEventListener("keydown",e=>{
@@ -1776,7 +1960,7 @@ async function setup(){
       return;
     }
     if(e.code==="F1"&&!e.repeat){e.preventDefault();toggleQuality();return;}
-    if(mode==="play"){
+    if(mode==="play"&&!hideLocked){
       if(e.code==="KeyF"||e.code==="KeyX"){
         e.preventDefault();
         if(!e.repeat)(e.code==="KeyF"?stirNow:attackNow)();
@@ -1809,15 +1993,17 @@ async function setup(){
     const dt=previous?clamp((now-previous)*.001,.001,.089):.016;previous=now;tick+=dt;stageTime+=dt;
     oceanClock=inRoom&&roomLive?lobby.worldTime():null;
     const oceanTime=oceanClock??tick;
+    stepHide(oceanClock);
     if(mode==="play"){
       if(keys.has("KeyQ"))cameraMouse.yaw+=dt*1.60;
       if(keys.has("KeyE"))cameraMouse.yaw-=dt*1.60;
       playTime+=dt;
-      const living=lifeStep(dt);skin.ageScuff(fish,dt);
-      const size=barrel.update(dt,oceanTime,p,cameraMouse.yaw,living&&!airborne&&!liftHeld,lengths[options.fish]*.42*mutant,heading);
+      const living=hideActive?true:lifeStep(dt);skin.ageScuff(fish,dt);
+      const size=hideActive?1:barrel.update(dt,oceanTime,p,cameraMouse.yaw,living&&!airborne&&!liftHeld,lengths[options.fish]*.42*mutant,heading);
+      if(hideActive)barrel.root.visible=false;
       if(barrel.root.visible&&!noticedBarrel){noticedBarrel=true;ui.notify("На дне редкая бочка. Нырни за ней",2650);}
       if(size>1.001&&!noticedGrowth){noticedGrowth=true;ui.notify("Мутация началась. Рыба постепенно растёт",3150);}
-      const targetSize=Math.max(size,selfPowers.size),targetSpeed=Math.max(speedForSize(size),selfPowers.speed);
+      const targetSize=hideActive?1:Math.max(size,selfPowers.size),targetSpeed=hideActive?1:Math.max(speedForSize(size),selfPowers.speed);
       mutant=lerp(mutant,targetSize,easing(5.2,dt));swimPower=lerp(swimPower,targetSpeed,easing(5.2,dt));
       if(Math.abs(mutant-targetSize)<.0001)mutant=targetSize;
       if(Math.abs(swimPower-targetSpeed)<.0001)swimPower=targetSpeed;
@@ -1825,13 +2011,13 @@ async function setup(){
       if(living&&inRoom&&tick-historyAt>.052){
         trail.push({p:p.clone(),t:tick});historyAt=tick;if(trail.length>9)trail.shift();
       }
-      const substeps=living&&!liftHeld?Math.ceil(dt*58*(.65+.35*swimPower)):0;
+      const substeps=living&&!liftHeld&&!hideLocked?Math.ceil(dt*58*(.65+.35*swimPower)):0;
       if(living)contacts.begin(p,preySet,inRoom&&roomLive&&peerHealth>0?other?.root:null,otherSpecies,nearShoal,shoalSlots,eaten);
       for(let i=1;i<=substeps;i++)positionActor(dt/substeps,tick-dt*(1-i/substeps));
     }
     if(inRoom&&roomLive){
       netTime+=dt;
-      if(netTime>=.050){netTime=0;lobby.pose({p:p.toArray(),yaw:tick<biteUntil?attackYaw:heading,pitch:tick<biteUntil?attackAim:pitch,speed:mode==="play"?speed:0,species:options.fish,active:health>0&&(mode==="play"||mode==="pause"),growth:mutant,powers:selfPowers,health,hurtSerial,hurtBy,wound,stir:tick<stirPulseUntil,bite:tick<biteUntil,biteSeq:biteSerial});}
+      if(netTime>=.050){netTime=0;lobby.pose({p:p.toArray(),yaw:tick<hideAimUntil?hideAimYaw:tick<biteUntil?attackYaw:heading,pitch:tick<hideAimUntil?hideAimPitch:tick<biteUntil?attackAim:pitch,speed:mode==="play"?speed:0,species:options.fish,active:health>0&&(mode==="play"||mode==="pause"),growth:mutant,powers:selfPowers,health,hurtSerial,hurtBy,wound,stir:tick<stirPulseUntil,bite:!hideActive&&tick<biteUntil,biteSeq:biteSerial});}
     }
     updateRemote(dt,tick);stepRoomEvent(dt);sampleRoomPlayers();drawCamera(dt,stageTime);
     if(inRoom&&!roomLive&&quake.active)quake.clear();
@@ -1849,7 +2035,7 @@ async function setup(){
       );
     }
     reef.update(dt,oceanTime,camera);
-    if(mode==="play"){
+    if(mode==="play"&&!hideActive){
       const opts={position:p,velocity,heading:cameraMouse.yaw,species:options.fish,alive:health>0&&!airborne&&!liftHeld,
         camera,onBite:predatorBite,onWarn:()=>ui.notify("Белая акула рядом. Уходи в сторону или на мелководье.",2500)};
       if(inRoom){
@@ -1878,7 +2064,7 @@ async function setup(){
   console.log("QUIET_REEF_SHOALS_READY fish="+(FISH_SPECIES?.length??SPECIES_COUNT)+" streaming=open");
   if(/^(?:localhost|127\.0\.0\.1)$/.test(location.hostname)&&new URLSearchParams(location.search).get("qa")==="1"){
     globalThis.reefTest={
-      state:()=>({mode,drawFrames,onStrand,strandFold,settlingDraft,testIslets:testIslets?{...testIslets}:null,grounded,sandLandings,beachDelta:reef.beachDelta?.(p.x,p.z)??0,restPitch,restRoll,quake:quake.inspect(),growth:mutant,swimPower,fishVision:reef.fishVision,powers:{...selfPowers},peerGrowth,peerPowers:{...peerPowers},barrel:barrel.inspect(),weather,peerName,nickname:options.nick,netRole:lobby.role(),species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,remoteSpecies:other?.root.visible?otherSpecies:null,keys:[...keys],speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,pointerLocked:document.pointerLockElement===canvas,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime,health,energy:energy.amount,boosting:energy.boosting,recharging:energy.recharging,damageTaken,damageDealt,killed,deathCount,protected:tick<protectedUntil,peerHealth,wounds:skin.marks(fish),otherWounds:skin.marks(other),chewCount,stirCount,attackCount,sediment:sand.inspect(),impacts:bites.inspect()}),
+      state:()=>({mode,drawFrames,hide:hideRound?{...hideRound.state,...hideRound.cfg,blind:hideRound.blind,hp:{...hideRound.hp},localRate:hideRound.localRate}:hidePost?{phase:"end",...hidePost}:null,onStrand,strandFold,settlingDraft,testIslets:testIslets?{...testIslets}:null,grounded,sandLandings,beachDelta:reef.beachDelta?.(p.x,p.z)??0,restPitch,restRoll,quake:quake.inspect(),growth:mutant,swimPower,fishVision:reef.fishVision,powers:{...selfPowers},peerGrowth,peerPowers:{...peerPowers},barrel:barrel.inspect(),weather,peerName,nickname:options.nick,netRole:lobby.role(),species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,remoteSpecies:other?.root.visible?otherSpecies:null,keys:[...keys],speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,pointerLocked:document.pointerLockElement===canvas,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime,health,energy:energy.amount,boosting:energy.boosting,recharging:energy.recharging,damageTaken,damageDealt,killed,deathCount,protected:tick<protectedUntil,peerHealth,wounds:skin.marks(fish),otherWounds:skin.marks(other),chewCount,stirCount,attackCount,sediment:sand.inspect(),impacts:bites.inspect()}),
       setPosition:(x,y,z)=>{if(!isFree(x,y,z))return false;p.set(x,y,z);velocity.set(0,0,0);resetMotion();airborne=grounded=onStrand=settlingDraft=false;strandFold=0;canBreach=true;waitBreach=wetEntry=0;snapCamera=true;return true;},
       look:(yaw,y)=>{cameraMouse.yaw=yaw;cameraMouse.pitch=y;},
       dropOnBeach:(x,y,z,yaw=0)=>{

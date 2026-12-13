@@ -763,3 +763,128 @@ body:not([data-view=play]) #peerBadge { display:none; }
   color-scheme:dark; background:#2a302e; color:#ffebcb; border:1px solid #eaa36a66;
   border-radius:7px; min-height:26px; padding:2px 5px; font:inherit;
 }
+
+/* Two-player hide-and-seek. The violet line matches the playable boundary. */
+#hidePanel {
+  display:grid; grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);
+  align-items:center; gap:10px 20px; margin:0 0 14px; padding:13px 15px 10px;
+  background:linear-gradient(116deg,#5b75e12e,#4d44b728 63%,#8074f824);
+  border:1px solid #a6b0ff73; border-radius:15px;
+  color:#e5f2fa; font-size:13px; line-height:1.4;
+}
+.hide-head { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+.hide-head .icon { width:24px; height:24px; color:#b8c5ff; }
+#hideTitle { margin:0; font-size:18px; color:var(--paper); }
+#hideArea { margin-left:3px; font-weight:600; color:#c7ceff; font-variant-numeric:tabular-nums; }
+#hideLaunch { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px 9px; }
+#hideLaunch label { grid-column:1/-1; font-weight:600; }
+#hideHider {
+  min-width:0; width:100%; text-overflow:ellipsis; color:#f1f9ff; background-color:#122f45;
+  padding:6px 8px; border:1px solid #a8baff8a; border-radius:10px;
+  font:500 14px/1.2 "Segoe UI", Arial, sans-serif; cursor:pointer;
+}
+#hideHider,#hideStart,#hideStop { height:40px; min-height:40px; }
+#hideStart,#hideStop { justify-content:center; padding:0 14px; font-size:14px; border-radius:10px; white-space:nowrap; }
+#hideStop { margin-top:7px; color:#ffddbe; border-color:#ffcd996b; background:#e3693a19; }
+#hideStop:hover { background:#e3693a38; }
+#hideStatus { color:#d8deff; font-size:12px; font-variant-numeric:tabular-nums; }
+#hideLaunch:not([hidden]) + #hideStatus:not(:empty) { margin-top:6px; }
+#hideLaunch[hidden] + #hideStatus { font-size:14px; font-weight:600; }
+#hideDamage { grid-column:1/-1; padding-top:7px; border-top:1px solid #bdcbf029; color:#bbd6e5; font-size:12px; }
+body[data-hide-active] #weatherDialog [inert] { opacity:.36; pointer-events:none; }
+body[data-hide-active] #weatherHint { display:none; }
+@media (max-width:680px) {
+  #hidePanel { grid-template-columns:minmax(0,1fr); padding:11px; gap:8px; margin-bottom:10px; }
+  #hideHider,#hideStart,#hideStop { height:42px; min-height:42px; }
+  #hideLaunch { column-gap:7px; }
+  #hideStart { padding-inline:11px; }
+}
+@media (max-height:460px) and (min-width:565px) {
+  #hidePanel { grid-template-columns:minmax(0,1fr) minmax(215px,1fr); padding:9px 12px; gap:7px 13px; font-size:12px; }
+  #hideStart,#hideStop { padding-inline:9px; font-size:13px; }
+  #hideDamage { padding-top:5px; }
+  .hide-head { margin-bottom:4px; }
+}
+@media (max-width:350px) {
+  #hidePanel { font-size:12px; padding:9px; }
+  #hideStart,#hideHider { font-size:13px; padding-inline:7px; }
+}
+body[data-hide-hud] :is(.mission,#peer), body[data-hide-active] :is(#peerBadge,#reefActionHint) { display:none; }
+#biteBtn:not(.seek-mode) .seek-tag,#biteBtn.seek-mode .icon:not(.seek-tag) { display:none; }
+#biteBtn.seek-mode { border-color:#c8caff; color:#e7edff; background:#3b4188bd; }
+#biteBtn.seek-mode .icon { width:28px; height:28px; }
+#hideHud {
+  position:absolute; top:var(--hud-v); left:max(var(--hud-h),env(safe-area-inset-left));
+  min-width:min(230px,58vw); max-width:min(300px,calc(100vw - 138px));
+  padding:10px 13px; border-radius:13px;
+  background:linear-gradient(115deg,#061e35ed,#181e4bc9);
+  color:#f4f6ff; border:1px solid #adb7ff77; box-shadow:0 3px 18px #06173335;
+  font-size:13px; line-height:1.25; text-shadow:none;
+}
+.hide-score,.hide-bounds { display:flex; align-items:center; gap:7px; }
+.hide-score { justify-content:space-between; }
+#hideTask { font-size:16px; }
+#hideTime { color:var(--gold); font-size:19px; line-height:1; }
+.hide-bounds { flex-wrap:wrap; row-gap:3px; margin-top:6px; }
+.hide-bounds .icon { width:17px; height:17px; color:#b3beff; }
+#hideSize { white-space:nowrap; font-weight:600; color:#e6ebff; }
+#hideShrink { color:#bdd8ff; font-size:12px; }
+#hideHint { margin-top:5px; color:#cae6f1; font-size:12px; }
+#hideHud[data-ending] .hide-bounds, #hideHud[data-outside] #hideHint { display:none; }
+#hideHud[data-ending] #hideTask { color:var(--gold); }
+#hideHud[data-outside] { border-color:#ffb79c; background:linear-gradient(115deg,#281d33f5,#53243be0); }
+#hideWarning { font-weight:650; margin-top:6px; color:#ffccaa; }
+@media (max-width:520px), (max-height:460px) {
+  #hideHud {
+    padding:7px 10px; left:max(12px,env(safe-area-inset-left)); top:max(12px,env(safe-area-inset-top));
+    min-width:min(205px,58vw); max-width:min(255px,calc(100vw - 123px - env(safe-area-inset-right) - env(safe-area-inset-left)));
+    font-size:12px; border-radius:11px;
+  }
+  #hideTask { font-size:14px; }
+  #hideTime { font-size:16px; }
+  #hideShrink,#hideHint { font-size:11px; }
+  .hide-bounds { gap:3px 6px; margin-top:4px; }
+  .hide-bounds .icon { width:14px; height:14px; }
+  #hideHint,#hideWarning { margin-top:4px; }
+}
+
+/* Keep the canvas concealed even if Escape pauses the game or a menu opens.
+   Opacity, unlike display:none, does not release the player's mouse lock. */
+body[data-hide-blind] #scene { opacity:0; }
+body[data-hide-blind] :is(#hud > :not(.hud-tools),#toast,#captureControl) { display:none !important; }
+body:not([data-view=play]) #hideBlind { display:none; }
+#hideBlind {
+  position:absolute; inset:0; display:grid; align-content:center; justify-items:center;
+  padding:24px; background-color:#061c32;
+  background-image:radial-gradient(ellipse at 50% -15%,#157186a8,transparent 67%),
+    radial-gradient(ellipse at 58% 114%,#4548a451,transparent 55%);
+  color:var(--paper); text-align:center; text-shadow:none;
+}
+#hideBlind>.icon { width:36px; height:36px; margin-bottom:13px; color:#c8d6ff; }
+.blind-kicker { color:#bdedf0; font-size:12px; text-transform:uppercase; letter-spacing:.16em; font-weight:600; }
+#blindTitle { margin:8px 0 0; font:400 clamp(34px,5vw,61px)/1.1 var(--serif); }
+#blindDial {
+  position:relative; width:clamp(116px,24vmin,184px); aspect-ratio:1;
+  display:grid; place-content:center; margin:clamp(12px,3.8vh,38px) auto;
+}
+#blindDial svg { position:absolute; inset:0; width:100%; height:100%; fill:none; stroke-width:3; }
+.dial-base { stroke:#c1d9ff30; }
+#blindArc { stroke:#a5baff; stroke-linecap:round; transform:rotate(-90deg); transform-origin:center; }
+#blindTime { display:block; font-size:clamp(44px,9vmin,72px); line-height:1.06; color:var(--gold); font-variant-numeric:tabular-nums; }
+#blindDial span { color:#c3dcfa; font-size:13px; margin-top:2px; }
+#blindGuide { max-width:min(42ch,90vw); line-height:1.48; font-size:clamp(14px,1.5vw,17px); color:#cfebef; text-wrap:balance; }
+@media(prefers-reduced-motion:no-preference) { #blindArc { transition:stroke-dashoffset .55s linear; } }
+@media(max-height:480px) {
+  #hideBlind { padding:13px 20px; }
+  #hideBlind>.icon { display:none; }
+  #blindTitle { font-size:32px; margin-top:4px; }
+  #blindDial { margin:9px auto; width:min(37vh,126px); }
+  #blindGuide { font-size:13px; max-width:min(55ch,85vw); }
+  #blindTime { font-size:40px; }
+}
+@media(max-height:315px) {
+  #blindDial { width:min(35vh,98px); margin:5px auto; }
+  #blindTime { font-size:31px; }
+  #blindDial span { font-size:11px; }
+}
+

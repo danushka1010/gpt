@@ -385,6 +385,10 @@ void main(){
   if(surface>.0) {
     vec4 wide=mineral(P*.105,n);
     float silt=mix(texture2D(shadowAtlas,P.xz/128.+.5).r,1.,smoothstep(58.,63.,max(abs(P.x),abs(P.z))));
+    // Negative sway marks loose cay sand, never moving foliage. Do not
+    // project shadows from the original *submerged* garden onto a new island.
+    float bank=clamp(-K.z,0.,1.);
+    silt=mix(silt,1.,bank);
     vec3 scan,normalDetail;faceMap(P,n,w,scan,normalDetail);
     float lum=dot(scan,vec3(.36,.56,.08));
     float relief=clamp((lum-.29)*3.85,-.66,1.14);
@@ -443,6 +447,12 @@ void main(){
     grit*=max(.15,1.+.72*salt+chip*(1.1+.83*wash)+.19*(chips.a-.5));
     grit+=vec3(.29,.30,.32)*max(.0,chip);
     grit*=mix(vec3(1.),vec3(.91,.874,.839),wetBeach);
+    // Pale, shell-rich swash sand. Preserve the scanned grains and shell
+    // chips but not broad brown soil stains on top of the dry strand.
+    vec3 chalk=mix(vec3(.79,.704,.523),vec3(.94,.863,.702),.44*wide.r+.56*wash);
+    float fineSand=clamp(1.+.76*(sandLuma-.46)+.59*salt+chip*(1.03+.49*wash)
+                           +.072*(pores.b-.5)+.15*crest,.54,1.52);
+    grit=mix(grit,chalk*fineSand,bank*(.42+.50*wetBeach));
     vec2 grainDir=vec2(.925*grains.x-.380*grains.y,.380*grains.x+.925*grains.y);
     vec3 detailN=vec3(grainDir.x,0.,grainDir.y)*(.46+.43*fleck)*(.45+.55*nearDetail);
     detailN+=vec3(.083,0.,-.202)*(cos(phase)+.53*cos(2.*phase+.54))*trail;
@@ -519,16 +529,16 @@ void main(){
   // A darker capillary band and a sun glint mark the intertidal zone. A dry
   // cay is lit directly by the sky; it never inherits underwater caustics.
   if(P.y> -1.9 && surface>.01 && sand>.01){
-    float exposed=smoothstep(-1.9,-.045,P.y)*surface*sand;
+    float exposed=smoothstep(-.57,-.023,P.y)*surface*sand;
     float mare=sin(dot(P.xz,vec2(.64,1.04))-uTime*2.81+.74)*.067
       +.046*sin(dot(P.xz,vec2(-1.61,.49))-uTime*3.78+2.62);
-    float tide=P.y-.19*(pores.r-.5)-.08*capillary;
-    float strand=1.-smoothstep(.085,.53,tide-.47*mare);
-    float swash=1.-smoothstep(.016,.19,tide-mare);
+    float tide=P.y-.115*(pores.r-.5)-.048*capillary;
+    float strand=1.-smoothstep(.025,.202,tide-.56*mare);
+    float swash=1.-smoothstep(.008,.12,tide-mare);
     float film=1.-clamp(dot(-ray,n),0.,1.);
     float sheen=pow(max(0.,dot(toSun,reflect(ray,n))),48.)*swash*.42;
     vec3 beach=albedo*(vec3(.467,.539,.602)+vec3(.982,.904,.766)*facing)*shade;
-    beach*=mix(vec3(1.027,.998,.968),vec3(.626,.552,.458),strand);
+    beach*=mix(vec3(1.027,.998,.968),vec3(.748,.728,.694),strand);
     beach+=vec3(.32,.58,.73)*swash*(.032+.23*film*film);
     if(P.y>-.1)beach*=1.-max(beachContact(uTrunkA,uPressA),beachContact(uTrunkB,uPressB));
     color=mix(color,beach+sheen,exposed);
@@ -581,7 +591,7 @@ const palmKeys=[
 const markedCays=new Map(palmKeys.map(c=>[Math.floor(c.x/16)+Math.floor(c.z/16)*131072,c]));
 function islandDemo(){
   const c=palmKeys[0];
-  return {x:c.x,y:-.34,z:c.z-c.b-2.1,yaw:0};
+  return {x:c.x,y:-.34,z:c.z-c.b-4.6,yaw:0};
 }
 // A cay belongs to a 16 m map tile. The coordinate hash, not the order in
 // which clients discover tiles, rolls a 1 in 5,000 chance. Leave the
@@ -635,32 +645,59 @@ function islandsNear(x,z,radius=64,placed=null){
   const d=c=>(c.x-x)**2+(c.z-z)**2;
   return out.sort((a,b)=>d(a)-d(b));
 }
-// Smooth, irregular cross-section: dry wind-built crown, tidal strand, then
-// the buried limestone pedestal. The same footprint feeds the surf texture.
+// A low carbonate sandbank, not a limestone pillar. The inner profile is
+// tied to the ellipse; the outer face is measured in actual metres so its
+// slope is similar on both axes. Grain ridges fade into the deeper shelf.
+const cayReach=64;
 function cayHeight(c,x,z){
   const dx=x-c.x,dz=z-c.z,r2=dx*dx+dz*dz;
-  if(r2>=24*24)return -256;
+  if(r2>=cayReach*cayReach)return -256;
   const u=dx*c.c+dz*c.s,v=dz*c.c-dx*c.s;
-  // The lee side of the waypoint has a straight, sheltered run of sand
-  // for two swimmers. The rest meanders with the original wind and swell.
   const lee=c.lee?smooth(1.2,4.6,-v)*(1-smooth(2.5,6.2,Math.abs(u))):0;
-  const U=u-(1-lee)*.46*sin(v*.81+c.phase);
-  const V=v-(1-lee)*(.52*sin(u*.52+c.phase)+.19*cos(u*1.1+v));
-  const q=Math.sqrt((U/c.a)**2*(1-.87*lee)+(V/c.b)**2);
-  const dune=smooth(.02,.76,1-q)*(.11*cos(.75*u+.48*v+c.phase)+.064*sin(1.26*v-.32*u));
-  if(q<1)return c.h*(1-q*q*(1.6-.6*q))+dune;
-  // Shallow sloping strand, not a vertical lip or a disc floating above
-  // the shelf. Curvature increases only under water, beyond the swash.
-  const shore=(q-1)*c.b;
-  // The Y approach must stay open at the caller's *actual* depth. Leave
-  // a swash shelf, then fold the lee slope below even the deep seabed
-  // before v=-9. A full grid cell of clear water separates it from v=-10.
-  const apron=c.test&&c.lee?1.62*Math.max(0,-v-5.85)**3:0;
-  return -shore*(1.4*c.h/c.b+.185*shore)-.028*Math.max(0,Math.sqrt(r2)-11)**3-apron;
+  // Shallow meanders around the high-water line, no scalloped vertical
+  // fluting at depth. The same field is sampled for foam and contacts.
+  const warp=(1-lee)*(1-smooth(7*7,18*18,r2));
+  const U=u-.34*warp*sin(v*.64+c.phase);
+  const V=v-warp*(.39*sin(u*.44+c.phase)+.11*cos(u*.95+v*.63));
+  const q=Math.sqrt((U/c.a)**2+(V/c.b)**2),crown=.746*c.h;
+  if(q<=1){
+    const dune=smooth(.02,.78,1-q)*(.061*cos(.72*u+.48*v+c.phase)+.036*sin(1.26*v-.32*u));
+    return crown*(1-q*q*(1.70-.70*q))+dune;
+  }
+  // Match the first derivative of the crown at q=1, then an inner
+  // sandy flat. The submerged shoulder is the integral of smoothstep:
+  // grade blends from 1:5 to 1:1.5 over ten metres, not a cubic drop.
+  const r=Math.sqrt(U*U+V*V),radius=r/q,run=r-radius;
+  const bars=smooth(.8,12,run)*(1-smooth(22,37,run));
+  const d=run-bars*(.97*sin(.18*u+.08*v+c.phase)+.75*cos(.19*v-.10*u+c.phase));
+  const beach=1.30*crown/radius;
+  const t=clamp((d-3.0)/10);
+  const toe=10*t*t*t*(1-.5*t)+Math.max(0,d-13);
+  const fall=d*(.215+(beach-.215)/(1+.36*d*d))+.46*toe;
+  const ridge=smooth(.4,4,d)*(1-smooth(14,30,d))*
+    (.080*sin(.87*d+.25*u+c.phase)+.052*cos(.57*v-.23*u+c.phase));
+  return -fall+ridge-3.1*smooth(39,54,d);
+}
+// A Y test site is centred 10 m ahead of the caller, even in deep water.
+// Shape a low spit above the swimmer, with a lightly curved submerged
+// ramp whose grade is based on *their* depth, not the distant bottom.
+// The fallback for an old X/Z-only room snapshot preserves the full draft.
+function approach(c,x,z){
+  const dx=x-c.x,dz=z-c.z;
+  const side=dx*c.c+dz*c.s,forward=dz*c.c-dx*c.s+10;
+  const d=7.76-forward+.28*(Math.sqrt(28+side*side)-Math.sqrt(28));
+  if(d<=0)return -.238*d+.083*d*d;
+  // Integrate a short easing of the slope at the waterline. The deep
+  // guard is limited to the central approach, not the secondary islands.
+  const t=clamp(d/2.1),toe=2.1*t*t*t*(1-.5*t)+Math.max(0,d-2.1);
+  const throat=1-smooth(1.35,13+.40*c.apron,Math.abs(side));
+  const depth=c.apron-(1-throat)*Math.max(0,c.apron-5.8);
+  const grade=Math.max(.265,(depth-.238*1.05)/6.71);
+  return -.238*d-(grade-.238)*toe;
 }
 // Soft baked shade follows the tilt of the sun and the crown. Its edge is
 // broken up by the long leaves; no shadow pass on phones or older GPUs.
-function palmShadow(c,x,z,col){
+function palmShadow(c,x,z){
   const p=c.palm,dx=x-p.x,dz=z-p.z;
   if(dx*dx+dz*dz>15*15)return 1;
   const sx=p.dx+.558*p.h,sz=p.dz-.547*p.h;
@@ -669,10 +706,11 @@ function palmShadow(c,x,z,col){
   const u=dx-sx,v=dz-sz;
   const edge=2+.41*sin(Math.atan2(v,u)*9+c.phase);
   const crown=1-smooth(.02,edge*edge,u*u+v*v);
-  let cover=1-smooth(.03,1.28,dx*dx+dz*dz);
-  for(const b of c.tufts)cover=Math.max(cover,1-smooth(.01,b.size*b.size*1.82,(b.x-x)**2+(b.z-z)**2));
-  col[0]*=1-.47*cover;col[1]*=1-.30*cover;col[2]*=1-.57*cover;
-  return (1-.59*cover)*(1-.47*crown)*(1-.22*stem);
+  // Short neutral contact shadows. Vegetation should not paint a patch
+  // of brown/green ground around every root, especially after a landing.
+  let cover=1-smooth(.012,.43,dx*dx+dz*dz);
+  for(const b of c.tufts)cover=Math.max(cover,1-smooth(.004,b.size*b.size*.70,(b.x-x)**2+(b.z-z)**2));
+  return (1-.29*cover)*(1-.235*crown)*(1-.19*stem);
 }
 function plantCay(b,c,floor){
   const p=c.palm,r=rng(c.seed^0x4b2d3),root=floor(p.x,p.z)-.16;
@@ -793,17 +831,34 @@ function plantCay(b,c,floor){
   }
 }
 
-function withCoast(y,x,z,nearby){
-  // First take a commutative union, so crossing two adjacent islands
-  // never changes a vertex when the tiles enumerate candidates differently.
+function coastCap(x,z,nearby,bed){
+  // Commutative union: crossing two banks must not depend on tile order.
   let cap=-256;
+  // Beyond the last possible intersection with this depth the entire
+  // bank is buried. Cull it before evaluating meanders and slope blends.
+  const extent=Math.max(13,(6.48-bed)/.675);
   for(let k=0;k<nearby.length;k++){
-    const island=nearby[k],dist=Math.hypot(x-island.x,z-island.z);
-    if(dist<24)cap=Math.max(cap,mix(cayHeight(island,x,z),y-1,smooth(17,24,dist)));
+    const c=nearby[k],r=c.a+extent;
+    if((x-c.x)**2+(z-c.z)**2<r*r)cap=Math.max(cap,cayHeight(c,x,z));
   }
-  if(cap<=y-1)return y;
-  const overlap=Math.max(0,1-Math.abs(y-cap));
-  return Math.max(cap,y)+.25*overlap*overlap;
+  return cap;
+}
+function withCoast(y,x,z,nearby,sand=null,key=0,test=false){
+  if(!nearby?.length)return y;
+  const cap=coastCap(x,z,nearby,y);
+  // Taper naturally into the *actual* bottom, not a fixed-depth skirt.
+  // A removable test skin ends 4 cm below that bottom to avoid z fighting.
+  const base=test?y-.04:y;
+  if(cap<=base-1.2)return base;
+  const contact=cap-base;
+  let h=contact>=1.2?cap:base+(contact+1.2)**2/4.8;
+  if(test){
+    const limit=approach(nearby[0],x,z);
+    // Soft minimum leaves no crease between the inlet and the bank.
+    h=Math.max(base,Math.min(h,limit)-.125*Math.max(0,1-2*Math.abs(h-limit))**2);
+  }
+  if(sand&&h>base)sand[key]=Math.max(1,Math.round(255*smooth(0,2.28,h-base)));
+  return h;
 }
 function coastMap(T,placed){
   // Half-metre cells track the actual 0.57 m shoreline mesh more closely.
@@ -816,17 +871,18 @@ function coastMap(T,placed){
     const ox=Math.floor(x/16)*16-56,oz=Math.floor(z/16)*16-56;
     if(origin.x===ox&&origin.y===oz)return;
     origin.set(ox,oz);pixels.fill(0);
-    for(const c of islandsNear(ox+64,oz+64,110,placed)){
-      const x1=Math.min(n,Math.ceil((c.x-ox+16)*scale)),z1=Math.min(n,Math.ceil((c.z-oz+16)*scale));
-      const x0=Math.max(0,Math.floor((c.x-ox-16)*scale)),z0=Math.max(0,Math.floor((c.z-oz-16)*scale));
+    for(const c of islandsNear(ox+64,oz+64,116,placed)){
+      const x1=Math.min(n,Math.ceil((c.x-ox+22)*scale)),z1=Math.min(n,Math.ceil((c.z-oz+22)*scale));
+      const x0=Math.max(0,Math.floor((c.x-ox-22)*scale)),z0=Math.max(0,Math.floor((c.z-oz-22)*scale));
       for(let j=z0;j<z1;j++)for(let i=x0;i<x1;i++){
-        const h=cayHeight(c,ox+(i+.5)/scale,oz+(j+.5)/scale),index=i+n*j;
+        const x=ox+(i+.5)/scale,z=oz+(j+.5)/scale,index=i+n*j;
+        const h=c.test?api.placedFloor(x,z):cayHeight(c,x,z);
         if(h> -4)pixels[index]=Math.max(pixels[index],Math.round(clamp((h+4)/7)*255));
       }
     }
     map.needsUpdate=true;
   }
-  return {map,origin,update};
+  const api={map,origin,update,placedFloor:null};return api;
 }
 // Two flooded sinkholes sit just outside the nursery. Their shoulders
 // descend in two steps, still shallow enough to see the floor from above.
@@ -913,7 +969,7 @@ function reefRock(x,z,y){
 function region(x,z){
   const r=Math.hypot(x,z);
   if(r>48){
-    const c=islandsNear(x,z,17)[0];
+    const c=islandsNear(x,z,22)[0];
     if(c&&cayHeight(c,x,z)>-3.3)return 'Песчаный остров';
   }
   if(sinkhole(x,z)>8)return z>0?'Лазурная бездна':'Карстовый провал';
@@ -940,27 +996,29 @@ function region(x,z){
 }
 // Padded tiles allow central differences to agree on shared edges. Keep data
 // only for the player's neighbourhood; rebuilding a tile reproduces it exactly.
-function outerBath(placed=null){
+function outerBath(placed=null,source=null){
   const grids=new Map(), n=oceanSteps, w=n+3;
   function grid(cx,cz){
     const id=cx+cz*65536;
     if(grids.has(id))return grids.get(id);
-    const Y=new Float32Array(w*w),nearby=placed||islandsNear(cx*16+8,cz*16+8,37);
+    const Y=new Float32Array(w*w),nearby=placed||islandsNear(cx*16+8,cz*16+8,cayReach+13);
+    const sand=nearby.length?new Uint8Array(w*w):null;
     for(let j=-1;j<=n+1;j++)for(let i=-1;i<=n+1;i++){
-      const x=(cx*n+i)*oceanStep,z=(cz*n+j)*oceanStep;
-      // The temporary shelf is a separate skin over the original reef.
-      // Its skirt ends below the deepest bottom; no underlying garden,
-      // cached tile, landmark, or natural island ever needs to be rebuilt.
-      Y[(j+1)*w+i+1]=placed?withCoast(-45,x,z,nearby):outerBed(x,z,nearby);
+      const x=(cx*n+i)*oceanStep,z=(cz*n+j)*oceanStep,k=(j+1)*w+i+1;
+      // Padded triangles use metres from the permanent ocean, even when
+      // the temporary group overlaps the seam of the original lagoon.
+      const bed=placed?source(x,z):outerBed(x,z,null);
+      Y[k]=sand?withCoast(bed,x,z,nearby,sand,k,!!placed):bed;
     }
-    const data={cx,cz,Y,nearby};
+    const data={cx,cz,Y,nearby,sand};
     grids.set(id,data);
     return data;
   }
-  function floor(x,z){
+  function floor(x,z,coverage=false){
     const cx=Math.floor(x/oceanSpan),cz=Math.floor(z/oceanSpan),u=(x-cx*oceanSpan)/oceanStep,v=(z-cz*oceanSpan)/oceanStep;
     const i=Math.min(n-1,Math.max(0,Math.floor(u))),j=Math.min(n-1,Math.max(0,Math.floor(v)));
-    const q=i+1+(j+1)*w,dx=u-i,dz=v-j,A=grid(cx,cz).Y;
+    const q=i+1+(j+1)*w,dx=u-i,dz=v-j,g=grid(cx,cz),A=coverage?g.sand:g.Y;
+    if(!A)return 0;
     return dx+dz<1 ? A[q]+(A[q+1]-A[q])*dx+(A[q+w]-A[q])*dz :
       A[q+w+1]+(A[q+w]-A[q+w+1])*(1-dx)+(A[q+1]-A[q+w+1])*(1-dz);
   }
@@ -968,7 +1026,11 @@ function outerBath(placed=null){
     if(grids.size>270)for(const [id,b] of grids)if(Math.hypot((b.cx+.5)*oceanSpan-x,(b.cz+.5)*oceanSpan-z)>174)grids.delete(id);
   }
   function seabed(batch,cx,cz){
-    const {Y:A,nearby}=grid(cx,cz),col=[1,1,1];
+    const {Y:A,nearby,sand}=grid(cx,cz),col=[1,1,1];
+    if(placed&&!sand.some(v=>v>0))return false;
+    // The sand imprint system needs all triangle slots on dry tiles.
+    // Underwater, omit cells fully hidden by the original seafloor.
+    const trim=placed&&!A.some(v=>v>0);
     for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
       const x=(cx*n+i)*oceanStep,z=(cz*n+j)*oceanStep,q=i+1+(j+1)*w,y=A[q],dx=A[q-1]-A[q+1],dz=A[q-w]-A[q+w];
       const dy=2*oceanStep,f=1/Math.sqrt(dx*dx+dy*dy+dz*dz);
@@ -987,15 +1049,19 @@ function outerBath(placed=null){
         const gate=1-smooth(.03,1.21,((x-4)/9.56)**2+d*d);
         shadow*=1-.42*gate;
       }
-      const grain=.88+.065*sin(x*.41+z*.58)+.088*cos(z*.16-x*.271)+.046*cos(z*1.49+x*.97);
+      const bank=sand?sand[q]/255:0;
+      const grain=mix(.88+.065*sin(x*.41+z*.58)+.088*cos(z*.16-x*.271)+.046*cos(z*1.49+x*.97),
+                      .90+.023*cos(z*.23-x*.34)+.019*sin(z*1.52+x*.91),bank);
       // Gentle depth tint, not a contour line across the rolling shelf.
       const shade=smooth(-19,-30,y);
       col[0]=1-.18*shade;col[1]=1-.05*shade;col[2]=1+.03*shade;
       if(y>-.35)for(const island of nearby){
-        shadow*=palmShadow(island,x,z,col);
+        shadow*=palmShadow(island,x,z);
       }
-      const a=batch.add(x,y,z,dx*f,dy*f,dz*f,col,grain,clamp(k+.68*(1-dy*f)),shadow);
-      if(i&&j)batch.i.push(a-n-2,a-1,a-n-1,a-1,a,a-n-1);
+      const kind=clamp(k+.68*(1-dy*f))*(1-bank);
+      const a=batch.add(x,y,z,dx*f,dy*f,dz*f,col,grain,kind,shadow,-bank);
+      if(i&&j&&(!trim||sand[q]||sand[q-w]||sand[q-1]||sand[q-w-1]))
+        batch.i.push(a-n-2,a-1,a-n-1,a-1,a,a-n-1);
     }
     // The palm and brush live in the same streamed GPU batch as their
     // patch of sand. No extra draw call, texture, collider or frame loop.
@@ -1005,6 +1071,7 @@ function outerBath(placed=null){
       const owner=cayAt(cx,cz);
       if(owner)plantCay(batch,owner,floor);
     }
+    return true;
   }
   return {floor,seabed,trim};
 }
@@ -1025,10 +1092,10 @@ function makeTestIslets(T,scene,mat,shore,placed){
     tiles.clear();placed.length=0;shelf=site=null;
     shore.origin.set(-1e9,-1e9);
   }
-  function place(x,z,yaw){
+  function place(x,z,yaw,depthHint){
     if(![x,z,yaw].every(Number.isFinite)||Math.max(Math.abs(x),Math.abs(z))>786660)return false;
-    if(site&&site.x===x&&site.z===z&&site.yaw===yaw)return true;
-    clear();site={x,z,yaw};
+    if(site&&site.x===x&&site.z===z&&site.yaw===yaw&&site.depthHint===depthHint)return true;
+    clear();site={x,z,yaw,depthHint};
     const a=cos(yaw),b=sin(yaw);
     for(const [k,u,v] of [[0,0,0],[1,-16.6,12.4],[2,16.3,14.1]]){
       const base=palmKeys[k],src=cayAt(Math.floor(base.x/16),Math.floor(base.z/16));
@@ -1039,18 +1106,32 @@ function makeTestIslets(T,scene,mat,shore,placed){
       c.tufts=src.tufts.map(move);
       placed.push(c);
     }
-    shelf=outerBath(placed);
+    if(Number.isFinite(depthHint)){
+      placed[0].apron=clamp(2.12-depthHint,2.1,42);
+    }else{
+      // Cover both halves of the 0.57 m contact cell and the subpixel
+      // uncertainty of a quantised lobby bearing. Even in a trench the
+      // guard lies under every terrain vertex touching the caller.
+      const i=Math.floor((x-b*10)/oceanStep),j=Math.floor((z-a*10)/oceanStep);
+      let deep=0;
+      for(let iz=j-1;iz<=j+2;iz++)for(let ix=i-1;ix<=i+2;ix++)
+        deep=Math.max(deep,-api.ground(ix*oceanStep,iz*oceanStep));
+      placed[0].apron=(deep+.3)*1.18;
+    }
+    shelf=outerBath(placed,api.ground);
+    const visited=new Set();
     for(const c of placed){
-      for(let j=Math.floor((c.z-24)/16);j<=Math.floor((c.z+24)/16);j++)
-        for(let i=Math.floor((c.x-24)/16);i<=Math.floor((c.x+24)/16);i++){
+      for(let j=Math.floor((c.z-cayReach)/16);j<=Math.floor((c.z+cayReach)/16);j++)
+        for(let i=Math.floor((c.x-cayReach)/16);i<=Math.floor((c.x+cayReach)/16);i++){
           const key=i+j*131072;
-          if(tiles.has(key))continue;
+          if(visited.has(key))continue;
           const dx=Math.max(0,Math.abs(c.x-i*16-8)-8),dz=Math.max(0,Math.abs(c.z-j*16-8)-8);
-          if(dx*dx+dz*dz>=24*24)continue;
-          const batch=new Batch();shelf.seabed(batch,i,j);
-          if(!batch.p.some((v,k)=>k%3===1&&v> -40))continue;
+          if(dx*dx+dz*dz>=cayReach*cayReach)continue;
+          visited.add(key);
+          const batch=new Batch();
+          if(!shelf.seabed(batch,i,j))continue;
           const bed=batch.build(T,mat,true);
-          bed.name='Островки · песок и пальмы';bed.geometry.computeBoundingBox();
+          bed.name='Островки · песок и пальмы';bed.renderOrder=-1;bed.geometry.computeBoundingBox();
           api.beach?.bind(bed,i,j,true);
           tiles.set(key,bed);scene.add(bed);
         }
@@ -1058,15 +1139,17 @@ function makeTestIslets(T,scene,mat,shore,placed){
     shore.origin.set(-1e9,-1e9);
     return true;
   }
-  function floor(x,z){
-    if(!shelf||Math.abs(x-site.x)>49||Math.abs(z-site.z)>49)return -256;
-    return tiles.has(Math.floor(x/16)+Math.floor(z/16)*131072)?shelf.floor(x,z):-256;
+  function floor(x,z,coverage=false){
+    const empty=coverage?0:-256;
+    if(!shelf||Math.max(Math.abs(x-site.x),Math.abs(z-site.z))>cayReach+23)return empty;
+    return tiles.has(Math.floor(x/16)+Math.floor(z/16)*131072)?shelf.floor(x,z,coverage):empty;
   }
+  shore.placedFloor=floor;
   function zone(x,z){return shelf&&floor(x,z)>-3.3?'Песчаный остров':region(x,z);}
   function update(eye,reach){
     if(shelf)for(const bed of tiles.values())bed.visible=bed.geometry.boundingBox.distanceToPoint(eye)<reach;
   }
-  const api={place,clear,floor,zone,update,beach:null};
+  const api={place,clear,floor,zone,update,beach:null,ground:null};
   return api;
 }
 
@@ -1201,6 +1284,7 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
   tests.beach=beach;
   const outside=outerBath();
   const ground=(x,z)=>Math.abs(x)<64&&Math.abs(z)<64?home(x,z):outside.floor(x,z);
+  tests.ground=ground;
   // The streamed habitat always roots itself on the permanent seabed;
   // only swimmers and the surface sampler use the temporary overlay.
   const contactGround=(x,z)=>{
@@ -1349,10 +1433,12 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
   function sandAt(x,z){
     const y=contactGround(x,z);
     if(height(x,z)>y+.09)return 0;
-    const bedRock=Math.abs(x)<64&&Math.abs(z)<64&&tests.floor(x,z)<y?homeKind(x,z):reefRock(x,z,y);
+    const overlay=tests.floor(x,z)>=y,local=Math.abs(x)<64&&Math.abs(z)<64;
+    const bank=(overlay?tests.floor(x,z,true):local?0:outside.floor(x,z,true))/255;
+    const bedRock=local&&!overlay?homeKind(x,z):reefRock(x,z,y);
     const gx=contactGround(x-oceanStep,z)-contactGround(x+oceanStep,z),gz=contactGround(x,z-oceanStep)-contactGround(x,z+oceanStep);
     const up=1/Math.sqrt(1+(gx*gx+gz*gz)/(4*oceanStep*oceanStep));
-    return 1-smooth(.10,.89,bedRock+.70*(1-up));
+    return 1-smooth(.10,.89,clamp(bedRock+.70*(1-up))*(1-bank));
   }
   function canSwim(x,y,z,coralPad=.14,groundGap=.50){
     if(!(y>height(x,z)+groundGap)||hitLandmark(x,y,z)||coralBlocked(x,y,z,clamp(coralPad,0,.45)))return false;
@@ -2228,7 +2314,7 @@ function roamingShoals(T,scene,floor,canSwim,quake){
         const local=[];
         if(g){
           local.push(g);
-          const bed=outerBed(g.x,g.z,islandsNear(g.x,g.z,25));
+          const bed=outerBed(g.x,g.z,islandsNear(g.x,g.z,cayReach+1));
           if(bed< -24)local.push(openWater(g.x+.28,bed*.73,g.z-.23,
             Math.imul(i,0x1b873593)^Math.imul(j,0x85ebca6b)));
         }

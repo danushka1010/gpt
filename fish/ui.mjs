@@ -1,3 +1,5 @@
+import {hideRules} from "./hide-game.mjs?v=26";
+
 // These five hand-drawn profile plates follow the mesh order in fish.mjs.
 const species = [
   ["Рыба-клоун","Amphiprion ocellaris",`
@@ -246,10 +248,140 @@ export function createUI(callbacks={}) {
   for(const button of $("adminEvents").querySelectorAll("[data-admin-event]")){
     button.onclick=()=>callbacks.onAdminEvent?.(+button.dataset.adminEvent,$("adminTarget").value);
   }
+  // The host decides whether a round can begin. The HUD renders the room
+  // snapshot directly, so background tabs cannot accumulate local timer drift.
+  const hidePanel=$("hidePanel"), hideHider=$("hideHider"), hideStart=$("hideStart"), hideStop=$("hideStop");
+  const hideHud=$("hideHud"), hideBlind=$("hideBlind"), hideRule=$("hideRule").textContent;
+  const hideLocks=weatherDialog.querySelectorAll("#powers,.weather-grid,.reef-settings-actions,#adminEvents");
+  const touchQuery=matchMedia("(pointer:coarse)");
+  let hideState={}, hideStamp="", blindTotal=18, hideError="";
+  const seconds=value=>Math.max(0,Math.ceil(Number(value)||0));
+  const clock=value=>Math.floor(seconds(value)/60)+":"+String(seconds(value)%60).padStart(2,"0");
+  const metres=value=>Number(value.toFixed(1)).toString().replace(".",",");
+  const square=value=>metres(value)+" × "+metres(value)+" м";
+  function hidePreview(){
+    const s=hideState;
+    if(!s.connected)return;
+    const selectable=s.host&&!s.active, playable=selectable&&view==="play"&&s.eligible&&s.supported!==false;
+    $("hideLaunch").hidden=!selectable;
+    hideHider.disabled=!selectable;
+    hideStart.disabled=!playable;
+    hideStop.hidden=hideStop.disabled=!(s.active&&s.host);
+    setText("hideFriend",s.peerName||"Друг");
+    if(s.active){
+      setText("hideRule","До конца раунда способности и события отключены. Оставайся внутри сине-фиолетовой границы.");
+      setText("hideStatus",$("hideTask").textContent+" · "+clock(s.remaining));
+      return;
+    }
+    setText("hideRule",hideRule);
+    let status=hideError;
+    if(!status){
+      if(view==="lobby")status="Сначала оба нажмите «Плыть вместе».";
+      else if(s.supported===false)status="Проверьте, что у обоих открыта новая версия игры.";
+      else if(!s.host)status="Раунд запускает хозяин лобби.";
+      else if(!s.eligible)status="Оба игрока должны быть в воде.";
+      else{
+        const length=hideHider.value==="host"?s.selfLength:s.peerLength;
+        if(Number.isFinite(length)){
+          const rules=hideRules(length);
+          status="Поиск "+clock(rules.seekSeconds)+" · Первое сужение до "+square(rules.sizes[1]);
+        }
+      }
+    }
+    setText("hideStatus",status);
+  }
+  hideHider.onchange=()=>{hideError="";hidePreview();};
+  hideStart.onclick=()=>{
+    const s=hideState;
+    if(!weatherDialog.open||view!=="play"||hideStart.disabled||!s.host||!s.connected||
+       s.active||!s.eligible||s.supported===false||!callbacks.onHideStart)return;
+    hideError="";
+    const result=callbacks.onHideStart(hideHider.value);
+    if(result===false){
+      hideError=$("toast").classList.contains("show")?$("toast").textContent:"Не удалось начать раунд. Попробуй ещё раз.";
+      hidePreview();
+    }else if(weatherDialog.open)weatherDialog.close();
+  };
+  hideStop.onclick=()=>{
+    if(!weatherDialog.open||hideStop.disabled||!hideState.active||!hideState.host||!callbacks.onHideStop)return;
+    if(callbacks.onHideStop()!==false&&weatherDialog.open)weatherDialog.close();
+  };
+  function setHideAndSeek(s={}){
+    const prev=hideState;
+    hideState=s;
+    if(!s.connected&&!s.active&&s.phase!=="end"&&!prev.connected&&!prev.active&&prev.phase!=="end")return;
+    const stamp=[view,s.connected,s.supported,s.host,s.eligible,s.active,s.phase,s.role,s.remaining,
+      s.side,s.nextShrink,s.outside,s.damageRate,s.winner,s.reason,s.blind,s.hiderRole,
+      s.selfLength,s.peerLength,touchQuery.matches,s.peerName].join("|");
+    if(hideStamp===stamp)return;
+    hideStamp=stamp;
+    const running=!!s.active, done=!running&&s.phase==="end", seeker=s.role==="seeker";
+    const ready=s.phase==="ready", hiding=s.phase==="hide", blind=running&&(s.blind||seeker&&(ready||hiding));
+    const side=square(Number.isFinite(s.side)?s.side:60), time=clock(s.remaining);
+    const bite=$("biteBtn"), tag=running&&seeker;
+    if(running&&!prev.active){
+      if(weatherDialog.open)weatherDialog.close();
+      stopTouch(); hideError="";
+      if(s.hiderRole==="host"||s.hiderRole==="guest")hideHider.value=s.hiderRole;
+    }
+    if(!s.connected||s.eligible!==prev.eligible)hideError="";
+    if(!s.connected)hideHider.value="guest";
+    if(!hideBlind.hidden&&!blind)stopTouch();
+    document.body.toggleAttribute("data-hide-active",running);
+    document.body.toggleAttribute("data-hide-blind",!!blind);
+    document.body.toggleAttribute("data-hide-hud",running||done);
+    for(const el of hideLocks)el.inert=running;
+    bite.classList.toggle("seek-mode",tag);
+    bite.disabled=running&&(!seeker||s.phase!=="seek");
+    bite.title=tag?"Поймать рыбу":"Укусить";
+    bite.setAttribute("aria-label",bite.title);
+    $("stirBtn").disabled=running&&(ready||!!blind||s.phase==="end");
+    hidePanel.hidden=!s.connected;
+    hideHud.hidden=!!blind||(!running&&!done);
+    hideBlind.hidden=!blind;
+    hideHud.toggleAttribute("data-ending",done);
+    setText("hideArea",side);
+    setText("hideSize",side);
+    setText("hideTime",done?"":time);
+    if(running){
+      const instruction=ready?(seeker?"Ты ищешь":"Ты прячешься"):
+        hiding?(seeker?"Друг прячется":"Прячься"):s.phase==="end"?"Подводим итоги":seeker?"Ищи друга":"Тебя ищут";
+      setText("hideTask",instruction);
+      const shrink=s.nextShrink!=null?"Сужение через "+seconds(s.nextShrink)+" с":ready?"До старта":"Последняя зона";
+      setText("hideShrink",shrink);
+      const tagHint=touchQuery.matches?"Подплыви и нажми на прицел":"Подплыви и нажми ЛКМ или X";
+      setText("hideHint",ready?"У тебя будет 18 с на укрытие":hiding?"Искатель пока не видит риф":
+        s.phase==="end"?"Ждём итог раунда":seeker?tagHint:"Не попадись до конца раунда");
+      if(blind){
+        // Include the network preparation delay in one continuous countdown.
+        const left=seconds(s.remaining)+(ready?18:0);
+        if(!prev.active||!prev.blind)blindTotal=Math.max(18,left);
+        setText("blindTime",String(left));
+        $("blindArc").style.strokeDashoffset=String(100*(1-Math.min(1,left/blindTotal)));
+        setText("blindTitle",ready?"Скоро начнём":"Друг прячется");
+        setText("blindGuide",touchQuery.matches?
+          "Когда откроется риф, подплыви к рыбе друга, наведи на неё прицел и нажми кнопку с прицелом.":
+          "Когда откроется риф, подплыви к рыбе друга, наведи на неё прицел и нажми ЛКМ или X.");
+      }
+    }else if(done){
+      const won=s.role===s.winner, draw=!s.winner||s.winner==="none";
+      setText("hideTask",draw?"Раунд завершён":won?"Победа!":"Победа друга");
+      const detail=s.reason==="tag"?(seeker?"Ты нашёл рыбу друга.":"Тебя нашли."):
+        s.reason==="timeout"||s.reason==="time"?(seeker?"Время на поиск вышло.":"Тебя не нашли. Время вышло."):
+        s.reason==="zone"?(won?"Друг не успел вернуться в зону.":"Здоровье за границей зоны закончилось."):
+        s.reason==="left"?"Друг отключился.":"Хозяин остановил раунд.";
+      setText("hideHint",detail);
+    }
+    const warning=running&&!!s.outside;
+    $("hideWarning").hidden=!warning;
+    hideHud.toggleAttribute("data-outside",warning);
+    if(warning)setText("hideWarning","Вернись в зону · −"+(s.damageRate===25?25:10)+" HP/с");
+    hidePreview();
+  }
   function toggleWeather(value){
     if(weatherDialog.open){weatherDialog.close();return false;}
     drafts.self={};drafts.peer={};powerTarget.value="self";
-    paintPowers();setWeather(value);
+    paintPowers();setWeather(value);hideError="";hidePreview();
     weatherDialog.showModal();weatherDialog.scrollTop=0;return true;
   }
   $("profileBtn").onclick=()=>{nickInput.value=savedNick;profileDialog.showModal();nickInput.select();};
@@ -317,7 +449,11 @@ export function createUI(callbacks={}) {
     $("enter").hidden=!connected;
     if(state==="idle") input.value="";
     output.value=codeFrom(code) || code;
-    setText("lobbyText",state==="idle"?"Создайте лобби или введите код друга.":text);
+    const readyHint=touchQuery.matches?"Друг в лобби. Прятки появятся в настройках после погружения.":"Друг в лобби. Для пряток нажми Y после погружения.";
+    setText("lobbyText",state==="idle"?"Создайте лобби или введите код друга.":connected?readyHint:text);
+    const settingsLabel=connected?"Прятки, способности и погода":"Способности и погода";
+    $("weatherBtn").setAttribute("aria-label",settingsLabel);
+    $("weatherBtn").title=$("lobbySettings").title=settingsLabel+" (Y)";
     setText("waitLabel",state==="connecting"?"Подключение…":role==="guest"?"Ждём ведущего":"Ждём друга");
     if(state==="error" && (view==="play" || view==="pause")) notify(text);
   }
@@ -525,5 +661,5 @@ export function createUI(callbacks={}) {
   window.addEventListener("blur",stopTouch);
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
   setLobby();setSpecies(7);setView("title");
-  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setIslandAccess,setPowers,setAdminEvents,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
+  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setIslandAccess,setPowers,setAdminEvents,setHideAndSeek,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
 }

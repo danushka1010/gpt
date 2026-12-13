@@ -250,8 +250,58 @@ function sitePacket(x,z,yaw,seq){
   words[6]|=digest<<1;
   return {words,seq,site:siteFrom(words),ack:32768|(seq<<10)|digest,sent:0,done:false};
 }
+// Hide & seek uses only unused metadata values. Slot 28: 8192..16383
+// cannot be admin commands; 40960+ is above all islet ACKs. Slot 30:
+// 57344+ is past islet #7. Guest receipts and tags occupy the gap between
+// self powers and grants in 31. The relay and regular pose cadence stay put.
+const HIDE_PARITY=8192,HIDE_RESULT=12288,HIDE_HELLO=0x3f1a,HIDE_ECHO=0x3f1b,
+      HIDE_WORD=40960,HIDE_TAIL=57344,HIDE_ACK=5120,HIDE_DONE=5632,HIDE_MISSING=5888,HIDE_TAG=6144;
+const HIDE_WINNERS=["seeker","hider","none"],HIDE_REASONS=["tag","timeout","cancel","left","zone"];
+const hideChecksum=w=>crc16(encoder.encode(w.slice(0,7).join("/")))&32767;
+const hideReceipt=(id,digest)=>HIDE_ACK+id+((digest&1)<<8);
+function hidePacket(cfg,now){
+  const {roundId,hider,species,x,z,startAt}=cfg??{};
+  if(!Number.isInteger(roundId)||roundId<1||roundId>255||(hider!=="host"&&hider!=="guest")||
+     !Number.isInteger(species)||species<0||species>10||!valid(x,-POSITION_LIMIT,POSITION_LIMIT)||
+     !valid(z,-POSITION_LIMIT,POSITION_LIMIT)||!valid(startAt,Math.max(0,now-1),now+30))return null;
+  const X=Math.round(x*32)+0x2000000,Z=Math.round(z*32)+0x2000000,T=Math.round(startAt*62.5);
+  const words=[X&4095,(X>>>12)&4095,Z&4095,(Z>>>12)&4095,(X>>>24)|((Z>>>24)<<2)|((T&255)<<4),
+    ((T>>>8)&255)|(species<<8),roundId|(hider==="guest"?256:0)];
+  const digest=hideChecksum(words);
+  words[6]|=(digest&7)<<9;words[7]=digest>>>3;
+  // Any eight of the nine words suffice. A skipped poll usually costs
+  // one tick, not a whole extra pass. Never apply a partial/mixed snapshot.
+  words[8]=words.reduce((a,b)=>a^b,0);
+  return {words,ack:hideReceipt(roundId,digest),sent:0,missing:0,
+    cfg:{roundId,hider,species,x:(X-0x2000000)/32,z:(Z-0x2000000)/32,startAt:T*.016}};
+}
+function hideUnpack(parts,now){
+  const w=parts.slice(0,8);
+  const missing=w.indexOf(-1);
+  if(missing!==-1){
+    if(parts[8]===-1||w.lastIndexOf(-1)!==missing)return null;
+    w[missing]=0;w[missing]=w.reduce((a,b)=>a^b,parts[8]);
+  }
+  const digest=(w[7]<<3)|(w[6]>>>9);
+  w[6]&=511;
+  if(hideChecksum(w)!==digest)return null;
+  const roundId=w[6]&255,hider=w[6]&256?"guest":"host",species=w[5]>>>8;
+  const x=((w[0]|(w[1]<<12)|((w[4]&3)<<24))-0x2000000)/32;
+  const z=((w[2]|(w[3]<<12)|(((w[4]>>>2)&3)<<24))-0x2000000)/32;
+  // Match the nearest local epoch, including rooms older than one wire cycle.
+  const stamp=((w[4]>>>4)|((w[5]&255)<<8))*16;
+  const startAt=(stamp+Math.round((now*1000-stamp)/WRAP)*WRAP)*.001;
+  if(!roundId||species>10||Math.max(Math.abs(x),Math.abs(z))>POSITION_LIMIT||!valid(startAt,now-300,now+32))return null;
+  return {cfg:{roundId,hider,species,x,z,startAt},ack:hideReceipt(roundId,digest)};
+}
+function freshHide(){
+  return {supported:false,echo:false,hello:0,parts:Array(9).fill(-1),lastAt:-Infinity,lastEnd:0,
+    cfg:null,out:null,result:null,receipt:null,missing:0,tag:null,tagSeq:0,tagSeen:-1,tagSerialAt:-Infinity,
+    peerActive:false,lastTick:-1,lastAtMs:-Infinity};
+}
 const messages={missing:"Комната не найдена. Проверьте код и оставьте вкладку хозяина открытой.",full:"В комнате уже два игрока.",busy:"Сервер занят. Попробуйте ещё раз.",closed:"Хозяин закрыл комнату. Создайте новую.",service:"Не удалось связаться с сервером лобби."};
-export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{},onAdmin=()=>{},onAdminAccess=()=>{},onEcology=()=>{},onPowers=()=>{},onIslets=()=>{}}={}){
+export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{},onAdmin=()=>{},onAdminAccess=()=>{},onEcology=()=>{},onPowers=()=>{},onIslets=()=>{},
+    onHideSupport=()=>{},onHideRound=()=>{},onHideEnd=()=>{},onHideTag=()=>{}}={}){
   let room=null, mode="idle", role="", linked=false, peerEpoch="", serial=0, timer=0, fails=0, lastTick="";
   let outbound=null, weather=0, remoteWeather=-1, nick="", chunks=profileChunks(""), chunkNo=0, remoteNick="";
   let lifeFrame=0,lifeKey="",woundDue=false;
@@ -260,10 +310,13 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   let guestWeatherOut=null,guestWeatherSeq=0,lastGuestWeather=-1,metaFrame=0;
   let roomZero=0,worldOffset=null,lastWorldStamp=-1,unwrapped=0;
   let siteOut=null,siteIn=null,siteAck=0,siteSeq=0;
+  let hide=freshHide();
   const ecologyOut=[],seenEcology=new Map();
   const incoming=new ProfileIn();
   const restPose={p:[0,-4.6,-18],yaw:0,pitch:0,speed:0,species:0,active:false};
   function resetPeer(){
+    const wasSupported=hide.supported;hide=freshHide();
+    if(wasSupported)onHideSupport(false);
     siteIn=null;siteAck=0;
     // Keep the host's latest layout for a late swimmer, never another room.
     if(role==="host"&&siteOut){siteOut.done=false;siteOut.sent=0;}
@@ -360,7 +413,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   function sendPowers(change){
     if(!room||!linked||(role!=="host"&&!(role==="guest"&&leased)))return false;
     powersSerial=(powersSerial+1)&7;
-    powersOut={value:POWER_GIVE+(powersSerial<<10)+bitsPowers(change),until:performance.now()+3600,frames:0};
+    powersOut={value:POWER_GIVE+(powersSerial<<10)+bitsPowers(change),until:performance.now()+3600,next:0};
     return true;
   }
   function observeWorldClock(stamp,now){
@@ -379,6 +432,119 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     if(!room)return null;
     if(role==="host")return Math.max(0,performance.now()-roomZero)*.001;
     return worldOffset===null?null:Math.max(0,performance.now()+worldOffset)*.001;
+  }
+  function hideSupported(){return !!(room&&linked&&hide.supported);}
+  function hideRound(cfg){
+    if(role!=="host"||!hideSupported()||hide.cfg||!outbound?.active||!hide.peerActive)return false;
+    const packet=hidePacket(cfg,worldTime());
+    if(!packet||packet.cfg.roundId===hide.lastEnd||packet.cfg.startAt<=hide.lastAt)return false;
+    hide.out=packet;hide.cfg=packet.cfg;hide.lastAt=packet.cfg.startAt;hide.tagSeen=-1;
+    return {...packet.cfg};
+  }
+  function hideEnd(result){
+    const {roundId,winner,reason}=result??{};
+    if(role!=="host"||!room||!linked||!hide.cfg||hide.cfg.roundId!==roundId)return false;
+    const w=HIDE_WINNERS.indexOf(winner),r=HIDE_REASONS.indexOf(reason);
+    if(w<0||r<0)return false;
+    hide.result={value:HIDE_RESULT+((r*3+w)<<8)+roundId,sent:0,ack:HIDE_DONE+roundId};
+    hide.out=hide.cfg=null;hide.lastEnd=roundId;
+    return true;
+  }
+  function hideTag(roundId){
+    if(role!=="guest"||!hideSupported()||!outbound?.active||!hide.peerActive||
+       hide.cfg?.hider!=="host"||hide.cfg.roundId!==roundId)return false;
+    const now=performance.now();
+    if(now-hide.tagSerialAt<300)return false;
+    hide.tagSerialAt=now;hide.tagSeq=(hide.tagSeq+1)&7;
+    hide.tag={value:HIDE_TAG+(hide.tagSeq<<8)+roundId,left:4,until:now+1050};
+    return true;
+  }
+  function hideNote(now){
+    if(!linked)return null;
+    if(hide.tag?.left>0&&hide.tag.until>now&&outbound?.active){hide.tag.left--;return {i:31,value:hide.tag.value};}
+    if(hide.receipt?.left>0){hide.receipt.left--;return {i:31,value:hide.receipt.value};}
+    if(hide.missing){const value=HIDE_MISSING+hide.missing;hide.missing=0;return {i:31,value};}
+    // Flush the last result first on an instant rematch. Fall back to
+    // occasional repeats so losing the ACK cannot starve ordinary play.
+    const end=hide.result;
+    if(end&&(end.sent<3||!hide.out&&end.sent<8||metaFrame%11===0)){end.sent++;return {i:28,value:end.value};}
+    const p=hide.out;
+    if(p&&(p.sent<18||metaFrame%3!==0)){
+      // Change word order on each pass to survive periodic skipped poses.
+      const n=p.sent++;
+      let j=((n%9)*([1,4,7][Math.floor(n/9)%3])+Math.floor(n/9))%9;
+      // A guest may hint which words were missed. Never rely on feedback
+      // alone: cycle all words too, to recover from corruption or lost ACKs.
+      if(n>=9&&p.missing&&n%4!==0){
+        j=31-Math.clz32(p.missing&-p.missing);p.missing&=~(1<<j);
+      }
+      if(j===8)return {i:28,value:HIDE_PARITY+p.words[j]};
+      return j<6?{i:28,value:HIDE_WORD+(j<<12)+p.words[j]}:{i:30,value:HIDE_TAIL+((j-6)<<12)+p.words[j]};
+    }
+    if(hide.echo){hide.echo=false;return {i:28,value:HIDE_ECHO};}
+    if(!hide.supported&&(hide.hello++<2||hide.hello%11===0))return {i:28,value:HIDE_HELLO};
+    return null;
+  }
+  function readHide(a,now){
+    // The relay's seat and epoch determine authority, not the grant flag or
+    // any field a player may set. Discard out-of-order/duplicate tick data.
+    if(hide.lastTick!==-1&&now-hide.lastAtMs<WRAP/2&&
+       ((a.tick-hide.lastTick+WRAP*1.5)%WRAP)-WRAP/2<=0)return;
+    hide.lastTick=a.tick;hide.lastAtMs=now;hide.peerActive=a.active;
+    const m=a.meta;if(!m)return;
+    const {i,value:v}=m;
+    if(i===28&&(v===HIDE_HELLO||v===HIDE_ECHO)){
+      if(v===HIDE_HELLO)hide.echo=true;
+      // A waiting host polls slowly. Its first cached pose may be nearly
+      // a second old. This is our first known post-connection clock sample.
+      if(!hide.supported&&role==="guest"&&lastWorldStamp===a.tick)
+        worldOffset=Math.max(worldOffset,unwrapped+72-now);
+      if(!hide.supported){hide.supported=true;onHideSupport(true);}
+      return;
+    }
+    if(role==="host"){
+      if(i!==31)return;
+      if(v===hide.out?.ack){hide.out=null;hide.result=null;return;}
+      if(v===hide.result?.ack){hide.result=null;return;}
+      if(hide.out&&v>=HIDE_MISSING&&v<HIDE_TAG){hide.out.missing=v&255;return;}
+      const id=v&255;
+      if(v>=HIDE_TAG&&v<POWER_GIVE&&hide.cfg?.hider==="host"&&hide.cfg.roundId===id&&
+          hide.tagSeen!==v&&outbound?.active&&a.active&&a.p.every((x,j)=>Math.abs(x)<=(j===1?250:POSITION_LIMIT))){
+        hide.tagSeen=v;onHideTag(id,a);
+      }
+      return;
+    }
+    if(role!=="guest")return;
+    if(i===28&&v>=HIDE_RESULT&&v<HIDE_RESULT+15*256){
+      const roundId=v&255,k=(v-HIDE_RESULT)>>>8;
+      if(!roundId||hide.cfg&&hide.cfg.roundId!==roundId)return;
+      hide.receipt={value:HIDE_DONE+roundId,left:2};
+      if(hide.lastEnd===roundId&&!hide.cfg)return;
+      hide.lastEnd=roundId;hide.parts.fill(-1);hide.tag=null;hide.missing=0;
+      if(!hide.cfg)return;
+      hide.cfg=null;
+      onHideEnd({roundId,winner:HIDE_WINNERS[k%3],reason:HIDE_REASONS[Math.floor(k/3)]});
+      return;
+    }
+    if(i===28&&v>=HIDE_WORD)hide.parts[(v-HIDE_WORD)>>>12]=v&4095;
+    else if(i===30&&v>=HIDE_TAIL)hide.parts[6+((v-HIDE_TAIL)>>>12)]=v&4095;
+    else if(i===28&&v>=HIDE_PARITY&&v<HIDE_RESULT)hide.parts[8]=v&4095;
+    else return;
+    const next=hideUnpack(hide.parts,worldTime());
+    hide.missing=0;
+    if(!next){
+      for(let j=0;j<8;j++)if(hide.parts[j]<0)hide.missing|=1<<j;
+      return;
+    }
+    if(next.cfg.roundId===hide.lastEnd||next.cfg.startAt<hide.lastAt)return;
+    const {cfg,ack}=next;
+    if(!a.active||!outbound?.active)return;
+    if(!hide.supported){hide.supported=true;onHideSupport(true);}
+    hide.receipt={value:ack,left:2};
+    if(cfg.startAt===hide.lastAt)return;
+    if(hide.cfg)onHideEnd({roundId:hide.cfg.roundId,winner:"none",reason:"cancel"});
+    hide.cfg=cfg;hide.lastAt=cfg.startAt;hide.tag=null;
+    onHideRound({...cfg});
   }
   function markEcology(mark){
     if(!room||!linked||!Number.isInteger(mark)||mark<=0||mark>65535)return false;
@@ -415,9 +581,12 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     if(role==="host"&&grantEpoch>0&&(grantSent<3||metaFrame%10===0)){
       m={i:29,value:(grantEpoch<<1)|Number(grant)};grantSent++;
     }
-    if(powersOut&&performance.now()<powersOut.until&&(role==="host"||leased)&&powersOut.frames++%4===0&&(!m||m.i===26&&x.health>0)){
-      m={i:31,value:powersOut.value};
+    // If another command took this slot, retry on the next free poll;
+    // otherwise a simultaneous admin event can mask every power repeat.
+    if(powersOut&&performance.now()<powersOut.until&&(role==="host"||leased)&&metaFrame>=powersOut.next&&(!m||m.i===26&&x.health>0)){
+      m={i:31,value:powersOut.value};powersOut.next=metaFrame+4;
     }
+    if(!m||m.i===26&&x.health===0&&metaFrame%2===0)m=hideNote(now)??m;
     if(!m&&(siteAck||siteOut&&!siteOut.done))m=siteNote();
     if(!m&&metaFrame%5===0&&Number.isFinite(x.growth)){
       m={i:31,value:GROWTH_NOTE+Math.round(1000*bound(x.growth-1,0,2))};
@@ -487,6 +656,7 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
             remoteWeather=a.meta.weather;onWeather(remoteWeather);
           }
           onRemote(a,performance.now());
+          readHide(a,now);
           readSite(a.meta);
           if((role==="guest"||role==="host"&&grant)&&a.meta?.i===28){
             const event=adminCommand(a.meta.value);
@@ -524,7 +694,8 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   addEventListener("pagehide",()=>leave(false));
   return {create:()=>start("create"),join:v=>start("join",String(v).toUpperCase().replace(/[\s-]/g,"").replace(/^F(?=.{8}$)/,"")),
     leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,nickname:setNickname,weather:setWeather,admin:sendAdmin,powers:sendPowers,
-    grantAdmin,worldTime,markEcology,islets:sendIslets,adminAllowed:()=>role==="host"||role==="guest"&&leased,granted:()=>role==="host"?grant:leased,
+    grantAdmin,worldTime,markEcology,islets:sendIslets,hideSupported,hideRound,hideEnd,hideTag,
+    adminAllowed:()=>role==="host"||role==="guest"&&leased,granted:()=>role==="host"?grant:leased,
     pose:x=>{outbound=x;}};
 }
 
