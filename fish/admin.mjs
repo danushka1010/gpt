@@ -1,4 +1,4 @@
-import {cleanNickname} from "./net.mjs?v=37";
+import {cleanNickname} from "./net.mjs?v=38";
 
 const peerId=id=>typeof id==="string"&&/^[0-9a-f]{16}$/.test(id);
 const decimals=new Intl.NumberFormat("ru-RU");

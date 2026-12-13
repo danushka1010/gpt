@@ -1,10 +1,11 @@
 import {createPiranhaNight} from "./piranha.mjs?v=37";
 import {wildHealth,wildStrike} from "./wildlife-kit.mjs?v=36";
 import {avatarId,healthOf,strikeAck,hurtEvent,untilLocal,TRUNK_WIDTH,hitRadius,hitKey} from "./pvp.mjs?v=37";
-import {EEL,PIRANHA,piranhaSnap,STRIKE_TIME,RELEASE_AT,SWALLOW_TIME,strokeReach,preyRadius,strikeGape,swallowGape,throatPose,easeFeed} from "./feed-animation.mjs?v=37";
-import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=32";
-import {REEF_BUILD} from "./build.mjs?v=37";
-import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=37";
+import {EEL,PIRANHA,piranhaSnap,STRIKE_TIME,RELEASE_AT,SWALLOW_TIME,strokeReach,preyRadius,strikeGape,swallowGape,throatPose,easeFeed,
+        wildContactReach,WILD_CONTACT_AGE,WILD_MEMORY_AGE,WILD_MEMORY_EDGE} from "./feed-animation.mjs?v=38";
+import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=38";
+import {REEF_BUILD} from "./build.mjs?v=38";
+import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=38";
 
 // One public ocean, independent of invite-code sessions. The service owns
 // the roster, the catch ledger and the player's stage; none are saved here.
@@ -267,7 +268,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
   const poseClock=makePoseClock(),remoteGoal={};
   let previousMotionFrame=null;
   const lipTarget=v(),preyAxis=v(),hunterAxis=v(),bone=v(),curl=new T.Quaternion(),angles=new T.Euler(0,0,0,"YXZ");
-  const lipPoint=v(),combatDirection=v(),hunterLip=v();
+  const lipPoint=v(),combatDirection=v(),hunterLip=v(),biteFacing=v(),biteLine=v();
   const collections=[prey,players];
   const world=new T.Group();
   world.name="Эволюция · общий океан";scene.add(world);
@@ -290,11 +291,17 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }
     entry.label?.remove();
   }
-  function removeAll(){
-    for(const group of [players,prey]){
+  function removeAll(holdPeers=false){
+    for(const group of holdPeers?[prey]:[players,prey]){
       group.forEach(e=>retire(e,false));group.clear();
     }
-    for(const entry of caught)retire(entry,false);
+    for(const entry of caught){
+      if(holdPeers&&!entry.npc&&players.get(entry.id)===entry){
+        entry.actor.showUntilMouth?.();
+        entry.inMeal=false;entry.hunter=null;entry.result=null;
+        entry.hiddenByMeal=entry.hp===0;
+      }else retire(entry,false);
+    }
     for(const entry of fallen)retire(entry,false);
     fallen.length=0;wildQueue.clear();
     for(const pool of schools){for(const e of pool)retire(e,false);pool.length=0;}
@@ -400,13 +407,18 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     e.id=r.id;e.at.set(r.x,r.y,r.z);e.velocity.setScalar(0);
     e.stamp=stamp;e.scale=r.scale;e.speed=e.turn=0;e.yaw=yaw;e.pitch=pitch;
     e.interval=.25;e.startle=0;e.checkAt=-Infinity;e.biteAge=2;e.gain=0;
-    e.hurtKey=null;e.hp=e.maxHp=null;e.wildClock=0;
-    if(!npc)e.motion=new EvolutionTrack(r,stamp,yaw,pitch,poseClock);
+    e.hurtKey=null;e.hp=e.maxHp=null;e.wildClock=0;e.orbitAt=e.serverAt=0;
+    if(!npc){
+      e.motion=new EvolutionTrack(r,stamp,yaw,pitch,poseClock);
+      e.missingAt=null;e.graceStamp=r.graceUntil??0;
+    }
     root.position.copy(e.at);root.rotation.set(-pitch,yaw,0,"YXZ");
     root.scale.setScalar(e.base*r.scale);world.add(root);
     return e;
   }
   function syncWild(entry,row){
+    entry.serverAt=visiting.serverNow;
+    if(!entry.orbitAt)entry.orbitAt=entry.serverAt;
     const hp=wildHealth(row);
     entry.hp=hp;entry.maxHp=hp==null?null:row.maxHp;
     entry.value=Number.isSafeInteger(row.value)&&row.value>0?row.value:6;
@@ -454,8 +466,15 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(dx*dx+dy*dy+dz*dz>range*range)continue;
       alive.set(r.id,r);
     }
-    // Return vanished slots BEFORE renting for the new snapshot.
+    // Return vanished prey before renting more. A swimmer can straddle the
+    // interest edge on successive replies, or be missing for one slow poll.
+    // Keep that actor at its held pose briefly, but remove its combat target.
     for(const [id,e] of group)if(!alive.has(id)){
+      if(!npc&&!e.inMeal&&e.hp!==0){
+        e.missingAt??=stamp;
+        e.clear=false;
+        if(stamp-e.missingAt<2350)continue;
+      }
       if(e.inMeal){e.left=true;e.label?.remove();}
       else retire(e);
       group.delete(id);
@@ -482,13 +501,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
           else cancelWarm(entry);
         }
         if(!npc){
-          const warped=entry.motion.push(r,stamp,yaw,pitch,poseClock);
-          if(warped){
-            entry.actor.root.position.set(warped.x,warped.y,warped.z);
-            entry.actor.root.rotation.y=warped.yaw;
-            entry.actor.root.rotation.x=-warped.pitch;
-            entry.speed=entry.turn=0;
-          }
+          entry.motion.push(r,stamp,yaw,pitch,poseClock);
         }else{
           const interval=clamp((stamp-entry.stamp)*.001,.04,3);
           delta.set(r.x,r.y,r.z).sub(entry.at);
@@ -507,6 +520,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
         entry.yaw=yaw;entry.pitch=pitch;entry.scale=r.scale;
       }
       if(!npc)display.updateTag(entry,r);
+      if(!npc)entry.missingAt=null;
       if(!npc)entry.role=r.role==="admin"?"admin":"player";
       if(!npc)syncFighter(entry,r,stamp);
       else syncWild(entry,r);
@@ -546,7 +560,11 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       const age=Math.max(0,(stamp-entry.stamp)*.001);
       const predict=Math.min(age+.035,clamp(entry.interval*.88,.12,.31));
       targetPos.copy(at).addScaledVector(velocity,predict);
-      r.position.lerp(targetPos,damp(16,dt));
+      const blend=damp(16,dt);
+      r.position.lerp(targetPos,blend);
+      // Keep the authoritative sample time associated with the interpolated
+      // visual pose. Do not send a client-reported prey coordinate.
+      if(REEF_BUILD>=38&&entry.serverAt)entry.orbitAt=mix(entry.orbitAt,entry.serverAt+1000*predict,blend);
     }else{
       const goal=entry.motion.sample(stamp,poseClock,remoteGoal);
       entry.motion.follow(r.position,goal,motionDt,peerBlend);
@@ -583,7 +601,12 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const hp=healthOf(row),prior=e.hp;
     e.hp=hp;e.maxHp=hp==null?null:row.maxHp;
     e.safeUntil=untilLocal(row.graceUntil,visiting.serverNow,stamp);
-    if(hp>0&&prior===0){
+    const grace=Number.isSafeInteger(row.graceUntil)?row.graceUntil:0;
+    // Under packet loss the dead snapshot itself may be missed. A brand new
+    // server-issued grace window at the known lagoon still reveals respawn.
+    const born=grace>e.graceStamp&&Math.hypot(row.x,row.y+4.6,row.z+18)<3;
+    e.graceStamp=Math.max(e.graceStamp??0,grace);
+    if(hp>0&&(prior===0||born)){
       e.motion=new EvolutionTrack(row,stamp,e.yaw,e.pitch,poseClock);
       if(e.inMeal){
         const i=caught.indexOf(e);if(i>=0)caught.splice(i,1);
@@ -645,6 +668,17 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     run.attack=null;
     if(notify&&!run.paused)ui.actionFeedback(why,880);
   }
+  function wildLine(r,point){
+    if(r&&biteFacing.set(0,0,1).applyQuaternion(r.quaternion)
+      .dot(biteLine.copy(point).sub(r.position))<=0)return false;
+    return openWater((mouth.x+point.x)*.5,(mouth.y+point.y)*.5,(mouth.z+point.z)*.5,.006,.012)&&
+      (!clearPulse||clearPulse(mouth,point));
+  }
+  const assisted=e=>REEF_BUILD>=38&&e.npc;
+  function contactTime(e,stamp){
+    if(!assisted(e)||!Number.isFinite(e.orbitAt)||!e.orbitAt)return undefined;
+    return Math.round(Math.min(e.orbitAt,poseClock.epoch(stamp)??e.orbitAt));
+  }
   function strikeStep(dt){
     const run=visiting?.paused?null:visiting;
     const a=run?.attack;
@@ -664,9 +698,10 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     readMouth(mouth);
     const d=mouth.distanceTo(strikePoint(e));
     const preyLength=targetLength(e);
-    const reach=e.npc&&preyLength<=1.1?preyRadius(preyLength,a.body):hitRadius(preyLength,a.body);
+    const baseReach=e.npc&&preyLength<=1.1?preyRadius(preyLength,a.body):hitRadius(preyLength,a.body);
+    const wild=assisted(e),reach=wild?wildContactReach(baseReach,preyLength,a.body):baseReach;
     const strikeTime=a.species===PIRANHA?.357:STRIKE_TIME;
-    if(d>reach*.62&&a.age<=strikeTime){
+    if(d>reach*(wild?.76:.62)&&a.age<=strikeTime){
       // Finish the short closing stroke even at the visual edge of the
       // jaw; don't stop at a larger broad-phase detection radius.
       const rhythm=easeFeed(0,.075,a.age)*(1-easeFeed(a.species===PIRANHA?.268:.345,strikeTime,a.age));
@@ -675,15 +710,21 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       strikePoint(e);
     }
     const r=readActor?.()?.root;
-    if(mouth.distanceToSquared(lipTarget)<=reach*reach&&a.age>.057&&
-       (!r||hunterAxis.set(0,0,1).applyQuaternion(r.quaternion).dot(bone.copy(lipTarget).sub(r.position))>0)&&
-       // A thin line between lips and prey, not a second collision hull.
-       openWater((mouth.x+lipTarget.x)*.5,(mouth.y+lipTarget.y)*.5,(mouth.z+lipTarget.z)*.5,.006,.012)&&
-       (a.species!==PIRANHA||!clearPulse||clearPulse(mouth,lipTarget))){
+    const centerGap=mouth.distanceToSquared(lipTarget);
+    const witness=wild&&a.witness&&a.age<=WILD_MEMORY_AGE&&centerGap<=(reach+WILD_MEMORY_EDGE)**2;
+    if(a.age>(wild?WILD_CONTACT_AGE:.057)&&(centerGap<=reach*reach||witness)&&
+       (wild?wildLine(r,lipTarget)&&(!witness||centerGap<=reach*reach||wildLine(r,a.witness)):
+        (!r||hunterAxis.set(0,0,1).applyQuaternion(r.quaternion).dot(bone.copy(lipTarget).sub(r.position))>0)&&
+        // A thin line between lips and prey, not a second collision hull.
+        openWater((mouth.x+lipTarget.x)*.5,(mouth.y+lipTarget.y)*.5,(mouth.z+lipTarget.z)*.5,.006,.012)&&
+        (a.species!==PIRANHA||!clearPulse||clearPulse(mouth,lipTarget)))){
       beginGrip(e,lipTarget);e.hunterLength=a.body;a.held=true;a.heldAge=0;
-      const stamp=now();run.readyAt=stamp+580;run.queued={id:e.id,time:stamp,peer:!e.npc};
+      const stamp=now();run.readyAt=stamp+580;
+      run.queued={id:e.id,time:stamp,peer:!e.npc,strikeAt:witness?a.witnessAt??contactTime(e,stamp):contactTime(e,stamp)};
       schedule(run,0);
-    }else if(a.age>=strikeTime){rejectStrike(run,e.npc?"Добыча увернулась. Подплыви ближе":"Не достал до рыбы");}
+    }else if(a.age>=strikeTime){
+      rejectStrike(run,e.npc?(wild?"Не достал до добычи":"Добыча увернулась. Подплыви ближе"):"Не достал до рыбы");
+    }
   }
   function capture(entry,gain){
     const run=visiting,a=run.attack;
@@ -858,11 +899,12 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       // Deliberately aim at a player: a nearby friend outside the reticle
       // cone is never auto-picked in place of the shoal.
       if(!npc&&front<(distance<.5?.68:.83))continue;
+      const wild=assisted(entry);
       const limit=eel||!onStrikeStep?run.me.reach:
-        Math.min(run.me.reach,nose+strokeReach(body,run.me.species)+.26*targetLength(entry)+.048);
-      const inReach=distance<=limit&&(eel||front>-.06);
+        Math.min(run.me.reach,nose+strokeReach(body,run.me.species)+.26*targetLength(entry)+(wild?.115:.048));
+      const inReach=distance<=limit&&(eel||front>(wild?.13:-.06));
       if(!npc&&!inReach)continue;
-      if(eel&&inReach&&clearPulse){
+      if((eel||wild)&&inReach&&clearPulse){
         // Re-use very recent, stationary line-of-sight probes for the guide;
         // gameplay always re-checks the exact path on the actual keypress.
         const end=entry.actor.root.position;
@@ -977,9 +1019,9 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
   function frame(dt,time){
     if(!visiting)return;
     const stamp=now();
-    // Network motion follows elapsed presentation time, not the engine's
-    // 89ms physics cap. Catch-up after a stall is still spatially limited.
-    const motionDt=previousMotionFrame===null?dt:clamp((stamp-previousMotionFrame)*.001,.001,.19);
+    // Remote time still follows the server. Limit the visual step after a
+    // stalled renderer; it does not borrow motion from frames never drawn.
+    const motionDt=clamp(previousMotionFrame===null?dt:(stamp-previousMotionFrame)*.001,.001,.068);
     previousMotionFrame=stamp;
     nightPacks.update(dt,time,camera.position);
     const peerBlend=damp(11,motionDt);
@@ -1004,7 +1046,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(old){
         // Reconnects are replacement snapshots, not another level-up.
         const previous=run.change&&!run.change.swapped?run.change.from:old.species;
-        removeAll();
+        removeAll(true);
         if(previous!==me.species)onStage?.(me,takeWarm(run,me.species));
         else cancelWarm(run);
       }
@@ -1034,7 +1076,8 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     else if(action==="bite"&&Number.isFinite(result.gain)&&result.gain>0){
       const eaten=prey.get(result.ate);
       capture(eaten,result.gain);
-    }else if(action==="bite")rejectStrike(run,run.attack&&!run.attack.target.npc?"Игрок ушёл из-под укуса":"Добыча ускользнула");
+    }else if(action==="bite")rejectStrike(run,run.attack&&!run.attack.target.npc?"Игрок ушёл из-под укуса":
+      REEF_BUILD>=38?"Укус не подтверждён":"Добыча ускользнула");
     if(action==="join")warmNext(run);
     else if(old&&me.species!==old.species&&onStage){
       flow.end(run.change);
@@ -1064,7 +1107,16 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     if(action!=="join"){
       const {x,y,z,yaw,pitch,speed}=pose;
       Object.assign(payload,{x,y,z,yaw:unit(yaw),pitch,speed:run.paused?0:speed,visit:run.visit,seq:++run.seq});
-      if(action==="bite")payload[queued.peer?"target":"preyId"]=queued.id;
+      if(action==="bite"){
+        payload[queued.peer?"target":"preyId"]=queued.id;
+        if(!queued.peer&&Number.isSafeInteger(queued.strikeAt)){
+          // The last tick may finish during this bite. Carry the temporal
+          // hint, but don't send an arbitrarily stale display sample from
+          // behind the already bounded relay rewind window.
+          const sentEpoch=poseClock.epoch(stamp);
+          payload.strikeAt=Math.round(sentEpoch===null?queued.strikeAt:clamp(queued.strikeAt,sentEpoch-280,sentEpoch));
+        }
+      }
     }
     const ctrl=run.inFlight=new AbortController();
     run.claiming=action==="bite";
@@ -1144,15 +1196,23 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(run.me.species===PIRANHA){run.snapAt=stamp;run.readyAt=stamp+500;return true;}
       return;
     }
-    if(target.npc)target.startle=.32;
+    if(target.npc&&!assisted(target))target.startle=.32;
     if(run.me.species===EEL||!onStrikeStep){
       run.readyAt=stamp+(run.me.species===EEL?2800:580);
-      run.queued={id:target.id,time:stamp,peer:!target.npc};
+      run.queued={id:target.id,time:stamp,peer:!target.npc,strikeAt:contactTime(target,stamp)};
       schedule(run,0);
       if(run.me.species===EEL)return target.actor.root.position.clone();
     }else{
       const body=strikeLength(run);
-      run.attack={target,age:0,travel:0,held:false,body,species:run.me.species,limit:strokeReach(body,run.me.species)};
+      const a=run.attack={target,age:0,travel:0,held:false,body,species:run.me.species,limit:strokeReach(body,run.me.species)};
+      if(assisted(target)){
+        readMouth(mouth);
+        const L=targetLength(target),reach=wildContactReach(L<=1.1?preyRadius(L,body):hitRadius(L,body),L,body);
+        const point=strikePoint(target);
+        if(mouth.distanceToSquared(point)<=reach*reach&&wildLine(readActor?.()?.root,point)){
+          a.witness=point.clone();a.witnessAt=contactTime(target,stamp);
+        }
+      }
       run.releaseAge=0;
     }
     return true;

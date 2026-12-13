@@ -1,4 +1,4 @@
-import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=37";
+import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=38";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
 
 // Hand-drawn profile plates follow the mesh order in fish.mjs.
@@ -137,10 +137,18 @@ export function createUI(callbacks={}) {
     rewardTimer=setTimeout(clearXpReward,1560);
   }
   function actionFeedback(text,duration=450,hurt=false){
-    setText("actionFeed",text);
-    const marker=$("reefReticle");marker.dataset.flash=hurt?"hurt":"hit";
+    const card=$("actionFeed"),marker=$("reefReticle"),hint=$("actionFeedHint");
     clearTimeout(actionTimer);
-    actionTimer=setTimeout(()=>{delete marker.dataset.flash;setText("actionFeed","");},duration);
+    const dismiss=()=>{card.hidden=true;delete marker.dataset.flash;setText("actionFeedText","");hint.hidden=true;setText("actionFeedHint","");};
+    if(!text){dismiss();return;}
+    const miss=/Подплыви ближе|не достал|Добыча (увернулась|ускользнула)|Игрок уш[ёе]л/i.test(text);
+    const guidance=miss&&/^Добыча (увернулась|ускользнула)/i.test(text);
+    setText("actionFeedText",guidance?"Добыча ускользнула":text);
+    hint.hidden=!guidance;
+    if(guidance)setText("actionFeedHint","Подплыви ближе");
+    card.dataset.kind=hurt?"hurt":miss?"miss":"hit";card.hidden=false;
+    if(miss)delete marker.dataset.flash;else marker.dataset.flash=hurt?"hurt":"hit";
+    actionTimer=setTimeout(dismiss,duration);
   }
   $("stirBtn").onclick=()=>callbacks.onStir?.();
   $("biteBtn").onclick=()=>callbacks.onBite?.();
@@ -570,7 +578,7 @@ export function createUI(callbacks={}) {
   }
   function setView(mode){
     if(mode===view) return;
-    if(mode!=="play")clearXpReward();
+    if(mode!=="play"){clearXpReward();actionFeedback("");}
     if(help.open) help.close();
     if(profileDialog.open)profileDialog.close();
     if(weatherDialog.open)weatherDialog.close();

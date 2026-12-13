@@ -521,7 +521,21 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 #reefReticle[data-flash]{width:15px;height:15px;border:2px solid #f2df9d}
 #reefReticle[data-flash=hurt]{border-color:#ffc099}
 #reefActionHint{position:absolute;bottom:var(--hud-v);left:50%;translate:-50% 0;color:#fff4d6;font-size:clamp(11px,1.2vw,14px);padding:4px 10px;white-space:nowrap;background:#06252f71;border-radius:20px;border:1px solid #ccf1ed24}
-#actionFeed{position:absolute;top:54.5%;left:50%;translate:-50% 0;color:#ffebbd;font-weight:650;font-size:14px;text-shadow:0 1px 7px #001b2d}
+#actionFeed{position:absolute;left:50%;bottom:calc(var(--hud-v) + 52px);translate:-50% 0;z-index:2;
+  max-width:min(88vw,340px);padding:6px 12px 6px 7px;display:flex;align-items:center;gap:9px;
+  border:1px solid #88d4c860;border-radius:13px;background:linear-gradient(116deg,#0e3945f2,#052531ed);
+  color:#eafbf6;box-shadow:0 6px 16px #001a2e64;font:650 13px/1.23 system-ui,sans-serif;pointer-events:none}
+#actionFeed[hidden],#actionFeedHint[hidden]{display:none}
+#actionFeed .action-symbol{box-sizing:content-box;width:15px;height:15px;padding:5px;flex:none;border-radius:8px;color:#a7edd6;background:#7deac31d}
+#actionFeed .action-target{display:none}
+#actionFeed[data-kind=miss] .action-target{display:inline}
+#actionFeed[data-kind=miss] .action-hit{display:none}
+#actionFeed[data-kind=miss] .action-symbol{color:#e8c991;background:#eec4851c}
+#actionFeed[data-kind=hurt]{border-color:#ef997e7d}
+#actionFeed[data-kind=hurt] .action-symbol{color:#ffc3af;background:#ff997a1c}
+#actionFeedHint{display:block;margin-top:2px;color:#bfd9dd;font:500 11px/1.15 system-ui,sans-serif}
+@media(pointer:coarse){#actionFeed{bottom:clamp(118px,23vh,185px);max-width:min(76vw,300px);padding:5px 9px 5px 6px}}
+@media(max-height:450px) and (pointer:fine){#actionFeed{bottom:calc(var(--hud-v) + 68px)}}
 .float-actions{position:absolute;right:max(24px,env(safe-area-inset-right));bottom:calc(var(--space) + (var(--key) * 2) + 22px);display:flex;gap:11px;pointer-events:none}
 .float-actions button{pointer-events:auto;touch-action:none;display:grid;place-items:center;width:var(--key);height:var(--key);border-radius:50%;background:#06232d96;border:1px solid #ddfff671;color:#eaf3ec}
 .float-actions button.ready{border-color:#ffe2a8;color:#ffe2a8}

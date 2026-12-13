@@ -116,7 +116,7 @@ function streamline(T){
 
 // Body lengths are authoritative in evolution.mjs; these are only the optical
 // radii of the displaced water. Rays need a wider bow wave, eels a narrow one.
-const radii=[.24,.235,.255,.298,.118,.117,.216,.24,.139,.135,.163,.087];
+const radii=[.24,.235,.255,.298,.118,.117,.216,.24,.139,.135,.163,.087,.214];
 export function makeGrowthFlow(T,world,scene,renderer,camera){
   const geometry=streamline(T),slots=[];
   const motion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? .22 : 1;

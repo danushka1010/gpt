@@ -7,7 +7,7 @@
 <meta name="description" content="Расти от кузовка до китовой акулы в общем океане. Исследуй риф в одиночку или пригласи друга по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=37">
+<link rel="stylesheet" href="./style.css?v=38">
 <link rel="stylesheet" href="./profile.css?v=34">
 <link rel="stylesheet" href="./exit-countdown.css?v=33">
 </head>
@@ -235,7 +235,13 @@
     </div>
     <div id="reefReticle" aria-hidden="true"></div>
     <div id="reefActionHint" class="pointer" aria-live="off"></div>
-    <div id="actionFeed" aria-live="off"></div>
+    <div id="actionFeed" aria-live="off" hidden>
+      <svg class="action-symbol" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path class="action-target" d="M10 2.6v2.1m0 10.6v2.1M2.6 10h2.1m10.6 0h2.1"/><circle class="action-target" cx="10" cy="10" r="4.7"/>
+        <path class="action-hit" d="M11.1 2.8 4.7 11h4.2l-.3 6.2 6.7-9H11.1V2.8Z"/>
+      </svg>
+      <div><span id="actionFeedText"></span><small id="actionFeedHint" hidden></small></div>
+    </div>
     <div class="gauges">
       <span title="Глубина"><svg class="icon"><use href="#depthIcon"/></svg><b id="depth">0,0</b> м</span>
       <span title="Скорость"><svg class="icon"><use href="#speedIcon"/></svg><b id="speed">0,0</b> м/с</span>
@@ -542,7 +548,7 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./update.mjs?v=37"></script>
-<script type="module" src="./main.mjs?v=37"></script>
+<script type="module" src="./update.mjs?v=38"></script>
+<script type="module" src="./main.mjs?v=38"></script>
 </body>
 </html>

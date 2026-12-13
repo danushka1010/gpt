@@ -3,10 +3,10 @@ import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=37";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=37";
-import {createUI} from "./ui.mjs?v=37";
-import {createReefProfile} from "./profile.mjs?v=37";
-import {makeEvolution} from "./evolution.mjs?v=37";
-import {makePublicMod} from "./admin.mjs?v=37";
+import {createUI} from "./ui.mjs?v=38";
+import {createReefProfile} from "./profile.mjs?v=38";
+import {makeEvolution} from "./evolution.mjs?v=38";
+import {makePublicMod} from "./admin.mjs?v=38";
 import {installOptics} from "./optics.mjs?v=34";
 import {makePublicDayCycle} from "./daynight.mjs?v=34";
 import {makeSplashes} from "./splash.mjs?v=13";
@@ -19,7 +19,7 @@ import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
 import {HIDE_HP,maxHealthFor,healthFraction,wireHealth,transferHealth} from "./health.mjs?v=37";
 import {makeContacts} from "./contact.mjs?v=37";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=37";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=38";
 import {makeExitCountdown} from "./exit-countdown.mjs?v=33";
 
 const T=globalThis.THREE;
@@ -479,7 +479,7 @@ async function setup(){
     localSignal.position.copy(a.position).lerp(z.position,f);localSignal.velocity.copy(a.velocity).lerp(z.velocity,f);
     localSignal.heading=turn(a.heading,z.heading,f);
     const remote=timeline.display;
-    let remoteActive=Boolean(remote&&remotePose?.active&&peerHealth>0&&performance.now()-timeline.lastArrival<4500);
+    let remoteActive=Boolean(remote?.fresh&&remotePose?.active&&peerHealth>0);
     if(remoteActive){
       remoteSignal.position.fromArray(remote.p);remoteSignal.heading=remote.yaw;
       remoteSignal.velocity.set(remote.vx,remote.vy,remote.vz).clampLength(0,20);
@@ -589,7 +589,7 @@ async function setup(){
     const consider=(h,s)=>{
       if(h&&(!chosen||h.score<chosen.hit.score))chosen={hit:h,state:s};
     };
-    if(inRoom&&other?.root.visible&&peerHealth>0&&other.root.position.y<level(other.root.position.x,other.root.position.z)+.13){
+    if(inRoom&&other?.root.visible&&timeline.display?.fresh&&peerHealth>0&&other.root.position.y<level(other.root.position.x,other.root.position.z)+.13){
       consider(skin.cast(origin,forward,reach,other,width),{actor:other,type:otherSpecies,peer:true});
     }
     for(const s of preySet){
@@ -2477,7 +2477,7 @@ async function setup(){
         trail.push({p:p.clone(),t:tick});historyAt=tick;if(trail.length>9)trail.shift();
       }
       const substeps=living&&!liftHeld&&!hideLocked?Math.ceil(dt*58*(.65+.35*swimPower)):0;
-      if(living)contacts.begin(p,preySet,inRoom&&roomLive&&peerHealth>0?other?.root:null,otherSpecies,nearShoal,shoalSlots,eaten);
+      if(living)contacts.begin(p,preySet,inRoom&&roomLive&&timeline.display?.fresh&&peerHealth>0?other?.root:null,otherSpecies,nearShoal,shoalSlots,eaten);
       for(let i=1;i<=substeps;i++)positionActor(dt/substeps,tick-dt*(1-i/substeps));
       if(inEvolution&&living)evolution.strikeStep(dt);
     }
@@ -2517,7 +2517,7 @@ async function setup(){
     else{animateProps(oceanTime,dt);updatePrey(dt);}
     if(mode==="play"&&health>0){
       contacts.pose(options.fish,heading,pitch,roll,mutant);
-      contacts.finish(dt,other?.root);
+      contacts.finish(dt,timeline.display?.fresh?other?.root:null);
 
     }
     splashes.update(dt,oceanTime,camera);sand.update(dt,tick,camera);bites.update(dt,tick);electric.update(tick);

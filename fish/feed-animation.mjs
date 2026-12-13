@@ -16,6 +16,12 @@ export function easeFeed(a,b,x){
 export const strokeReach=(length,species)=>species===PIRANHA?clampFeed(.62*length+.076,.24,.82):clampFeed(.94*length+.155,.26,1.18);
 export const preyRadius=(length,huntLength)=>clampFeed(.24*length+.034*huntLength+.026,.055,.253);
 
+// Local mouth envelope only; the swimming budget and server range are
+// unchanged. A narrow transient edge prevents frame-alias misses on small
+// fish without grabbing targets behind the avatar or outside arm's reach.
+export const wildContactReach=(radius,prey,hunter)=>radius+clampFeed(.10+.075*prey+.037*hunter,.125,.255);
+export const WILD_CONTACT_AGE=.048,WILD_MEMORY_AGE=.131,WILD_MEMORY_EDGE=.091;
+
 export function strikeGape(age,contactAge,species){
   if(species===PIRANHA)return contactAge===undefined?.96*easeFeed(.012,.077,age):.91-.72*easeFeed(0,.087,contactAge);
   // Open on approach. Hold the prey in the jaw while the server confirms

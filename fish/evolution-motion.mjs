@@ -68,6 +68,7 @@ export class EvolutionTrack {
       row.x===a.rawX&&row.y===a.rawY&&row.z===a.rawZ&&yaw===a.yaw&&pitch===a.pitch))return null;
     const b={x:row.x,y:row.y,z:row.z,rawX:row.x,rawY:row.y,rawZ:row.z,t,yaw,pitch};
     let warp=false;
+    const late=stamp-this.lastReceive;
     this.lastReceive=stamp;
     this.species=row.species;
     if(a){
@@ -87,11 +88,17 @@ export class EvolutionTrack {
         const angle=curve*dt*.5,c=Math.cos(angle),s=Math.sin(angle),old=vx;
         vx=old*c+vz*s;vz=vz*c-old*s;
       }
-      // A distinct server-side respawn is an immediate discontinuity. An
-      // ordinary late snapshot, even seconds late, shouldn't be one.
+      // An implausible chord is not a valid predicted velocity. The actor
+      // still follows; only the authoritative health stream says respawn.
       if(raw*dt>Math.max(22,9+dt*(1.9*body+14))){
         this.frames.length=0;
         this.vx=this.vy=this.vz=this.vYaw=this.vPitch=this.curve=0;warp=true;
+      }else if(span>1250||late>1525){
+        // Don't invent a velocity from a straight chord across seconds of
+        // unknown steering. Keep the displayed position; the next couple of
+        // packets restore directional prediction.
+        this.frames.length=0;
+        this.vx=this.vy=this.vz=this.vYaw=this.vPitch=this.curve=0;
       }else{
         this.sampleGap=span;
         this.cadence=lerp(this.cadence,clamp(span,130,520),.26);
@@ -156,7 +163,7 @@ export class EvolutionTrack {
     const xx=target.x-position.x,yy=target.y-position.y,zz=target.z-position.z;
     const square=xx*xx+yy*yy+zz*zz;
     const speed=speedLimit[this.species]??16;
-    const limit=(speed*1.16+2.7)*dt;
+    const limit=(speed*1.16+2.7)*Math.min(dt,.068);
     const f=square*weight*weight>limit*limit?limit/Math.sqrt(square):weight;
     position.set(position.x+xx*f,position.y+yy*f,position.z+zz*f);
   }

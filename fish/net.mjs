@@ -1,4 +1,4 @@
-import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=37";
+import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=38";
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
 const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/room";
 const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, MAKO_TAG=0xf00000, WHALE_TAG=0xc00000, SAIL_TAG=0xb00000, ACTION_MASK=15;
@@ -151,7 +151,7 @@ export class SwimmerTimeline {
   reset(){
     this.samples=[];this.lastTick=-1;this.lastArrival=0;this.stream=0;this.offset=0;
     this.delay=118;this.cadence=155;this.jitter=0;this.lastDraw=null;this.playhead=NaN;
-    this.display=null;this.duplicates=0;
+    this.display=null;this.duplicates=0;this.recoverAt=-Infinity;
   }
   push(s,at){
     if(!s||!Number.isFinite(at)||!Number.isInteger(s.tick)||s.tick<0||s.tick>=WRAP||
@@ -160,10 +160,13 @@ export class SwimmerTimeline {
     let last=this.samples.at(-1);
     const delta=this.lastTick<0?0:((s.tick-this.lastTick+WRAP/2+WRAP)%WRAP)-WRAP/2;
     if(last&&delta<=0){this.duplicates++;return false;}
-    // An inactive avatar, or one already invisible for a long timeout, has
-    // no continuous trajectory to catch up to. Re-enter cleanly at its pose.
-    if(last&&(s.active&&!last.active||delta>12000||at-this.lastArrival>4800)){
+    // A new spawn is deliberate. A silent relay is not. Hold the last
+    // displayed position while getting a fresh clock after a long outage.
+    if(last&&s.active&&!last.active){
       this.reset();last=null;
+    }else if(last&&(at-this.lastArrival>1050||delta>1800)){
+      this.samples.length=0;this.playhead=NaN;
+      this.recoverAt=at;last=null;
     }
     if(!last){this.stream=0;this.offset=at;}
     else{
@@ -195,10 +198,14 @@ export class SwimmerTimeline {
   sample(now,dt){
     const b=this.samples,latest=b.at(-1);
     if(!latest)return null;
-    if(!latest.active)return {...latest,visible:false};
+    if(!latest.active){
+      if(this.display){this.display.fresh=false;this.display.visible=false;}
+      return {...latest,visible:false};
+    }
     const q=this.display??={p:b[0].p.slice(),yaw:b[0].yaw,pitch:b[0].pitch,speed:0,vx:0,vy:0,vz:0,turn:0};
     const elapsedDraw=this.lastDraw===null?1000*dt:now-this.lastDraw;
-    const ms=bound(elapsedDraw,.1,250),seconds=ms*.001;
+    const ms=bound(elapsedDraw,.1,380),seconds=bound(elapsedDraw,.1,68)*.001;
+    if(elapsedDraw>190)this.recoverAt=now;
     this.lastDraw=now;
     const sourceNow=now-this.offset,want=sourceNow-this.delay;
     if(!Number.isFinite(this.playhead))this.playhead=want;
@@ -267,7 +274,12 @@ export class SwimmerTimeline {
       }
     }
     const d=Math.hypot(dx,dy,dz),smoothing=1-Math.exp(-seconds*(19+Math.min(10,this.jitter*.19)));
-    const correction=bound((d-pace*.115)*1.74,0,7.1),share=Math.min(smoothing,(pace+correction)*seconds/(d||1));
+    // Real time advances the stream; it cannot buy a large on-screen step
+    // on the very first frame after a stalled renderer or relay.
+    const recover=bound((now-this.recoverAt)/230,0,1);
+    const qrate=.49+.51*recover;
+    const correction=bound((d-pace*.115)*1.74,0,7.1);
+    const share=Math.min(smoothing,(pace+correction)*qrate*seconds/(d||1));
     q.p[0]+=dx*share;q.p[1]+=dy*share;q.p[2]+=dz*share;
     const stepX=dx*share/seconds,stepY=dy*share/seconds,stepZ=dz*share/seconds;
     const deriv=1-Math.exp(-seconds*13);
@@ -276,7 +288,7 @@ export class SwimmerTimeline {
     q.yaw+=yawStep;q.turn=mix(q.turn,yawStep/seconds,deriv);
     q.pitch+=bound((pitch-q.pitch)*smoothing,-maxTurn*.8,maxTurn*.8);
     q.speed=mix(q.speed,speed,smoothing);
-    q.species=latest.species;q.visible=now-this.lastArrival<4800;
+    q.species=latest.species;q.fresh=now-this.lastArrival<1700;q.visible=now-this.lastArrival<7600;
     while(b.length>4&&b[2].t<draw-480)b.shift();
     return q;
   }
