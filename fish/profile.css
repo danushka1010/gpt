@@ -428,3 +428,14 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
   font-size:11px; line-height:1.18; font-weight:640; overflow-wrap:anywhere;
 }
 #leaderRows .leader-profile-tag[data-title=fisher] { color:#f3dc9b; border-color:#f3dc9b6b; background:#e7c5761a; }
+
+#accountCombat{
+  margin:0 0 12px;padding:12px 13px;border:1px solid #a5dbd33b;border-radius:12px;
+  background:linear-gradient(115deg,#14404b,#092c39);
+}
+#accountCombat h3{font-size:13px;line-height:1.2;font-weight:650;color:#e8fbf7;margin:0 0 9px}
+#accountCombat dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:0}
+#accountCombat dl>div{min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:4px}
+#accountCombat dl>div+div{border-inline-start:1px solid #a5dbd333;padding-inline-start:10px}
+#accountCombat dt{font-size:11px;color:#bad6d9;line-height:1.2}
+#accountCombat dd{font-size:clamp(18px,4vw,24px);font-weight:640;line-height:1.1;color:#f7e1a6;font-variant-numeric:tabular-nums;margin:0}

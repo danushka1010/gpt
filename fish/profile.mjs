@@ -15,6 +15,7 @@ const usablePassword = (value, minimum) => {
   const n = [...value].length;
   return n >= minimum && n <= 128 && Boolean(value.trim());
 };
+const validKillCount=n=>Number.isSafeInteger(n)&&n>=0;
 const integer = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
 const TITLE_LABELS = Object.freeze({ creator:"Создатель", admin:"Админ", developer:"Разработчик", player:"Игрок", fisher:"Рыбак" });
 const FISHER_PLAY_MS = 15 * 60_000;
@@ -267,6 +268,9 @@ export function createReefProfile({
     $("accountName").textContent = user.nick;
     paintIdentity();
     $("accountTime").replaceChildren(duration(user.playMs));
+    $("accountCombat").hidden=!validKillCount(user.fishKills);
+    $("accountFishKills").textContent=validKillCount(user.fishKills)?integer.format(user.fishKills):"—";
+    $("accountPvpKills").textContent=validKillCount(user.card?.kills)?integer.format(user.card.kills):"—";
     const evo = user.evolution;
     const levelAvailable = Number.isFinite(evo?.xp) && Number.isFinite(evo?.level);
     $("ratingBlock").hidden = !levelAvailable;
@@ -316,6 +320,8 @@ export function createReefProfile({
     const playMs = Math.max(previous?.playMs || 0, next.playMs);
     user = { id: next.id, nick: next.nick, playMs,
       role, title: typeof title === "string" && canUseTitle(title,role,playMs) ? title : "" };
+    user.fishKills=validKillCount(next.fishKills)
+      ?Math.max(previous?.fishKills??0,next.fishKills):previous?.fishKills;
     user.bonusFrames=Array.isArray(next.bonusFrames)?next.bonusFrames:readIdentity?[]:previous?.bonusFrames??[];
     const before=previous?.unlockedThemes;
     user.unlockedThemes=earnedReefThemes([...(before??[]),...(Array.isArray(next.unlockedThemes)?next.unlockedThemes:[])]);
