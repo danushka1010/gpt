@@ -2,7 +2,7 @@ import {riverAt,riverDemo} from "./river.mjs?v=21";
 import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=20";
 import {makeSharkPack} from "./shark_pack.mjs?v=17";
-import {makeFisher,breaksSkiff} from "./fisher.mjs?v=21";
+import {makeFisher,breaksSkiff} from "./fisher.mjs?v=22";
 import {createUI} from "./ui.mjs?v=21";
 import {installOptics} from "./optics.mjs?v=21";
 import {makeSplashes} from "./splash.mjs?v=13";
@@ -12,7 +12,7 @@ import {makeBites} from "./bites.mjs?v=13";
 import {makePredator} from "./predator.mjs?v=17";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
-import {makeContacts} from "./contact.mjs?v=21";
+import {makeContacts} from "./contact.mjs?v=22";
 import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=21";
 
 const T=globalThis.THREE;
@@ -220,7 +220,7 @@ function splashSound(strength=1){
 }
 async function setup(){
   if(!T||!canvas)throw Error("missing 3D runtime/canvas");
-  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=21"),import("./fish.mjs?v=21")]);
+  const [{createReef},{makeFish,makeSchoolFish,prewarmFish,FISH_SPECIES,fishRigScale}]=await Promise.all([import("./reef.mjs?v=21"),import("./fish.mjs?v=22")]);
   rigScale=fishRigScale;
   for(let i=0;i<SPECIES_COUNT;i++){
     const f=rigScale(i);
