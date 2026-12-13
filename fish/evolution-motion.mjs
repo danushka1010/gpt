@@ -107,7 +107,7 @@ export class EvolutionTrack {
         this.vx=this.vy=this.vz=this.vYaw=this.vPitch=this.curve=0;
       }else{
         const occasional=span>this.cadence*1.54;
-        this.cadence=lerp(this.cadence,clamp(span,140,570),occasional ? .105 : .25);
+        this.cadence=lerp(this.cadence,clamp(span,135,570),occasional ? .105 : .25);
         this.jitter=lerp(this.jitter,clamp(Math.abs(late-span)-10,0,440),.22);
         const cap=Math.min(1,(body*1.24+2.3)/(raw||1));
         let px=this.vx,pz=this.vz,dx=px*dt,dz=pz*dt;
@@ -141,8 +141,8 @@ export class EvolutionTrack {
     const rows=this.frames,last=rows.at(-1);
     // Keep under a normal 250 ms poll, adding a small cushion on jittery
     // connections instead of injecting the measured delay into every pose.
-    const buffer=this.haveServer?clamp(26+.32*this.cadence+.32*this.poseAge+.33*this.jitter+
-      Math.max(0,clock.delay-35)*.44,92,260):88;
+    const buffer=this.haveServer?clamp(22+.26*this.cadence+.24*this.poseAge+.30*this.jitter+
+      Math.max(0,clock.delay-35)*.35,74,226):88;
     const timestamp=this.haveServer?(clock.epoch(stamp)??last.t):stamp;
     const t=this.timeline.read(stamp,timestamp-buffer);
     if(t>=last.t){
@@ -173,7 +173,12 @@ export class EvolutionTrack {
   }
   follow(position,target,dt){
     const speed=speedLimit[this.species]??16,m=this.spring;
-    m.propose(position,target,Math.min(dt,.068),18,speed*1.16+2.7);
+    const gap=Math.hypot(position.x-target.x,position.y-target.y,position.z-target.z);
+    // Catch up from a stalled frame or a late snapshot gradually. Keep
+    // the ordinary speed cap near the target and bound every correction.
+    const catchup=clamp((gap-Math.max(.55,speed*.16))*1.8,0,speed*.70+1.4);
+    const step=clamp(dt,.001,dt>.70?.22:.46);
+    m.propose(position,target,step,18,speed*1.16+2.7+catchup);
     position.set(position.x+m.dx,position.y+m.dy,position.z+m.dz);
   }
 }

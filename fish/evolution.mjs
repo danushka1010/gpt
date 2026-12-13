@@ -6,7 +6,7 @@ import {EEL,PIRANHA,piranhaSnap,STRIKE_TIME,RELEASE_AT,SWALLOW_TIME,strokeReach,
         wildContactReach,WILD_CONTACT_AGE,WILD_MEMORY_AGE,WILD_MEMORY_EDGE} from "./feed-animation.mjs?v=38";
 import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=44";
 import {REEF_BUILD} from "./build.mjs?v=44";
-import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=44";
+import {makePoseClock,EvolutionTrack} from "./evolution-motion.mjs?v=54";
 
 import {recentNpcHurt,makeNpcFxLedger} from "./npc-damage-fx.mjs?v=39";
 import {WildSwimmer,keepWildSlot,WILD_GRACE} from "./wild-swim.mjs?v=42";
@@ -1224,10 +1224,15 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     // stalled renderer; it does not borrow motion from frames never drawn.
     const elapsedDraw=previousMotionFrame===null?dt:(stamp-previousMotionFrame)*.001;
     const motionDt=clamp(elapsedDraw,.001,elapsedDraw>.13?.037:.068);
+    // People swim on the server's clock, not the viewing device's frame
+    // rate. At 7–10 fps the old frame cap made a friend's fish move at
+    // a fraction of its speed and accumulate seconds of display lag.
+    // Cap only after a genuine stall. Leave NPC and animation timing alone.
+    const peerDt=clamp(elapsedDraw,.001,elapsedDraw>.70?.22:.46);
     previousMotionFrame=stamp;
     nightPacks.update(dt,time,camera.position);
     drainWild();
-    for(const entry of players.values())animateActor(entry,dt,time,stamp,motionDt);
+    for(const entry of players.values())animateActor(entry,dt,time,stamp,peerDt);
     for(const [id,entry] of prey){
       if(entry.wildGhost&&stamp-entry.wildSeen>=WILD_GRACE&&!entry.inMeal){
         retire(entry);prey.delete(id);continue;
@@ -1361,7 +1366,10 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
         // Only one request in flight. Missed frames or a slow link cannot
         // produce a burst of old positions behind the newest one.
         const cadence=run.losses?Math.min(4200,360*2**run.losses):
-          run.rejoin||run.queued||run.puffQueued?0:run.paused||document.hidden?1650:250;
+          run.rejoin||run.queued||run.puffQueued?0:run.paused||document.hidden?1650:
+          // Match peer polling to visible swimmers. Never queue overlapping
+          // authoritative actions, and don't hammer a busy/slow endpoint.
+          players.size>0&&poseClock.rtt<225?170:250;
         schedule(run,Math.max(run.losses?350:12,cadence-(now()-stamp)));
       }
     }
