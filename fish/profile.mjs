@@ -1,4 +1,4 @@
-import { REEF_BUILD } from "./build.mjs?v=33";
+import { REEF_BUILD } from "./build.mjs?v=34";
 
 // The account service owns identity, play time and progression. The page only
 // retains an opaque session token for the current tab, never the password.
@@ -9,7 +9,15 @@ const validProfile = p => p && typeof p.nick === "string" && p.nick.length > 0 &
   typeof p.id === "string" && Number.isFinite(p.playMs) && p.playMs >= 0;
 const $ = id => document.getElementById(id);
 const integer = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
+const TITLE_LABELS = Object.freeze({ creator:"Создатель", admin:"Админ", developer:"Разработчик", player:"Игрок" });
+const canUseTitle = (title, role) => title === "" || title === "player" ||
+  (role === "admin" && Object.hasOwn(TITLE_LABELS, title));
 const errors = Object.freeze({
+  moderated: "Доступ к общему океану приостановлен на 60 секунд. XP сохранён.",
+  invalid_code: "Не удалось активировать код. Проверь, что ты скопировал его целиком.",
+  claim_used: "Код уже использован или больше не действует.",
+  invalid_title: "Такой подписи нет. Выбери одну из списка.",
+  forbidden: "Эта подпись доступна только администратору.",
   invalid_login: "Для логина нужны 3–24 символа: русские или латинские буквы, цифры, точка, дефис или подчёркивание.",
   invalid_password: "Нужен пароль длиной от 8 до 128 символов, не только из пробелов.",
   invalid_nick: "Выбери ник из 2–18 символов, не совпадающий с логином. Можно использовать буквы, цифры, пробел, точку, дефис и подчёркивание.",
@@ -106,12 +114,47 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   const dialog = $("reefAccount"), accountTab = $("accountTab"), leadersTab = $("leadersTab");
   const form = $("authForm"), login = $("accountLogin"), nick = $("accountNick"), password = $("accountPassword");
   const authStatus = $("accountStatus"), leadersStatus = $("leadersStatus");
+  const titleMenu = $("accountTitleSelect"), setTitleButton = $("saveAccountTitle");
+  const claimDetails = $("adminClaim"), claimForm = $("adminClaimForm"), claimInput = $("adminClaimCode");
+  const identityStatus = $("identityStatus");
   const tabs = [accountTab, leadersTab];
   const board = $("leadersPane"), metrics = [$("leadersXp"), $("leadersTime")];
   let token = readToken(), user = null, mode = document.body.dataset.view;
   let register = false, busy = false, restoring = false, launching = false;
   let playing = false, away = false, pulseTimer = 0, boardRequest = 0;
-  let pendingPlay = false, lastHeartbeatError = "";
+  let pendingPlay = false, lastHeartbeatError = "", identityStamp = "";
+  function identityControls() {
+    titleMenu.disabled = busy;
+    setTitleButton.disabled = busy || !user || !canUseTitle(titleMenu.value,user.role) || titleMenu.value === user.title;
+    claimInput.readOnly = busy;
+    $("adminClaimSubmit").disabled = busy;
+  }
+  function resetIdentityForm() {
+    claimInput.value = "";
+    claimInput.removeAttribute("aria-invalid");
+    claimDetails.open = false;
+    if (user) titleMenu.value = user.title;
+    message(identityStatus);
+    identityControls();
+  }
+  function paintIdentity() {
+    const isAdmin = user.role === "admin";
+    claimDetails.hidden = isAdmin;
+    $("accountRole").hidden = !isAdmin;
+    if (isAdmin) { claimInput.value = ""; claimDetails.open = false; }
+    const stamp = JSON.stringify([user.id,user.role,user.title]);
+    if (identityStamp !== stamp) {
+      identityStamp = stamp;
+      for (const option of titleMenu.options) {
+        option.disabled = option.hidden = !canUseTitle(option.value,user.role);
+      }
+      titleMenu.value = user.title;
+      const subtitle = $("accountDisplayTitle");
+      subtitle.textContent = TITLE_LABELS[user.title] ?? "";
+      subtitle.hidden = !subtitle.textContent;
+    }
+    identityControls();
+  }
 
   function clearPassword() {
     password.value = "";
@@ -148,6 +191,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     for (const input of [login, nick, password]) input.readOnly = value;
     $("enterEvolution").disabled = value || launching;
     $("evolutionBtn").disabled = value || launching;
+    identityControls();
   }
   function updateEvolution(data) {
     if (!user || !data || !Number.isFinite(data.xp)) return;
@@ -158,6 +202,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   function paintMember() {
     if (!user) return;
     $("accountName").textContent = user.nick;
+    paintIdentity();
     $("accountTime").replaceChildren(duration(user.playMs));
     const evo = user.evolution;
     const levelAvailable = Number.isFinite(evo?.xp) && Number.isFinite(evo?.level);
@@ -194,10 +239,13 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     $("accountBtn").title = label;
     if (user && dialog.open) paintMember();
   }
-  function setCurrent(next) {
+  function setCurrent(next, readIdentity = true) {
     if (!token || !validProfile(next) || (user && user.id !== next.id)) return false;
     const previous = user;
-    user = { id: next.id, nick: next.nick, playMs: Math.max(previous?.playMs || 0, next.playMs) };
+    const role = readIdentity && Object.hasOwn(next,"role") ? (next.role === "admin" ? "admin" : "") : previous?.role ?? "";
+    const title = readIdentity && Object.hasOwn(next,"title") ? next.title : previous?.title ?? "";
+    user = { id: next.id, nick: next.nick, playMs: Math.max(previous?.playMs || 0, next.playMs),
+      role, title: typeof title === "string" && canUseTitle(title,role) ? title : "" };
     if (previous?.evolution) user.evolution = previous.evolution;
     if (next.evolution) updateEvolution(next.evolution);
     paintState();
@@ -206,7 +254,8 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   }
   function clearSession() {
     const wasSignedIn = Boolean(token);
-    token = ""; user = null; restoring = false; lastHeartbeatError = "";
+    token = ""; user = null; restoring = false; lastHeartbeatError = ""; identityStamp = "";
+    resetIdentityForm();
     writeToken("");
     syncTime();
     form.reset(); setAuthType(false);
@@ -255,7 +304,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     try {
       const data = await request({ a: "heartbeat", session: key, live }, !live);
       if (key !== token) return;
-      if (!setCurrent(data.profile)) throw new Error("service");
+      if (!setCurrent(data.profile, false)) throw new Error("service");
       lastHeartbeatError = "";
     } catch (err) {
       if (key !== token) return;
@@ -277,7 +326,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     syncTime();
   }
   document.addEventListener("visibilitychange", syncTime);
-  window.addEventListener("pagehide", () => { away = true; clearPassword(); syncTime(); });
+  window.addEventListener("pagehide", () => { away = true; clearPassword(); claimInput.value=""; syncTime(); });
   window.addEventListener("pageshow", () => { away = false; syncTime(); });
 
   function renderBoard(data, metric) {
@@ -370,6 +419,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     board.style.minHeight = "";
     clearPassword();
     if (tab === leadersTab) {
+      resetIdentityForm();
       loadLeaders(true);
     } else {
       boardRequest++;
@@ -463,6 +513,60 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
     } catch (err) { authError(err); }
     finally { setBusy(false); }
   });
+  titleMenu.addEventListener("change",() => { message(identityStatus); identityControls(); });
+  claimInput.addEventListener("input",() => {
+    claimInput.removeAttribute("aria-invalid"); message(identityStatus);
+  });
+  claimDetails.addEventListener("toggle",() => {
+    if (!claimDetails.open) claimInput.value = "";
+  });
+  async function changeIdentity(action,value) {
+    if (busy || !user || !token || !dialog.open) return;
+    const key = token, claiming = action === "claimAdmin";
+    let succeeded = false;
+    setBusy(true);
+    message(identityStatus,claiming ? "Проверяем код…" : "Сохраняем подпись…");
+    try {
+      const data = await request(claiming ? { a:action,session:key,code:value } : { a:action,session:key,title:value });
+      if (token !== key) return;
+      if (!setCurrent(data.profile) || (claiming ? user.role!=="admin" : user.title!==value)) throw new Error("service");
+      const successMessage = claiming ? "Права администратора активированы." :
+        value ? "Подпись изменена: " + TITLE_LABELS[value] + "." : "Подпись убрана.";
+      message(identityStatus,successMessage);
+      succeeded = true;
+    } catch (err) {
+      if(token !== key)return;
+      if(err.message==="session")expired();
+      else {
+        message(identityStatus,errorText(err),true);
+        if(claiming&&(err.message==="invalid_code"||err.message==="claim_used")){
+          claimInput.setAttribute("aria-invalid","true");
+          if(dialog.open&&claimDetails.open)claimInput.focus({preventScroll:true});
+        }
+      }
+    } finally {
+      setBusy(false);
+      if (succeeded && claiming && dialog.open) titleMenu.focus({preventScroll:true});
+    }
+  }
+  $("titleControl").addEventListener("submit",event => {
+    event.preventDefault();
+    if (busy || !user || !canUseTitle(titleMenu.value,user.role) || titleMenu.value===user.title) return;
+    changeIdentity("setTitle",titleMenu.value);
+  });
+  claimForm.addEventListener("submit",event => {
+    event.preventDefault();
+    const code=claimInput.value.trim();
+    claimInput.value="";
+    if (busy || !user || user.role==="admin") return;
+    if(!/^[A-Za-z0-9_-]{24}$/.test(code)){
+      message(identityStatus,errors.invalid_code,true);
+      claimInput.setAttribute("aria-invalid","true");
+      claimInput.focus({preventScroll:true});
+      return;
+    }
+    changeIdentity("claimAdmin",code);
+  });
   $("authSwitch").onclick = () => {
     message(authStatus); setAuthType(!register); dialog.scrollTop = 0;
     if (matchMedia("(pointer:fine)").matches) login.focus();
@@ -486,7 +590,7 @@ export function createReefProfile({ onEvolution, onLogout } = {}) {
   dialog.addEventListener("close", () => {
     if (dialog.open) return; // A failed join can reopen the dialog in the same tick.
     boardRequest++;
-    form.reset(); clearPassword(); clearInvalid();
+    form.reset(); clearPassword(); clearInvalid(); resetIdentityForm();
     if (!busy && !token && authStatus.textContent !== errors.session) message(authStatus);
   });
   dialog.addEventListener("click", e => {

@@ -3,11 +3,12 @@ import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=33";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=33";
-import {createUI} from "./ui.mjs?v=33";
-import {createReefProfile} from "./profile.mjs?v=33";
-import {makeEvolution} from "./evolution.mjs?v=33";
-import {installOptics} from "./optics.mjs?v=33";
-import {makePublicDayCycle} from "./daynight.mjs?v=33";
+import {createUI} from "./ui.mjs?v=34";
+import {createReefProfile} from "./profile.mjs?v=34";
+import {makeEvolution} from "./evolution.mjs?v=34";
+import {makePublicMod} from "./admin.mjs?v=34";
+import {installOptics} from "./optics.mjs?v=34";
+import {makePublicDayCycle} from "./daynight.mjs?v=34";
 import {makeSplashes} from "./splash.mjs?v=13";
 import {makeSediment} from "./sediment.mjs?v=10";
 import {makePredation} from "./predation.mjs?v=11";
@@ -18,7 +19,7 @@ import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
 import {HIDE_HP,maxHealthFor,healthFraction,wireHealth,transferHealth} from "./health.mjs?v=33";
 import {makeContacts} from "./contact.mjs?v=33";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=33";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=34";
 import {makeExitCountdown} from "./exit-countdown.mjs?v=33";
 
 const T=globalThis.THREE;
@@ -75,7 +76,7 @@ let rigScale=()=>1;
 const chaseScale=i=>Math.max(.085,Math.pow(rigScale(i),.63));
 let options={fish:7,sound:false,economy:false,nick:""};
 try{const o=JSON.parse(localStorage.getItem(KEY)||"{}");options.sound=o.sound===true;options.economy=o.economy===true;options.nick=cleanNickname(o.nick);}catch{}
-let evolution,inEvolution=false,menuSpecies=null,joinEvolution=async()=>false;
+let evolution,publicMod,inEvolution=false,menuSpecies=null,joinEvolution=async()=>false;
 const saveOptions=()=>{try{localStorage.setItem(KEY,JSON.stringify({...options,fish:menuSpecies??options.fish}));}catch{}};
 let mode="loading",renderer,scene,camera,reef,lobbyDirty=true,peerName="",weather=0;
 const weatherNames=["Ясно","Шторм","Светящаяся ночь","Закат"];
@@ -111,6 +112,8 @@ const lobby=makeLobby({
 function switchView(next){
   if(next!=="pause")exitCountdown.dismiss();
   mode=next;lobbyDirty=true;keys.clear();
+  if(next!=="play")publicMod?.close(false);
+  publicMod?.sync();
   if(next!=="play"&&document.pointerLockElement===canvas)document.exitPointerLock?.();
   ui.setView(next);profile.setView(next);evolution?.setView(next);actorStatus();if(next!=="play")captureHint(false);
 }
@@ -127,17 +130,18 @@ function hostWeatherAllowed(){
 }
 const captureControl=document.getElementById("captureControl");
 const finePointer=()=>matchMedia("(pointer: fine)").matches;
-let lockPending=false;
+let lockPending=false,modUnlock=false;
 function captureHint(show){if(captureControl)captureControl.hidden=!show;}
+function gameDialogOpen(){return ui.weatherOpen()||publicMod?.shown();}
 function lockMouse(){
-  if(!finePointer()||mode!=="play"||ui.weatherOpen())return;
+  if(!finePointer()||mode!=="play"||gameDialogOpen())return;
   if(document.pointerLockElement===canvas){captureHint(false);return;}
   if(!canvas.requestPointerLock){captureHint(false);return;}
   if(lockPending)return;
   lockPending=true;
   const needClick=()=>{
     lockPending=false;
-    captureHint(mode==="play"&&!ui.weatherOpen()&&document.pointerLockElement!==canvas);
+    captureHint(mode==="play"&&!gameDialogOpen()&&document.pointerLockElement!==canvas);
   };
   try{
     const result=canvas.requestPointerLock();
@@ -842,7 +846,7 @@ async function setup(){
     return sand.emit(position.x,position.z,yaw,power,{manual})!==false;
   }
   stirNow=()=>{
-    if(mode!=="play"||hideLocked||health<=0||ui.weatherOpen()||tick-stirAt<.76)return;
+    if(mode!=="play"||hideLocked||health<=0||gameDialogOpen()||tick-stirAt<.76)return;
     if(!stirAtPoint(p,cameraMouse.yaw,1.33,true)){
       if(tick-stirAt>1.7){ui.notify("Подплыви ближе к песчаному дну",1800);stirAt=tick-.57;}
       return;
@@ -887,7 +891,7 @@ async function setup(){
   }
   attackNow=()=>{
     if(hideActive){hideTagAction();return;}
-    if(mode!=="play"||ui.weatherOpen()||liftHeld||airborne||p.y>level(p.x,p.z)-.045||health<=0)return;
+    if(mode!=="play"||gameDialogOpen()||liftHeld||airborne||p.y>level(p.x,p.z)-.045||health<=0)return;
     const idx=options.fish,stats=BITERS[idx];
     if(idx===EEL){dischargeNow();return;}
     if(inEvolution){
@@ -1558,8 +1562,22 @@ async function setup(){
     onDisconnect:reason=>{
       goHome();
       if(reason==="session"){profile.expired?.();return;}
+      if(reason==="moderated"){ui.notify("Доступ к общему океану приостановлен на 60 секунд. XP сохранён.",6200);return;}
       ui.notify(({version:"Вышла новая версия. Обнови страницу.",full:"Сейчас океан заполнен. Зайди чуть позже.",
         replaced:"Этот профиль вошёл в океан в другой вкладке."})[reason]||"Связь с океаном прервалась. Подтверждённый прогресс сохранён.",4500);
+    }
+  });
+  publicMod=makePublicMod({
+    available:()=>inEvolution&&mode==="play"&&evolution.role==="admin",
+    read:()=>evolution.inspect(),send:id=>evolution.moderate(id),
+    willOpen:()=>{
+      keys.clear();drag=null;captureHint(false);
+      if(document.pointerLockElement===canvas){
+        modUnlock=true;document.exitPointerLock?.();
+      }
+    },
+    afterClose:restoreFocus=>{
+      if(restoreFocus&&inEvolution&&mode==="play")lockMouse();
     }
   });
   joinEvolution=async token=>{
@@ -1613,6 +1631,7 @@ async function setup(){
   toggleQuality=()=>{options.economy=!options.economy;resize();saveOptions();lastStats="";actorStatus();ui.notify(options.economy?"Облегчённый режим графики":"Высокое качество графики");};
   toggleAudio=()=>{options.sound=!options.sound;saveOptions();wakeSound();lastStats="";actorStatus();};
   actorStatus=()=>{
+    publicMod?.sync();
     const visibleRemote=inRoom&&roomLive&&remotePose?.active;
     showHideStatus();
     ui.setWeatherAccess(hostWeatherAllowed(),inRoom||mode==="lobby",lobby.role());
@@ -2214,9 +2233,19 @@ async function setup(){
   let drag=null,hadMouseLock=false;
   document.addEventListener("pointerlockchange",()=>{
     const locked=document.pointerLockElement===canvas;
+    // Pointer lock is asynchronous. A quick reopen can arrive while the
+    // previous dialog's resume request is still settling. Don't let the
+    // canvas capture clicks intended for a newly opened panel.
+    if(locked&&gameDialogOpen()){
+      lockPending=false;
+      if(publicMod?.shown())modUnlock=true;
+      document.exitPointerLock?.();return;
+    }
+    const deliberateUnlock=!locked&&modUnlock;
+    if(!locked)modUnlock=false;
     lockPending=false;
-    captureHint(!locked&&mode==="play"&&!ui.weatherOpen()&&!hadMouseLock);
-    if(hadMouseLock&&!locked&&mode==="play"&&!ui.weatherOpen())switchView("pause");
+    captureHint(!locked&&mode==="play"&&!gameDialogOpen()&&(!hadMouseLock||deliberateUnlock));
+    if(hadMouseLock&&!locked&&mode==="play"&&!gameDialogOpen()&&!deliberateUnlock)switchView("pause");
     hadMouseLock=locked;
   });
   function lookBy(dx,dy){
@@ -2225,7 +2254,7 @@ async function setup(){
     cameraMouse.pitch=clamp(cameraMouse.pitch-clamp(dy,-110,110)*.0041,-1.29,1.28);
   }
   canvas.addEventListener("pointerdown",e=>{
-    if(mode!=="play"||hideLocked||ui.weatherOpen())return;
+    if(mode!=="play"||hideLocked||gameDialogOpen())return;
     if(e.pointerType==="mouse"){
       if(document.pointerLockElement!==canvas&&finePointer()&&canvas.requestPointerLock){lockMouse();return;}
       if(e.button===0)attackNow();
@@ -2234,20 +2263,27 @@ async function setup(){
     drag={id:e.pointerId,x:e.clientX,y:e.clientY};try{canvas.setPointerCapture?.(e.pointerId);}catch{}
   });
   document.addEventListener("pointermove",e=>{
-    if(mode!=="play"||e.pointerType!=="mouse")return;
+    if(mode!=="play"||e.pointerType!=="mouse"||gameDialogOpen())return;
     if(document.pointerLockElement===canvas||(e.target===canvas&&drag?.id!==e.pointerId))lookBy(e.movementX,e.movementY);
   });
   canvas.addEventListener("pointermove",e=>{
-    if(mode!=="play"||document.pointerLockElement===canvas||drag?.id!==e.pointerId)return;
+    if(mode!=="play"||gameDialogOpen()||document.pointerLockElement===canvas||drag?.id!==e.pointerId)return;
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;lookBy(dx,dy);
   });
   for(const n of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(n,()=>drag=null);
-  canvas.addEventListener("wheel",e=>{if(mode==="play"&&!hideLocked){e.preventDefault();cameraMouse.length=clamp(cameraMouse.length*Math.exp(e.deltaY*.0011),options.fish===WHALE?8.35:options.fish===SAIL?3.85:options.fish===MAKO?4.5:isShark(options.fish)?3.3:1.9,options.fish===WHALE?21:options.fish===SAIL?11.5:options.fish===MAKO?12:isShark(options.fish)?10:7.3);}},{passive:false});
+  canvas.addEventListener("wheel",e=>{if(mode==="play"&&!hideLocked&&!gameDialogOpen()){e.preventDefault();cameraMouse.length=clamp(cameraMouse.length*Math.exp(e.deltaY*.0011),options.fish===WHALE?8.35:options.fish===SAIL?3.85:options.fish===MAKO?4.5:isShark(options.fish)?3.3:1.9,options.fish===WHALE?21:options.fish===SAIL?11.5:options.fish===MAKO?12:isShark(options.fish)?10:7.3);}},{passive:false});
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();evolution.leave();profile.setView("fatal");fail("Потеряна связь с видеокартой. Обнови страницу, чтобы вернуться на риф.",e);});
   addEventListener("keydown",e=>{
+    if(publicMod?.shown()){
+      if((e.code==="Escape"||e.code==="KeyY")&&!e.repeat){e.preventDefault();publicMod.close();}
+      return;
+    }
     if(e.code==="Escape"&&!e.repeat&&ui.weatherOpen()){e.preventDefault();ui.toggleWeather(weather);return;}
     const typing=e.target?.matches?.('input:not([type="range"]):not([type="checkbox"]),textarea');
+    if(e.code==="KeyY"&&!e.repeat&&inEvolution&&mode==="play"&&!typing&&publicMod?.open()){
+      e.preventDefault();return;
+    }
     if(e.code==="KeyY"&&!e.repeat&&powerMenuAllowed()&&!typing){e.preventDefault();toggleWeatherMenu();return;}
     if(e.target?.matches?.("input,textarea,select"))return;
     if(e.code==="Escape"&&!e.repeat){

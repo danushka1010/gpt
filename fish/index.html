@@ -8,7 +8,7 @@
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./style.css?v=33">
-<link rel="stylesheet" href="./profile.css?v=32">
+<link rel="stylesheet" href="./profile.css?v=34">
 <link rel="stylesheet" href="./exit-countdown.css?v=33">
 </head>
 <body data-view="loading">
@@ -314,6 +314,8 @@
         <div id="accountPortrait" aria-hidden="true"><svg class="icon"><use href="#fish"/></svg></div>
         <div>
           <h2 id="accountName"></h2>
+          <p id="accountDisplayTitle" hidden></p>
+          <p id="accountRole" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 20 6v5.5c0 3.7-3 7.6-8 9.7-5-2.1-8-6-8-9.7V6l8-3.2Z"/><path d="m8.5 12 2.4 2.4 4.8-5"/></svg>Администратор</p>
           <p id="accountFish" class="acct-note"></p>
         </div>
       </div>
@@ -327,6 +329,34 @@
       </div>
       <p class="acct-note" id="memberHint">В общем мире ешь добычу, получай опыт и открывай новые виды.</p>
       <button id="enterEvolution" type="button" class="action primary"><svg class="icon" aria-hidden="true"><use href="#oceanMark"/></svg>Играть в «Эволюцию»<svg class="icon arrow" aria-hidden="true"><use href="#next"/></svg></button>
+      <section class="acct-identity-choices" aria-labelledby="titleControlLabel">
+        <form id="titleControl" method="post">
+          <label for="accountTitleSelect" id="titleControlLabel">Подпись под ником</label>
+          <p id="titleHelp" class="acct-note">Видна другим в «Эволюции». На права не влияет.</p>
+          <div class="acct-title-entry">
+            <select id="accountTitleSelect" aria-describedby="titleHelp identityStatus">
+              <option value="">Без подписи</option>
+              <option value="player">Игрок</option>
+              <option value="creator" hidden disabled>Создатель</option>
+              <option value="admin" hidden disabled>Админ</option>
+              <option value="developer" hidden disabled>Разработчик</option>
+            </select>
+            <button id="saveAccountTitle" type="submit" class="tool" disabled>Сохранить</button>
+          </div>
+        </form>
+        <details id="adminClaim">
+          <summary>Есть код администратора?</summary>
+          <form id="adminClaimForm" method="post" novalidate>
+            <label for="adminClaimCode">Одноразовый код</label>
+            <p id="adminClaimHelp" class="acct-note">Активируй код в профиле, которому нужны права. Никому его не пересылай.</p>
+            <div class="acct-title-entry">
+              <input id="adminClaimCode" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="26" aria-describedby="adminClaimHelp identityStatus">
+              <button id="adminClaimSubmit" type="submit" class="tool">Активировать</button>
+            </div>
+          </form>
+        </details>
+        <p id="identityStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+      </section>
       <button type="button" id="logoutBtn" class="acct-link">Выйти из профиля</button>
     </div>
     <div id="authRestore" hidden>
@@ -512,7 +542,7 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./update.mjs?v=33"></script>
-<script type="module" src="./main.mjs?v=33"></script>
+<script type="module" src="./update.mjs?v=34"></script>
+<script type="module" src="./main.mjs?v=34"></script>
 </body>
 </html>

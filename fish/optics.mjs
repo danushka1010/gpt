@@ -170,12 +170,16 @@ function lightPatches(T){
 const column=`
 uniform float uTime, uWaterDepth, uCloudFire, uVision, uDawn;
 uniform vec3 uMood;
+uniform bool uPublicSky;
+uniform vec3 uCycleSun, uCycleMoon;
 vec3 palette(vec3 daylight,vec3 storm,vec3 night,vec3 bronze){
   return daylight+uMood.x*(storm-daylight)+uMood.y*(night-daylight)+uMood.z*(bronze-daylight);
 }
 vec3 reefTint(){
+ vec3 warm=mix(vec3(1.29,.81,.47),vec3(1.26,.94,.74),uDawn);
+ if(uPublicSky)warm=mix(vec3(1.37,.76,.46),vec3(1.19,.86,1.02),uDawn);
  return palette(vec3(1.),vec3(.31,.42,.51)+uCloudFire*.13,vec3(.135,.247,.429),
-   mix(vec3(1.29,.81,.47),vec3(1.26,.94,.74),uDawn));
+   warm);
 }
 float sunGain(){ return max(.03,1.-dot(uMood,vec3(.91,.96,.37)))*(1.-smoothstep(.72,.998,uMood.x)); }
 
@@ -187,6 +191,8 @@ vec3 airSun(){
  vec2 v=toSun.xz*1.333;
  return vec3(v.x,sqrt(max(1.-dot(v,v),.001)),v.y);
 }
+vec3 skySun(){return uPublicSky?uCycleSun:airSun();}
+float sunAbove(){return uPublicSky?smoothstep(-.014,.077,uCycleSun.y):1.;}
 vec3 medium(vec3 col,vec3 dir,float dist,float visibility){
   // Exclude the part of the camera ray in air, especially during a leap.
   float enter=clamp(-uWaterDepth/max(.0001,-dir.y),0.,dist);
@@ -210,9 +216,14 @@ vec3 medium(vec3 col,vec3 dir,float dist,float visibility){
   haze+=vec3(.002,.025,.044)*pow(max(.0,dir.y),4.)*exp(-eyeDepth*.018);
   vec3 nocturne=vec3(.003,.012,.032)+(.085+.9*up)*vec3(.009,.036,.083)*depth;
   nocturne+=vec3(.020,.046,.066)*s2*s2*depth;
+  vec3 warm=mix(haze*mix(vec3(1.63,.62,.35),vec3(1.30,.85,.78),uDawn),
+                mix(vec3(.21,.138,.051),vec3(.24,.167,.133),uDawn),.17+.23*up);
+  if(uPublicSky&&uMood.z>.0001){
+    vec3 shoreGlow=mix(vec3(.29,.139,.085),vec3(.195,.107,.212),uDawn);
+    warm=mix(haze*mix(vec3(1.6,.65,.53),vec3(1.45,.65,.96),uDawn),shoreGlow,.27+.27*up);
+  }
   haze=palette(haze,mix(haze*.26,vec3(.032,.061,.076),.31)+vec3(.032,.069,.114)*uCloudFire*(.39+up),
-      nocturne,mix(haze*mix(vec3(1.63,.62,.35),vec3(1.30,.85,.78),uDawn),
-                  mix(vec3(.21,.138,.051),vec3(.24,.167,.133),uDawn),.17+.23*up));
+      nocturne,warm);
   // Fish vision resolves more contrast through the water, not through
   // walls. Retain wavelength-dependent absorption and the weather palette.
   float path=d*(1.-.60*uVision);
@@ -252,7 +263,7 @@ vec3 medium(vec3 col,vec3 dir,float dist,float visibility){
   light+=shaft*scatter*(.218+.523*s2+.426*up);
   light*=mix(.074,1.,smoothstep(-.18,.86,uWaterDepth));
   vec3 beamColor=palette(vec3(.432,.94,1.),vec3(.38,.69,1.),vec3(.14,.45,.96),
-    mix(vec3(1.64,.883,.422),vec3(1.36,1.06,.82),uDawn));
+    mix(vec3(1.64,.883,.422),uPublicSky?vec3(1.49,.90,1.19):vec3(1.36,1.06,.82),uDawn));
   return max(vec3(.0),result+beamColor*light*sunGain()*(1.-.47*uVision));
 }
 vec3 medium(vec3 col,vec3 dir,float dist){return medium(col,dir,dist,1.);}
@@ -283,7 +294,7 @@ float starHash(vec2 p){
  a+=dot(a,a.yzx+19.19);return fract((a.x+a.y)*a.z);
 }
 vec3 skyColor(vec3 D,bool detail){
-  vec3 lightDir=airSun();
+  vec3 lightDir=skySun();
   float m=clamp(dot(D,lightDir),0.,1.),y=max(.0,D.y);
   vec3 sky=mix(vec3(.028,.192,.586),vec3(.76,.995,1.21),exp(-y*6.2));
   vec2 uv=D.xz*.17/(y+.085)+vec2(1.,.41)*uTime*(.0034);
@@ -297,7 +308,7 @@ vec3 skyColor(vec3 D,bool detail){
       sky=mix(sky,cloud,clouds);
     }
   }
-  if(uMood.x<.998)sky+=vec3(1.,.798,.533)*(.25*pow(m,7.)+1.81*pow(m,92.)+23.*pow(m,1430.)+76.*smoothstep(.99974,.99996,m));
+  if(uMood.x<.998)sky+=sunAbove()*vec3(1.,.798,.533)*(.25*pow(m,7.)+1.81*pow(m,92.)+23.*pow(m,1430.)+76.*smoothstep(.99974,.99996,m));
   vec3 blue=sky;
   if(uMood.x>.0001){
     float cloudBank=texture2D(strata,uv*.58+vec2(.61,-.12)+uTime*vec2(.006,.002)).g;
@@ -325,10 +336,11 @@ vec3 skyColor(vec3 D,bool detail){
     }
     // The moon, its halo and the silver lining of passing clouds use the
     // same direction as the reflection and the refracted shafts below.
-    float halo=pow(m,29.);
+    float moon=uPublicSky?clamp(dot(D,uCycleMoon),0.,1.):m;
+    float halo=pow(moon,29.);
     night+=vec3(.026,.044,.070)*veil*(.32+1.28*halo);
-    night+=vec3(.68,.81,1.)*(.093*halo+.43*pow(m,957.))*(1.-.56*veil);
-    night+=vec3(1.90,2.03,2.18)*smoothstep(.99972,.99981,m)*(1.-.80*veil);
+    night+=vec3(.68,.81,1.)*(.093*halo+.43*pow(moon,957.))*(1.-.56*veil);
+    night+=vec3(1.90,2.03,2.18)*smoothstep(.99972,.99981,moon)*(1.-.80*veil);
     sky+=uMood.y*(night-blue);
   }
   if(uMood.z>.0001){
@@ -338,7 +350,24 @@ vec3 skyColor(vec3 D,bool detail){
     float sheet=smoothstep(.49,.73,n)*smoothstep(.0,.2,y);
     gold=mix(gold,mix(mix(vec3(.105,.062,.108),vec3(.118,.094,.178),uDawn),
                       mix(vec3(.88,.31,.128),vec3(.89,.51,.42),uDawn),m),sheet*.75);
-    gold+=mix(vec3(1.,.42,.092),vec3(1.,.65,.43),uDawn)*(.84*pow(m,9.)+2.4*pow(m,176.)+38.*smoothstep(.9992,.99987,m));
+    if(uPublicSky){
+      // One low, warm arc; tinted undersides of passing clouds and a muted
+      // opposite horizon. This is the same sky seen through Snell's window.
+      vec2 az=normalize(D.xz+vec2(.0001));
+      float ahead=clamp(dot(az,normalize(lightDir.xz)),0.,1.);
+      float front=.38+.62*ahead*ahead;
+      float low=exp(-y*5.1), blush=exp(-abs(y-.19)*6.4);
+      vec3 horizon=mix(vec3(1.48,.42,.129),vec3(1.12,.43,.63),uDawn);
+      vec3 zenith=mix(vec3(.059,.090,.199),vec3(.101,.105,.282),uDawn);
+      vec3 streak=mix(vec3(.53,.147,.085),vec3(.47,.173,.363),uDawn);
+      gold=mix(zenith,horizon*front,low)+streak*blush*(.37+.63*ahead)*.62;
+      gold=mix(gold,mix(zenith*.60,streak*(.83+.65*ahead),
+        smoothstep(.47,.79,n)),sheet*.75);
+      gold+=horizon*(.35*pow(ahead,8.)*low+
+        sunAbove()*(.86*pow(m,92.)+15.*smoothstep(.99957,.99990,m)));
+    }else{
+      gold+=mix(vec3(1.,.42,.092),vec3(1.,.65,.43),uDawn)*(.84*pow(m,9.)+2.4*pow(m,176.)+38.*smoothstep(.9992,.99987,m));
+    }
     sky+=uMood.z*(gold-blue);
   }
   return max(vec3(0.),sky);
@@ -351,11 +380,11 @@ const finish=`
 const dome=column+atmosphere+`
 varying vec3 dir;
 void main(){
- vec3 D=normalize(dir), light=airSun();
+ vec3 D=normalize(dir), light=skySun();
  if(uWaterDepth<0.){
    vec3 sky=skyColor(D,!uLow);
    vec3 horizon=mix(vec3(.008,.167,.224),vec3(.11,.39,.52),smoothstep(-.23,.0,D.y));
-   horizon+=vec3(2.,1.5,.71)*pow(max(.0,dot(D.xz,normalize(light.xz))),89.)*smoothstep(-.12,0.,D.y);
+   horizon+=sunAbove()*vec3(2.,1.5,.71)*pow(max(.0,dot(D.xz,normalize(light.xz))),89.)*smoothstep(-.12,0.,D.y);
    horizon=palette(horizon,vec3(.060,.104,.14),vec3(.009,.032,.065),horizon*vec3(2.16,.698,.301));
    gl_FragColor=vec4(mix(horizon,sky,smoothstep(-.005,.0005,D.y)),1.);
  } else {
@@ -479,7 +508,7 @@ void main(){
     // submerged scene in the framebuffer, so a breaching fish stays visible.
     float cosView=clamp(dot(-D,N),.001,1.);
     vec3 r=reflect(D,N);
-    vec3 air=airSun();
+    vec3 air=skySun();
     float F=.02037+.97963*pow(1.-cosView,5.);
     F=mix(F,.99,smoothstep(52.,220.,d));
     vec3 refl=skyColor(r,false)*vec3(.45,.70,.87);
@@ -490,7 +519,7 @@ void main(){
     float gleam=clamp(dot(r,air),0.,1.);
     // Conserve the glint's energy as subpixel waves become unresolved.
     float focus=.17+.42*resolved+.41*closeBand;
-    float spec=(pow(gleam,340.*focus)*3.9+pow(gleam,1420.*focus)*42.)*focus*max(.0,1.-uMood.x-.95*uMood.y);
+    float spec=sunAbove()*(pow(gleam,340.*focus)*3.9+pow(gleam,1420.*focus)*42.)*focus*max(.0,1.-uMood.x-.95*uMood.y);
     body=palette(body,body*vec3(.37,.29,.34)+vec3(.003,.011,.016),body*vec3(.056,.106,.253),body*vec3(2.76,.50,.28));
     float white=smoothstep(.25,.64,vSeaPosition.y+.21*swell.b+length(vSeaSlope)*.45)*uMood.x;
     float froth=white*smoothstep(.34,.76,swell.a+.19*n0.y+.31*n2.x+.38*(shortSea.a-.5));
@@ -499,6 +528,10 @@ void main(){
     float turb=(.26+.65*smoothstep(1.,17.,d))*(1.-.38*shoal);
     float a=turb+(1.-turb)*F;
     vec3 sea=(refl*F+body*(1.-F)*turb)/a+mix(vec3(1.,.80,.49),vec3(.62,.81,1.),uMood.y)*spec;
+    if(uPublicSky&&uMood.y>.001){
+      float moon=max(0.,dot(r,uCycleMoon));
+      sea+=vec3(.36,.52,.78)*uMood.y*F*focus*(.14*pow(moon,190.*focus)+.42*pow(moon,810.*focus));
+    }
     // Light scattered through thin, backlit crest edges. Draw the veil
     // beneath white water, not across the view of the shallows.
     float rim=resolved*smoothstep(.51,.80,ripple.b+.24*shortSea.b);
@@ -630,8 +663,10 @@ export function installOptics(T,scene,reef){
  const uniforms=sky.material.uniforms;
  const patches=lightPatches(T);
  const mood=new T.Vector3();
+ const solar=new T.Vector3(.8,0,.6),lunar=new T.Vector3(.15,.72,-.71).normalize();
  uniforms.uMood={value:mood};uniforms.uCloudFire={value:0};
  uniforms.uDawn={value:0};
+ uniforms.uPublicSky={value:false};uniforms.uCycleSun={value:solar};uniforms.uCycleMoon={value:lunar};
  uniforms.uStreak={value:patches.table};
  uniforms.uBraid={value:shafts(T)};
  uniforms.uWaterDepth={value:1.};
@@ -650,6 +685,7 @@ export function installOptics(T,scene,reef){
   if(start<0)return;
   m.uniforms.uMood=uniforms.uMood;m.uniforms.uCloudFire=uniforms.uCloudFire;m.uniforms.uVision=uniforms.uVision;
   m.uniforms.uDawn=uniforms.uDawn;
+  m.uniforms.uPublicSky=uniforms.uPublicSky;m.uniforms.uCycleSun=uniforms.uCycleSun;m.uniforms.uCycleMoon=uniforms.uCycleMoon;
   m.uniforms.uStreak=uniforms.uStreak;m.uniforms.uBraid=uniforms.uBraid;m.uniforms.uWaterDepth=uniforms.uWaterDepth;
   m.fragmentShader=column+m.fragmentShader.slice(start)
     .replace('float direct=(.80+1.87*ripple)*facing;',`
@@ -690,6 +726,9 @@ export function installOptics(T,scene,reef){
  const defaultSun=uniforms.toSun.value.clone();
  const lowSun=new T.Vector3(-.342,.671,.658).normalize();
  const coldMoon=new T.Vector3(-.303,.78,.548).normalize();
+ const sunTarget=solar.clone(),moonWater=lunar.clone();
+ moonWater.x*=.75;moonWater.z*=.75;
+ moonWater.y=Math.sqrt(1.-moonWater.x*moonWater.x-moonWater.z*moonWater.z);
  const domeLight=scene.children.find(l=>l.isHemisphereLight);
  const beams=scene.children.filter(l=>l.isDirectionalLight);
  const gust=makeRainAndGlow(T,scene,uniforms);
@@ -709,10 +748,16 @@ export function installOptics(T,scene,reef){
  // A separate channel from manually selected presets. Clearing it must not
  // leave a public-ocean tint in the single-player title or private rooms.
  reef.setEvolutionSky=function(light,instant=false){
-   evolvingSky=!!light;
+   evolvingSky=uniforms.uPublicSky.value=!!light;
    dawnTarget=light?.dawn??0;
-   if(light)publicSky.set(0,light.night,light.twilight);
-   if(instant){mood.copy(evolvingSky?publicSky:desired);uniforms.uDawn.value=dawnTarget;}
+   if(light){
+     publicSky.set(0,light.night,light.twilight);
+     sunTarget.set(light.sunX,light.sunY,light.sunZ);
+   }
+   if(instant){
+     mood.copy(evolvingSky?publicSky:desired);uniforms.uDawn.value=dawnTarget;
+     solar.copy(sunTarget);
+   }
  };
  reef.surface=reef.seaLevel=(x,z,t=0)=>seaLevel(x,z,t,mood.x,mood.y);
  reef.update=function(dt,t,camera){
@@ -730,18 +775,28 @@ export function installOptics(T,scene,reef){
   const fire=storm*thunderstorm(Math.max(0.,dt),camera)*Math.exp(-.036*Math.max(0,depth));
   reef.cloudGlow=uniforms.uCloudFire.value=fire;
   const s=uniforms.toSun.value;
-  s.copy(defaultSun).multiplyScalar(1.-dusk-night).addScaledVector(lowSun,dusk).addScaledVector(coldMoon,night).normalize();
+  if(evolvingSky){
+    solar.lerp(sunTarget,factor).normalize();
+    // Snell's law: a low sun remains about 42° from vertical underwater,
+    // and moves the caustics in the same direction as its surface reflection.
+    const x=.75*solar.x,z=.75*solar.z;
+    s.set(x,Math.sqrt(Math.max(.001,1.-x*x-z*z)),z).lerp(moonWater,night).normalize();
+  }else{
+    s.copy(defaultSun).multiplyScalar(1.-dusk-night).addScaledVector(lowSun,dusk).addScaledVector(coldMoon,night).normalize();
+  }
   for(const {light,energy,rgb} of original){
     const fill=light===domeLight||light===beams[1];
     const daylight=Math.exp(-Math.max(0,depth-7)*(fill?.023:.040));
     const spectral=1-daylight;
     light.intensity=energy*(1.-(fill?.34:.69)*storm-(fill?.58:.79)*night-.10*dusk+.17*fire)*(fill?.37+.63*daylight:.09+.91*daylight);
-    light.color.setRGB(rgb.r*(1.-.22*storm-.32*night+(.29-.05*dawn)*dusk)*(1-.61*spectral),rgb.g*(1.-.079*night-(.18-.10*dawn)*dusk)*(1-.25*spectral),rgb.b*(1.+.14*storm+.28*night-(.40-.21*dawn)*dusk));
+    const rose=evolvingSky?.21*dawn:0;
+    light.color.setRGB(rgb.r*(1.-.22*storm-.32*night+(.29-.05*dawn)*dusk)*(1-.61*spectral),rgb.g*(1.-.079*night-(.18-.10*dawn)*dusk)*(1-.25*spectral),rgb.b*(1.+.14*storm+.28*night-(.40-.21*dawn-rose)*dusk));
   }
   if(beams[0])beams[0].position.copy(s).multiplyScalar(16);
   if(fog){
     const deep=1.-Math.exp(-Math.max(0,depth-12)*.033);
-    fog.color.setRGB(normalFog.r*(1.-night*.4+(4.81-1.18*dawn)*dusk)*(1-.74*deep),normalFog.g*(1.-night*.79-storm*.52-(.30-.19*dawn)*dusk)*(1-.86*deep),normalFog.b*(1.-night*.52-storm*.42-(.69-.34*dawn)*dusk)*(1-.63*deep));
+    const rose=evolvingSky?.43*dawn:0;
+    fog.color.setRGB(normalFog.r*(1.-night*.4+(4.81-1.18*dawn)*dusk)*(1-.74*deep),normalFog.g*(1.-night*.79-storm*.52-(.30-.19*dawn)*dusk)*(1-.86*deep),normalFog.b*(1.-night*.52-storm*.42-(.69-.34*dawn-rose)*dusk)*(1-.63*deep));
   }
   gust.update(storm,night,depth,uniforms.uLow.value);
   wake.update(dt,night,depth,uniforms.uLow.value,e);

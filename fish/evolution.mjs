@@ -1,7 +1,6 @@
 import {EEL,STRIKE_TIME,RELEASE_AT,SWALLOW_TIME,strokeReach,preyRadius,strikeGape,swallowGape,throatPose,easeFeed} from "./feed-animation.mjs?v=33";
 import {makeGrowthFlow,FLOW_SECONDS,FORM_CHANGE} from "./growth-fx.mjs?v=32";
-import {REEF_BUILD} from "./build.mjs?v=33";
-import {cleanNickname} from "./net.mjs?v=33";
+import {REEF_BUILD} from "./build.mjs?v=34";
 
 // One public ocean, independent of invite-code sessions. The service owns
 // the roster, the catch ledger and the player's stage; none are saved here.
@@ -17,6 +16,13 @@ const validFish=r=>validPoint(r)&&Number.isInteger(r.species)&&r.species>=0&&
   r.species<STAGES.length&&Number.isFinite(r.scale)&&r.scale>0&&r.scale<=3;
 const validKey=id=>typeof id==="string"&&id.length>0&&id.length<=96||Number.isSafeInteger(id);
 const now=()=>performance.now();
+const formatRating=new Intl.NumberFormat("ru-RU");
+const titles=Object.freeze({creator:"Создатель",admin:"Админ",developer:"Разработчик",player:"Игрок"});
+const ratingText=n=>(Number.isSafeInteger(n)&&n>=0?formatRating.format(n):"—")+" MMR";
+// Account nicks can be 18 characters, unlike invite-room aliases. Neither an
+// account nickname nor a server-issued title is interpreted as HTML.
+const accountNick=s=>typeof s==="string"?[...s.replace(/[^\p{L}\p{N}\p{M} ._\-]/gu,"").trim()].slice(0,18).join(""):"";
+const subtitle=s=>typeof s==="string"&&Object.hasOwn(titles,s)?s:"";
 
 async function request(data,controller){
   const timer=setTimeout(()=>controller.abort(),data.a==="join"?12500:6500);
@@ -28,8 +34,17 @@ async function request(data,controller){
     });
     const result=await response.json();
     if(!response.ok||result?.error){
+      if(data.a==="moderate"){
+        const reason=result?.error;
+        throw Error(["forbidden","moderated","player_left","rate","session","version"].includes(reason)?reason:
+          response.status===401?"session":response.status===403?"forbidden":response.status===429?"rate":"network");
+      }
       if(response.status===401||response.status===403)throw Error("session");
-      throw Error(["session","rejoin","replaced","version","full"].includes(result?.error)?result.error:"network");
+      throw Error(["session","rejoin","replaced","version","full","moderated"].includes(result?.error)?result.error:"network");
+    }
+    if(data.a==="moderate"){
+      if(result?.ok===true)return {ok:true};
+      throw Error("network");
     }
     const m=result.me;
     if(!validFish(m)||!Number.isSafeInteger(m.level)||m.level<1||m.level>STAGES.length||
@@ -67,7 +82,8 @@ function makeDisplay(species){
     #evoBar{height:5px;border-radius:9px;background:#effffe2b;overflow:hidden;margin:6px 0 7px}
     #evoFill{height:100%;background:linear-gradient(90deg,#79e4c1,#ffe1a4);transform-origin:left center;transition:transform .35s ease;border-radius:9px}
     #evoNext{font-size:11.5px;color:#c1e7e8}
-    #evoOnline::before,.evo-nick::before{content:"";display:inline-block;background:#84f8ce;border-radius:50%;width:6px;height:6px;margin-right:4px;vertical-align:middle}
+    #evoOnline{white-space:nowrap}
+    #evoOnline::before{content:"";display:inline-block;background:#84f8ce;border-radius:50%;width:6px;height:6px;margin-right:4px;vertical-align:middle}
     #evoOnline[data-retry]{color:#ffd09a}#evoOnline[data-retry]::before{background:#ffc779}
     #evoConnecting{position:fixed;inset:0;margin:auto;color:#efffff;background:#052b38;border:1px solid #96eee655;
       padding:22px 26px;border-radius:20px;font-size:16px}
@@ -76,8 +92,21 @@ function makeDisplay(species){
     #evoConnecting progress{width:100%;height:5px;accent-color:#9cf6df;display:block;margin-top:16px}
     #evoGuide,.evo-nick{position:absolute;top:0;left:0;display:flex;align-items:center;justify-content:center;
       font-size:11.5px;font-weight:600;border-radius:24px;white-space:nowrap;line-height:1.2;will-change:transform;pointer-events:none}
-    .evo-nick{color:#ecfffc;background:#022337c7;border:1px solid #adf1e34d;gap:4px;padding:3px 9px;max-width:158px}
-    .evo-nick span{overflow:hidden;text-overflow:ellipsis;max-width:130px}
+    .evo-nick{color:#f2ffff;background:linear-gradient(168deg,#073742ee,#031e30e8);border:1px solid #b0e6e26b;
+      flex-direction:column;gap:1px;padding:4px 8px 5px;border-radius:9px;min-width:65px;max-width:160px;
+      box-shadow:0 2px 8px #00202c55;text-shadow:none}
+    .evo-nick-name,#evoSelfNick{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .evo-nick-rating,#evoRating{color:#a9eee2;font-size:10px;font-weight:650;line-height:1.2;font-variant-numeric:tabular-nums}
+    .evo-nick-title,#evoSelfTitle{color:#aad7d3;font-size:9px;font-weight:650;line-height:1.25}
+    :is(.evo-nick,#evoIdentity)[data-title=creator]{--title-ink:#ffdfab}
+    :is(.evo-nick,#evoIdentity)[data-title=admin]{--title-ink:#dfcafb}
+    :is(.evo-nick,#evoIdentity)[data-title=developer]{--title-ink:#a9dfff}
+    .evo-nick[data-title]{border-color:var(--title-ink,#b0e6e26b)}
+    :is(.evo-nick-title,#evoSelfTitle){color:var(--title-ink,#aad7d3)}
+    #evoHud .evo-row{align-items:flex-start}
+    #evoIdentity{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);justify-items:end;text-align:right;row-gap:1px}
+    #evoSelfNick{font-size:11px;font-weight:650;color:#ecfcf7}
+    #evoXP{flex:none;white-space:nowrap}
     #evoGuide{padding:4px 8px;gap:5px;color:#fff0cc;background:#081f31b8;border:1px solid #ffedb863}
     #evoGuide .icon{color:#ffdf9f;width:14px;height:14px;stroke-width:2.4}
     #evoGuide[data-ready]{background:#073b37e8;color:#f1fff3;border-color:#96f7c8}
@@ -85,7 +114,11 @@ function makeDisplay(species){
     body[data-evolution] #biteBtn[data-ready]{background:#145a4eab;border-color:#9cfec8;color:#c5ffdb}
     body[data-evolution] #reefActionHint{max-width:38vw;white-space:normal;text-align:center}
     @media(max-width:590px),(max-height:520px){
-      #evoHud{left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));padding:7px 9px 8px;font-size:11px;width:min(224px,calc(100vw - 90px))}
+      #evoHud{left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));padding:7px 9px 8px;font-size:11px;width:min(224px,calc(100vw - 68px))}
+      #evoHud header{gap:3px}
+      #evoHud #evoClock .cycleName{display:none}
+      #evoOnline{font-size:10px}
+      #evoOnline::before{margin-right:3px}
       #evoHud .evo-name{margin:5px 0;gap:5px}#evoLevel{font-size:12px;padding:2px 4px;min-width:19px}
       #evoSpecies{font-size:13px}#evoNext{font-size:10.5px}#evoBar{margin:4px 0 5px;height:4px}
       #evoGuide,.evo-nick{font-size:10.5px}
@@ -100,7 +133,9 @@ function makeDisplay(species){
   // Markup is constant. User names and server fields are text, never HTML.
   panel.innerHTML=`<header><span><svg class="icon" aria-hidden="true"><use href="#school"/></svg>Эволюция</span><b id="evoOnline"></b></header>
     <div class="evo-name"><b id="evoLevel"></b><span id="evoSpecies"></span></div>
-    <div class="evo-row"><span id="evoXP"></span><span id="evoRating"></span></div>
+    <div class="evo-row"><span id="evoXP"></span>
+      <span id="evoIdentity"><b id="evoRating"></b><span id="evoSelfNick" hidden></span><small id="evoSelfTitle" hidden></small></span>
+    </div>
     <div id="evoBar" role="progressbar" aria-label="Опыт до следующего вида"><div id="evoFill"></div></div>
     <div id="evoNext"></div>
     <div id="evoReward" hidden role="status" aria-live="polite" aria-atomic="true">
@@ -123,17 +158,30 @@ function makeDisplay(species){
   const $=id=>document.getElementById(id);
   const button=$("biteBtn"),bar=$("evoBar");
   const put=(id,value)=>{if($(id).textContent!==String(value))$(id).textContent=value;};
-  let previous=-1,previousLevel=-1;
+  let previous=-1,previousLevel=-1,selfName=undefined,selfTitle=undefined;
+  function setTitle(node,caption,key){
+    caption.hidden=!key;
+    if(key){node.dataset.title=key;caption.textContent=titles[key];}
+    else {delete node.dataset.title;caption.textContent="";}
+  }
   function progress(me,online,lost){
     put("evoOnline",lost?"Нет связи":"В сети: "+online);
     $("evoOnline").toggleAttribute("data-retry",lost);
+    put("evoRating",ratingText(me.rating));
+    if(me.nick!==selfName){
+      selfName=me.nick;
+      const nick=accountNick(selfName);
+      put("evoSelfNick",nick);$("evoSelfNick").hidden=!nick;
+    }
+    if(me.title!==selfTitle){
+      selfTitle=me.title;setTitle($("evoIdentity"),$("evoSelfTitle"),subtitle(selfTitle));
+    }
     if(me.xp===previous&&me.level===previousLevel)return;
     previous=me.xp;previousLevel=me.level;
     put("evoSpecies",species[me.species].name);
     put("evoLevel",me.level);
     $("evoLevel").setAttribute("aria-label","Уровень "+me.level);
     put("evoXP",me.xp+(me.nextXp!=null?" / "+me.nextXp:"")+" XP");
-    put("evoRating",me.rating+" MMR");
     const next=species[me.nextSpecies??STAGES[me.level]];
     put("evoNext",next&&me.nextXp!=null?"Дальше: "+next.name:"Последний вид · копи рейтинг");
     const amount=me.nextXp==null?1:clamp((me.xp-me.levelXp)/Math.max(1,me.nextXp-me.levelXp),0,1);
@@ -146,6 +194,9 @@ function makeDisplay(species){
     panel.hidden=!enabled;
     if(!enabled){
       previous=previousLevel=-1;guide.hidden=true;
+      selfName=selfTitle=undefined;
+      put("evoSelfNick","");$("evoSelfNick").hidden=true;
+      setTitle($("evoIdentity"),$("evoSelfTitle"),"");
       button.removeAttribute("data-ready");
     }
   }
@@ -160,13 +211,23 @@ function makeDisplay(species){
     if(guideValue.textContent!==text)guideValue.textContent=text;
     guide.style.transform="translate3d("+x.toFixed(1)+"px,"+y.toFixed(1)+"px,0) translate(-50%,-50%)";
   }
-  function tag(name){
-    const tag=document.createElement("div"),caption=document.createElement("span");
-    caption.textContent=cleanNickname(name)||"Игрок";tag.className="evo-nick";
-    tag.hidden=true;tag.append(caption);hud.prepend(tag);
+  function tag(){
+    const tag=document.createElement("div");
+    tag.className="evo-nick";tag.hidden=true;
+    tag.innerHTML='<span class="evo-nick-rating"></span><strong class="evo-nick-name"></strong><small class="evo-nick-title" hidden></small>';
+    hud.prepend(tag);
     return tag;
   }
-  return {active,progress,mark,tag,pending};
+  function updateTag(entry,row){
+    const [rating,nick,title]=entry.label.children;
+    const nextName=accountNick(row.nick)||"Игрок";
+    const nextRating=Number.isSafeInteger(row.rating)&&row.rating>=0?row.rating:null;
+    if(entry.nick!==nextName){entry.nick=nextName;nick.textContent=nextName;entry.tagDirty=true;}
+    if(entry.rating!==nextRating){entry.rating=nextRating;rating.textContent=ratingText(nextRating);entry.tagDirty=true;}
+    const key=subtitle(row.title);
+    if(entry.title!==key){entry.title=key;setTitle(entry.label,title,key);entry.tagDirty=true;}
+  }
+  return {active,progress,mark,tag,updateTag,pending,panel};
 }
 
 // Render snapshots with a bounded prediction window. Bodies continue to
@@ -176,6 +237,9 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
                                onCatch,onDisconnect,onStrikeStep,clearPulse,onRemotePulse=()=>{},onClock}){
   const display=makeDisplay(species),v=()=>new T.Vector3();
   const players=new Map(),prey=new Map(),caught=[],alive=new Map();
+  const projectedTags=[],tagBoxes=[],tagLanes=[0,-.4,.4,-.82,.82];
+  let tagViewportW=0,tagViewportH=0,tagHud=null;
+  if(typeof ResizeObserver==="function")new ResizeObserver(()=>{tagHud=null;}).observe(display.panel);
   // Reuse the complete swimmer, with its cached uniforms and WebGL material.
   // The captured body remains checked out until its tail clears the lips.
   const schools=STAGES.map(()=>[]);
@@ -302,7 +366,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     if(!e){
       const actor=(npc?makeSchoolFish:makeFish)(T,r.species);
       e={actor,species:r.species,base:actor.root.scale.x,npc,at:v(),velocity:v(),state:{},
-        label:npc?null:display.tag(r.nick),phase:(phase++*.618%1)*5.5};
+        label:npc?null:display.tag(),phase:(phase++*.618%1)*5.5};
       if(npc){
         e.origin=v();e.tilt=new T.Quaternion();
         e.checkEye=v();e.checkEnd=v();
@@ -364,6 +428,8 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
         entry.interval=mix(entry.interval,interval,.44);
         entry.yaw=yaw;entry.pitch=pitch;entry.scale=r.scale;
       }
+      if(!npc)display.updateTag(entry,r);
+      if(!npc)entry.role=r.role==="admin"?"admin":"player";
       if(!npc&&Number.isSafeInteger(r.bite)&&r.bite!==entry.bite){
         entry.bite=r.bite;entry.biteAge=0;
       }
@@ -579,10 +645,41 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }
     return best;
   }
+  function placeTag(entry,w,h){
+    const {tagW,tagH,tagX,tagY}=entry,space=5,half=tagW*.5;
+    const lo=tagH+space,hi=h-space;
+    const anchorX=clamp(tagX,half+space,w-half-space),anchorY=clamp(tagY,lo,hi);
+    let x=anchorX,y=anchorY,cost=Infinity;
+    for(const lane of tagLanes){
+      const lx=clamp(anchorX+tagW*lane,half+space,w-half-space);
+      let up=anchorY,down=anchorY,again;
+      // Grow around a stable insertion order, not distance-sorted peers;
+      // two swimmers crossing each other won't swap their labels every frame.
+      do{
+        again=false;
+        for(const box of tagBoxes){
+          if(lx+half+space<=box.left||lx-half-space>=box.right)continue;
+          if(up>=lo&&up>box.top-space&&up-tagH<box.bottom+space){up=box.top-space;again=true;}
+          if(down<=hi&&down>box.top-space&&down-tagH<box.bottom+space){down=box.bottom+tagH+space;again=true;}
+        }
+      }while(again&&(up>=lo||down<=hi));
+      const wide=Math.abs(lx-anchorX)*1.18;
+      if(up>=lo&&wide+anchorY-up<cost){x=lx;y=up;cost=wide+anchorY-up;}
+      if(down<=hi&&wide+(down-anchorY)*1.13<cost){x=lx;y=down;cost=wide+(down-anchorY)*1.13;}
+      if(cost===0)break;
+    }
+    const box=entry.tagBox??={};
+    box.left=x-half;box.right=x+half;box.top=y-tagH;box.bottom=y;tagBoxes.push(box);
+    const transform="translate3d("+x.toFixed(1)+"px,"+y.toFixed(1)+"px,0) translate(-50%,-100%)";
+    const opacity=clamp((66-entry.tagD)*.045,0,1).toFixed(2);
+    if(transform!==entry.tagTransform){entry.tagTransform=transform;entry.label.style.transform=transform;}
+    if(opacity!==entry.tagOpacity){entry.tagOpacity=opacity;entry.label.style.opacity=opacity;}
+  }
   function labels(stamp){
     const run=visiting;
     const w=innerWidth,h=innerHeight;
     camera.updateMatrixWorld();
+    projectedTags.length=tagBoxes.length=0;
     for(const entry of players.values()){
       const r=entry.actor.root;
       projected.copy(r.position);
@@ -591,11 +688,21 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       projected.project(camera);
       const x=(1+projected.x)*w*.5,y=(1-projected.y)*h*.5-10;
       const hidden=d>66||projected.z>1||projected.z<-1||x<24||x>w-24||y<20||y>h-8;
-      entry.label.hidden=hidden;
-      if(!hidden){
-        entry.label.style.transform="translate3d("+clamp(x,72,w-72).toFixed(1)+"px,"+y.toFixed(1)+"px,0) translate(-50%,-100%)";
-        entry.label.style.opacity=clamp((66-d)*.045,0,1).toFixed(2);
+      if(entry.label.hidden!==hidden)entry.label.hidden=hidden;
+      if(!hidden){entry.tagX=x;entry.tagY=y;entry.tagD=d;projectedTags.push(entry);}
+    }
+    const resized=w!==tagViewportW||h!==tagViewportH;
+    tagViewportW=w;tagViewportH=h;
+    if(projectedTags.length){
+      // Batch the layout reads first; label motion itself only translates.
+      if(resized||!tagHud||!tagHud.width)tagHud=display.panel.getBoundingClientRect();
+      tagBoxes.push(tagHud,{left:w*.5-11,right:w*.5+11,top:h*.5-11,bottom:h*.5+11});
+      for(const entry of projectedTags){
+        if(resized||entry.tagDirty||!entry.tagW){
+          entry.tagW=entry.label.offsetWidth;entry.tagH=entry.label.offsetHeight;entry.tagDirty=false;
+        }
       }
+      for(const entry of projectedTags)placeTag(entry,w,h);
     }
     focused=selectTarget(readPose());
     if(!focused){display.mark(null,false);return;}
@@ -704,7 +811,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }catch(e){
       if(visiting!==run)return;
       const code=e?.message;
-      if(["session","version","full","replaced"].includes(code)){onDisconnect(code);return;}
+      if(["session","version","full","replaced","moderated"].includes(code)){onDisconnect(code);return;}
       if(code==="rejoin"&&!run.rejoin)run.rejoin=true;
       else if(++run.losses>=6||stamp-run.lastReply>32000){
         onDisconnect("network");return;
@@ -739,7 +846,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       return run.me;
     }catch(error){
       if(visiting)leave();
-      if(["session","version","full"].includes(error?.message))throw error;
+      if(["session","version","full","moderated"].includes(error?.message))throw error;
       return false;
     }finally{
       if(pending===ctrl){
@@ -778,12 +885,28 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     if(visiting.paused){visiting.queued=null;visiting.attack=null;}
     else schedule(visiting,0);
   }
+  function liveRole(){
+    return visiting?.me.role==="admin"&&!visiting.losses&&now()-visiting.lastReply<6000?"admin":"player";
+  }
+  async function moderate(target){
+    const run=visiting;
+    // The roster and role are taken from the current authenticated snapshot.
+    // Server verifies both again; the client cannot assign any privileges.
+    if(!run||liveRole()!=="admin")return {error:"forbidden"};
+    if(run.moderating)return {error:"rate"};
+    const entry=typeof target==="string"&&/^[0-9a-f]{16}$/.test(target)?players.get(target):null;
+    if(!entry?.actor.root.visible||entry.role==="admin")return {error:"player_left"};
+    const ctrl=run.moderating=new AbortController();
+    try{return await request({a:"moderate",session:run.session,target},ctrl);}
+    catch(err){return {error:err.message};}
+    finally{if(run.moderating===ctrl)run.moderating=null;}
+  }
   function leave(){
     if(pending){pending.abort();pending=null;display.pending.close();}
     const run=visiting;
     if(!run)return;
     visiting=null;
-    clearTimeout(run.timer);run.inFlight?.abort();cancelWarm(run);
+    clearTimeout(run.timer);run.inFlight?.abort();run.moderating?.abort();cancelWarm(run);
     depart(run.session,run.visit);
     removeAll();display.active(false);
   }
@@ -793,10 +916,11 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const {online,me,losses,seq,paused}=visiting;
     const visible=group=>Array.from(group.values()).filter(e=>e.actor.root.visible).map(e=>{
       const {x,y,z}=e.actor.root.position;
-      return {id:e.id,x,y,z,species:e.species,scale:e.scale,...(e.npc?{value:e.value}:{nick:e.label.textContent})};
+      return {id:e.id,x,y,z,species:e.species,scale:e.scale,...(e.npc?{value:e.value}:{
+        nick:e.nick??e.label.textContent,rating:e.rating??null,role:e.role??"player"})};
     });
     const {xp,rating,level,species,scale,reach}=me;
-    return {online,xp,rating,level,species,scale,reach,seq,losses,paused,
+    return {online,xp,rating,level,species,scale,reach,seq,losses,paused,role:liveRole(),
       players:visible(players),prey:visible(prey),targetId:focused?.id??null,
       canBite:ready(visiting,now())&&!losses&&!!focused&&focused.inReach,
       strike:visiting.attack?{age:visiting.attack.age,travel:visiting.attack.travel,
@@ -807,7 +931,8 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
         age:visiting.change.age,swapped:visiting.change.swapped}:null,
       remoteFlows:Array.from(players.values()).filter(e=>e.change).length};
   }
-  return {join,leave,bite,jaw,throat,strikeStep,setView,frame,inspect,
+  return {join,leave,bite,jaw,throat,strikeStep,setView,frame,inspect,moderate,
+    get role(){return liveRole();},
     get scale(){
       const c=visiting?.change;
       return c&&!c.swapped?c.oldScale:visiting?.me.scale??1;
