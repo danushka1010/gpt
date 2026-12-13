@@ -726,13 +726,14 @@ body:not([data-view=play]) #peerBadge { display:none; }
 }
 
 
-#fishStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
+#fishStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
   margin:8px auto 0;width:min(100%,252px);font:600 11px/1.12 system-ui,sans-serif;text-shadow:none}
 #fishStats div{display:grid;gap:2px;min-width:0;padding:4px 2px;
   background:#041f2da6;border:1px solid #a5dce72c;border-radius:6px}
 #fishStats dt{color:#b0d7de;font-size:10px;white-space:nowrap}
 #fishStats dd{color:#effdf9;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
-#fishStats div:last-child dd{color:#ffe6b1}
+#fishStats div:nth-child(3) dd{color:#ffe6b1}
+#fishStats div:last-child dd{color:#c3ffda}
 @media(max-height:460px) and (orientation:landscape){
   #fishStats{margin-top:4px;font-size:10px;gap:2px}
   #fishStats div{padding:2px 1px;gap:1px}#fishStats dt{font-size:9px}
@@ -999,4 +1000,65 @@ body[data-update] #pauseBtn { position:relative; }
   }
   body[data-update] #tools, body[data-update] #tools > div { gap:4px; }
   #releaseLink { font-size:12px; padding:0 8px; }
+}
+
+
+/* Evolution: the prey label is an estimate. Only a confirmed catch earns the
+   stationary receipt next to the XP meter. Nothing here captures input. */
+#hud #evoGuide {
+  --guide-accent:#d8eadc; --guide-line:#a9e6dd63;
+  padding:4px 8px; min-height:23px; gap:5px; color:#f3fcf6;
+  border:1px solid var(--guide-line); background:linear-gradient(135deg,#123741f8,#061d2ff5);
+  box-shadow:inset 0 1px #d2fff019,0 2px 9px #00132254;
+  border-radius:8px; font-size:12px; line-height:1.05; text-shadow:none;
+}
+#hud #evoGuide[data-ready] {
+  --guide-accent:#b4f1d7; --guide-line:#a8f1d69a;
+  color:#effff8; background:linear-gradient(135deg,#13483ff5,#063339f7);
+  padding:4px 8px; min-width:64px; justify-content:start;
+}
+#hud #evoGuide .evo-direction {
+  width:13px; height:13px; color:var(--guide-accent); stroke-width:2.2;
+}
+#hud #evoGuide .evo-value {
+  letter-spacing:.01em; font-variant-numeric:tabular-nums;
+}
+#hud #evoGuide .evo-xp-unit {
+  color:var(--guide-accent); font-size:9px; font-weight:650; letter-spacing:.07em;
+}
+#evoReward {
+  position:absolute; top:calc(100% + 9px); left:0;
+  pointer-events:none; text-shadow:none;
+}
+#evoReward .xp-card {
+  position:relative; display:flex; align-items:center; min-height:44px; gap:9px;
+  padding:5px 12px 5px 6px; border:1px solid #c5f1d580; border-radius:12px;
+  background:radial-gradient(ellipse at left center,#5bc3ad50,transparent 75%),linear-gradient(120deg,#115646fa,#0a2939fa);
+  box-shadow:inset 0 1px #e2fff123,0 4px 16px #00182166;
+  transform-origin:20% 50%;
+}
+#evoReward .xp-medal {
+  color:#a9f6cc; border:1px solid #aaf8c54d; border-radius:50%; width:29px; height:29px;
+  display:grid; place-items:center; background:#ddffdb1f; flex:none;
+}
+#evoReward .xp-card .icon { width:19px; height:19px; stroke-width:1.45; }
+#evoReward .xp-earned {
+  display:flex; align-items:baseline; gap:3px; white-space:nowrap;
+  color:#dbffed; font-size:10px; font-weight:750; letter-spacing:.06em;
+}
+#evoRewardAmount { color:#f4fff7; font-size:21px; line-height:1; letter-spacing:-.035em; }
+#evoReward .xp-caption { color:#bedfda; font-size:11px; white-space:nowrap; }
+#evoRewardAnnounce {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+@media(max-width:590px),(max-height:520px){
+  #hud #evoGuide { padding:3px 6px; min-height:21px; font-size:11px; }
+  #hud #evoGuide[data-ready] { padding:3px 6px; min-width:57px; }
+  #hud #evoGuide .evo-direction { width:12px; height:12px; }
+  #evoReward { top:calc(100% + 6px); }
+  #evoReward .xp-card { min-height:36px; padding:4px 9px 4px 4px; gap:6px; border-radius:10px; }
+  #evoReward .xp-caption { font-size:10px; }
+  #evoReward .xp-medal { width:24px; height:24px; }
+  #evoReward .xp-card .icon { width:16px; height:16px; }
+  #evoRewardAmount { font-size:18px; }
 }

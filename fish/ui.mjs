@@ -1,4 +1,4 @@
-import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=32";
+import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=33";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
 
 // Hand-drawn profile plates follow the mesh order in fish.mjs.
@@ -103,7 +103,30 @@ export function createUI(callbacks={}) {
   const pressed=new Set();
   const help=$("help"), input=$("roomInput"), output=$("roomCode");
   const profileDialog=$("profileDialog"), weatherDialog=$("weatherDialog"), nickInput=$("nickInput");
-  let savedNick="",actionTimer;
+  let savedNick="",actionTimer,rewardTimer=0,rewardMotion=null;
+  function clearXpReward(){
+    clearTimeout(rewardTimer);
+    rewardMotion?.cancel();rewardMotion=null;
+    const reward=$("evoReward");if(reward)reward.hidden=true;
+  }
+  function xpReward(gain){
+    if(view!=="play"||!Number.isSafeInteger(gain)||gain<=0||!document.body.hasAttribute("data-evolution"))return;
+    const reward=$("evoReward");if(!reward)return;
+    clearXpReward();
+    $("evoRewardAmount").textContent="+"+gain;
+    $("evoRewardAnnounce").textContent="Добыча съедена. Получено опыта: "+gain;
+    reward.hidden=false;
+    const card=reward.firstElementChild;
+    if(card.animate&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+      rewardMotion=card.animate([
+        {opacity:0,transform:"translateY(5px) scale(.94)",offset:0},
+        {opacity:1,transform:"translateY(0) scale(1)",offset:.14},
+        {opacity:1,transform:"translateY(0) scale(1)",offset:.83},
+        {opacity:0,transform:"translateY(-3px) scale(.99)",offset:1}
+      ],{duration:1560,easing:"cubic-bezier(.19,.69,.43,1)",fill:"forwards"});
+    }
+    rewardTimer=setTimeout(clearXpReward,1560);
+  }
   function actionFeedback(text,duration=450,hurt=false){
     setText("actionFeed",text);
     const marker=$("reefReticle");marker.dataset.flash=hurt?"hurt":"hit";
@@ -429,6 +452,7 @@ export function createUI(callbacks={}) {
     setText("fishLength",stats[0]<1?display(stats[0]*100)+" см":display(stats[0])+" м");
     setText("fishCruise",display(stats[1])+" м/с");
     setText("fishBurst",display(stats[2])+" м/с");
+    setText("fishMaxHealth",stats[3]??"");
   }
   function setFishStats(values){fishStats=values;writeFishStats(active);}
   function setSpecies(index){
@@ -481,11 +505,15 @@ export function createUI(callbacks={}) {
     setText("waitLabel",state==="connecting"?"Подключение…":role==="guest"?"Ждём ведущего":"Ждём друга");
     if(state==="error" && (view==="play" || view==="pause")) notify(text);
   }
-  function setStatus({depth,speed,habitat,score,total,peer,goal,quality,sound:audio,health=null,energy=100,boosting=false,recharging=false,filter=false,canStir=false,canChew=false,sparkWait=null}={}){
+  function setStatus({depth,speed,habitat,score,total,peer,goal,quality,sound:audio,health=null,maxHealth=100,energy=100,boosting=false,recharging=false,filter=false,canStir=false,canChew=false,sparkWait=null}={}){
     $("combatHud").hidden=health==null;
     if(health!=null){
-      $("healthFill").value=health;setText("healthNumber",health);
-      $("hud").dataset.life=health===0?"lost":health<=28?"low":"steady";
+      const bar=$("healthFill");
+      if(bar.max!==maxHealth)bar.max=maxHealth;
+      bar.value=health;
+      bar.setAttribute("aria-valuetext",health+" из "+maxHealth+" HP");
+      setText("healthNumber",health+" / "+maxHealth);
+      $("hud").dataset.life=health===0?"lost":health<=.28*maxHealth?"low":"steady";
       $("energyFill").value=energy;setText("energyNumber",energy+"%");
       $("energyHud").dataset.mode=energy===0?"empty":boosting?"boost":recharging?"charge":"ready";
     }
@@ -533,6 +561,7 @@ export function createUI(callbacks={}) {
   }
   function setView(mode){
     if(mode===view) return;
+    if(mode!=="play")clearXpReward();
     if(help.open) help.close();
     if(profileDialog.open)profileDialog.close();
     if(weatherDialog.open)weatherDialog.close();
@@ -693,5 +722,5 @@ export function createUI(callbacks={}) {
   window.addEventListener("blur",stopTouch);
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) stopTouch(); });
   setLobby();setSpecies(7);setView("title");
-  return {actionFeedback,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setIslandAccess,setPowers,setAdminEvents,setHideAndSeek,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
+  return {actionFeedback,xpReward,setNickname,setWeather,setWeatherAccess,setQuakeAccess,setIslandAccess,setPowers,setAdminEvents,setHideAndSeek,toggleWeather,weatherOpen:()=>weatherDialog.open,setView,setLobby,setStatus,setSpecies,setFishStats,notify,fatal};
 }

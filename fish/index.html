@@ -7,8 +7,9 @@
 <meta name="description" content="Расти от кузовка до китовой акулы в общем океане. Исследуй риф в одиночку или пригласи друга по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=32">
+<link rel="stylesheet" href="./style.css?v=33">
 <link rel="stylesheet" href="./profile.css?v=32">
+<link rel="stylesheet" href="./exit-countdown.css?v=33">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -127,6 +128,7 @@
           <div><dt>Длина</dt><dd id="fishLength"></dd></div>
           <div><dt>Ход</dt><dd id="fishCruise"></dd></div>
           <div><dt>Рывок</dt><dd id="fishBurst"></dd></div>
+          <div><dt>Здоровье</dt><dd id="fishMaxHealth"></dd></div>
         </dl>
       </div>
       <button type="button" id="nextFish" class="tool round" aria-label="Следующая рыба"><svg class="icon"><use href="#next"/></svg></button>
@@ -224,7 +226,7 @@
       </button>
     </div>
     <div id="combatHud" hidden>
-      <div class="health-tag"><span>Здоровье</span><b id="healthNumber">100</b></div>
+      <div class="health-tag"><span>Здоровье</span><b id="healthNumber">100 / 100</b></div>
       <progress id="healthFill" value="100" max="100" aria-label="Здоровье рыбы"></progress>
       <div id="energyHud" data-mode="ready" title="Расходуется при рывке и восстанавливается на обычном ходу">
         <div class="health-tag"><span>Энергия</span><b id="energyNumber">100%</b></div>
@@ -510,7 +512,7 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./update.mjs?v=32"></script>
-<script type="module" src="./main.mjs?v=32"></script>
+<script type="module" src="./update.mjs?v=33"></script>
+<script type="module" src="./main.mjs?v=33"></script>
 </body>
 </html>

@@ -1000,15 +1000,37 @@ function outerBath(placed=null,source=null){
   const grids=new Map(), n=oceanSteps, w=n+3;
   function grid(cx,cz){
     const id=cx+cz*65536;
-    if(grids.has(id))return grids.get(id);
+    const found=grids.get(id);
+    if(found)return found;
     const Y=new Float32Array(w*w),nearby=placed||islandsNear(cx*16+8,cz*16+8,cayReach+13);
     const sand=nearby.length?new Uint8Array(w*w):null;
-    for(let j=-1;j<=n+1;j++)for(let i=-1;i<=n+1;i++){
-      const x=(cx*n+i)*oceanStep,z=(cz*n+j)*oceanStep,k=(j+1)*w+i+1;
-      // Padded triangles use metres from the permanent ocean, even when
-      // the temporary group overlaps the seam of the original lagoon.
-      const bed=placed?source(x,z):outerBed(x,z,null);
-      Y[k]=sand?withCoast(bed,x,z,nearby,sand,k,!!placed):bed;
+    if(sand||placed){
+      for(let j=-1;j<=n+1;j++)for(let i=-1;i<=n+1;i++){
+        const x=(cx*n+i)*oceanStep,z=(cz*n+j)*oceanStep,k=(j+1)*w+i+1;
+        // Padded triangles use metres from the permanent ocean, even when
+        // the temporary group overlaps the seam of the original lagoon.
+        const bed=placed?source(x,z):outerBed(x,z,null);
+        Y[k]=sand?withCoast(bed,x,z,nearby,sand,k,!!placed):bed;
+      }
+    }else{
+      // Each 28-step tile has 31 samples per side. The three shared padded
+      // rows/columns are precisely the same world points and Float32 values
+      // in neighbouring open-water grids. Keep cays/overlay tiles on the
+      // full path because their sand masks depend on their local island list.
+      const adjoining=(x,z)=>{
+        const g=grids.get(x+z*65536);
+        return g&&g.cx===x&&g.cz===z&&!g.sand?g.Y:null;
+      };
+      const west=adjoining(cx-1,cz),east=adjoining(cx+1,cz),
+        north=adjoining(cx,cz-1),south=adjoining(cx,cz+1);
+      const x0=west?3:0,x1=east?n:w,j0=north?3:0,j1=south?n:w;
+      if(north)Y.set(north.subarray(n*w));if(south)Y.set(south.subarray(0,3*w),n*w);
+      for(let j=j0;j<j1;j++){
+        const k=j*w,z=(cz*n+j-1)*oceanStep;
+        if(west){Y[k]=west[k+n];Y[k+1]=west[k+n+1];Y[k+2]=west[k+n+2];}
+        for(let i=x0;i<x1;i++)Y[k+i]=outerBed((cx*n+i-1)*oceanStep,z,null);
+        if(east){Y[k+n]=east[k];Y[k+n+1]=east[k+1];Y[k+n+2]=east[k+2];}
+      }
     }
     const data={cx,cz,Y,nearby,sand};
     grids.set(id,data);
@@ -1469,8 +1491,7 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
       obstacles.get(id).push([x,z,rx,rz,y,h]);
     }
   }
-  function height(x,z){
-    let y=contactGround(x,z);
+  function raisedHeight(x,z,y){
     const nearby=obstacles.get(Math.floor(x/4)+128*Math.floor(z/4));
     if(nearby)for(const [cx,cz,w,d,base,h] of nearby){
       const r=((x-cx)/w)**2+((z-cz)/d)**2;
@@ -1478,9 +1499,10 @@ function buildWorld(T,scene,sun,mat,kelp,tests){
     }
     return y;
   }
+  function height(x,z){return raisedHeight(x,z,contactGround(x,z));}
   function sandAt(x,z){
     const y=contactGround(x,z);
-    if(height(x,z)>y+.09)return 0;
+    if(raisedHeight(x,z,y)>y+.09)return 0;
     const overlay=tests.floor(x,z)>=y,local=Math.abs(x)<64&&Math.abs(z)<64;
     const bank=(overlay?tests.floor(x,z,true):local?0:outside.floor(x,z,true))/255;
     const bedRock=local&&!overlay?homeKind(x,z):reefRock(x,z,y);
