@@ -3,7 +3,7 @@ import {makeQuake} from "./quake.mjs?v=21";
 import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=25";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=25";
-import {createUI} from "./ui.mjs?v=28";
+import {createUI} from "./ui.mjs?v=29";
 import {installOptics} from "./optics.mjs?v=25";
 import {makeSplashes} from "./splash.mjs?v=13";
 import {makeSediment} from "./sediment.mjs?v=10";
@@ -13,7 +13,7 @@ import {makePredator} from "./predator.mjs?v=25";
 import {makeThunderAudio} from "./thunder.mjs?v=10";
 import {makeEnergy} from "./energy.mjs?v=10";
 import {makeContacts} from "./contact.mjs?v=25";
-import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=27";
+import {makeLobby,SwimmerTimeline,cleanNickname} from "./net.mjs?v=29";
 
 const T=globalThis.THREE;
 const canvas=document.getElementById("scene");

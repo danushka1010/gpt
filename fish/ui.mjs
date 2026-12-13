@@ -1,3 +1,4 @@
+import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=29";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
 
 // These five hand-drawn profile plates follow the mesh order in fish.mjs.
@@ -85,14 +86,7 @@ const setText=(id,value)=>{
   if(el.textContent!==next) el.textContent=next;
 };
 const metric=n=>(Number.isFinite(n)?Math.abs(n):0).toFixed(1).replace(".",",");
-const codeFrom=value=>{
-  // Accept copied codes with ordinary spaces, a nonbreaking hyphen, or a Russian keyboard layout.
-  const latin="QWERTYUIOPASDFGHJKLZXCVBNM";
-  const raw=String(value).toUpperCase().replace(/[ЙЦУКЕНГШЩЗФЫВАПРОЛДЯЧСМИТЬ]/g,
-    ch=>latin["ЙЦУКЕНГШЩЗФЫВАПРОЛДЯЧСМИТЬ".indexOf(ch)])
-    .replace(/[\s\u2010-\u2015\u2212-]/g,"").replace(/^F(?=.{8}$)/,"");
-  return /^[A-Z0-9]{8}$/.test(raw) ? "F-"+raw : "";
-};
+
 
 export function createUI(callbacks={}) {
   let fishStats=[];
@@ -460,7 +454,7 @@ export function createUI(callbacks={}) {
     $("waiting").hidden=connected;
     $("enter").hidden=!connected;
     if(state==="idle") input.value="";
-    output.value=codeFrom(code) || code;
+    output.value=code;
     const readyHint=touchQuery.matches?"Друг в лобби. Прятки появятся в настройках после погружения.":"Друг в лобби. Для пряток нажми Y после погружения.";
     setText("lobbyText",state==="idle"?"Создайте лобби или введите код друга.":connected?readyHint:text);
     const settingsLabel=connected?"Прятки, способности и погода":"Способности и погода";
@@ -552,15 +546,15 @@ export function createUI(callbacks={}) {
   $("joinForm").addEventListener("submit",event=>{
     event.preventDefault();
     if(view!=="lobby" || !["idle","error"].includes(phase)) return;
-    const code=codeFrom(input.value);
-    if(!code){
-      setLobby({state:"error",text:"Проверь код: после F- должно быть 8 букв или цифр."});
+    const invite=readInvite(input.value);
+    if(invite.error){
+      setLobby({state:"error",text:invite.error==="version"?versionMessage:"Введи код лобби целиком, например "+formatInvite("ABCD2345")+"."});
       input.focus();input.select();
       return;
     }
-    input.value=code;
+    input.value=formatInvite(invite.code);
     input.blur();
-    callbacks.onJoin?.(code);
+    callbacks.onJoin?.(input.value);
   });
   function selectCode(){ output.select();output.setSelectionRange(0,output.value.length); }
   output.addEventListener("click",selectCode);

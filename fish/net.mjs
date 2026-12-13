@@ -1,5 +1,6 @@
+import {REEF_BUILD,formatInvite,readInvite,versionMessage} from "./build.mjs?v=29";
 const CODE=/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
-const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/room";
+const GATEWAY="https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/room";
 const sign="#f263bc", sharkSign="#80acb6", WRAP=0x100000, WORLD_SCALE=4, SECTOR_SIZE=384, SECTOR_BIAS=2048, POSITION_LIMIT=786625, TIME_TAG=0xe00000, MAKO_TAG=0xf00000, WHALE_TAG=0xc00000, SAIL_TAG=0xb00000, ACTION_MASK=15;
 const bound=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(a,b,t)=>a+(b-a)*t;
 const valid=(x,a,b)=>typeof x==="number"&&Number.isFinite(x)&&x>=a&&x<=b;
@@ -299,7 +300,7 @@ function freshHide(){
     cfg:null,out:null,result:null,receipt:null,missing:0,tag:null,tagSeq:0,tagSeen:-1,tagSerialAt:-Infinity,
     peerActive:false,lastTick:-1,lastAtMs:-Infinity};
 }
-const messages={missing:"Комната не найдена. Проверьте код и оставьте вкладку хозяина открытой.",full:"В комнате уже два игрока.",busy:"Сервер занят. Попробуйте ещё раз.",closed:"Хозяин закрыл комнату. Создайте новую.",service:"Не удалось связаться с сервером лобби."};
+const messages={version:versionMessage,missing:"Комната не найдена. Проверьте код и оставьте вкладку хозяина открытой.",full:"В комнате уже два игрока.",busy:"Сервер занят. Попробуйте ещё раз.",closed:"Хозяин закрыл комнату. Создайте новую.",service:"Не удалось связаться с сервером лобби."};
 export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onProfile=()=>{},onWeather=()=>{},onAdmin=()=>{},onAdminAccess=()=>{},onEcology=()=>{},onPowers=()=>{},onIslets=()=>{},
     onHideSupport=()=>{},onHideRound=()=>{},onHideEnd=()=>{},onHideTag=()=>{}}={}){
   let room=null, mode="idle", role="", linked=false, peerEpoch="", serial=0, timer=0, fails=0, lastTick="";
@@ -595,13 +596,13 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
     if(!m){const i=chunkNo++%chunks.length;m={i,value:chunks[i]};}
     return {p:encode(x,Math.max(0,performance.now()-roomZero),{...m,weather:role==="host"?weather:0}),e:[]};
   }
-  function tell(state,text){mode=state;onLobby({state,text,role,code:room?"F-"+room.code:""});}
+  function tell(state,text){mode=state;onLobby({state,text,role,code:room?formatInvite(room.code):""});}
   function updatePresence(state){if(state!==linked){linked=state;onPresence(state);}}
   async function ask(payload,keepalive=false){
     const c=keepalive?null:new AbortController();
     const t=c?setTimeout(()=>c.abort(),6800):0;
     try{
-      const r=await fetch(GATEWAY,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},mode:"cors",credentials:"omit",cache:"no-store",keepalive,signal:c?.signal,body:JSON.stringify(payload)});
+      const r=await fetch(GATEWAY,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},mode:"cors",credentials:"omit",cache:"no-store",keepalive,signal:c?.signal,body:JSON.stringify({...payload,build:REEF_BUILD})});
       const a=await r.json();
       if(!r.ok)throw Object.assign(new Error(a?.error||"service"),{code:a?.error});
       return a;
@@ -615,13 +616,18 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
   function fail(txt){leave(false);tell("error",txt);}
   function timerFor(id,time){clearTimeout(timer);timer=setTimeout(()=>step(id),time);}
   async function start(task,key=""){
-    if(task==="join"&&!CODE.test(key))return tell("error","Введите код из восьми символов, например F-ABCD2345.");
+    if(task==="join"){
+      const invite=readInvite(key);
+      if(invite.error)return tell("error",invite.error==="version"?versionMessage:"Введи код лобби целиком, например "+formatInvite("ABCD2345")+".");
+      key=invite.code;
+    }
     leave(false);const id=serial;
     role=task==="create"?"host":"guest";tell("connecting",role==="host"?"Открываю комнату…":"Ищу комнату…");
     try{
       const v=await ask(task==="create"?{a:"create"}:{a:"join",code:key});
       if(id!==serial){if(v.token)ask({...v,a:"leave"},true).catch(()=>{});return;}
       if(!CODE.test(v.code)||typeof v.token!=="string"||v.role!==role)throw Error("invalid");
+      if(v.build!==REEF_BUILD)throw Object.assign(Error("version"),{code:"version"});
       room={code:v.code,token:v.token,role};roomZero=performance.now();
       if(role==="host")tell("waiting","Передайте код другу. Он зайдёт по этой же ссылке.");
       timerFor(id,0);
@@ -687,12 +693,12 @@ export function makeLobby({onLobby=()=>{},onRemote=()=>{},onPresence=()=>{},onPr
       timerFor(id,connected?(outbound?.active?bound(155-rtt,56,132):180):920);
     }catch(e){
       if(id!==serial)return;
-      if(e.code==="closed"||++fails>=5){fail(messages[e.code]||"Связь с комнатой прервалась.");return;}
+      if(e.code==="closed"||e.code==="version"||++fails>=5){fail(messages[e.code]||"Связь с комнатой прервалась.");return;}
       timerFor(id,Math.min(1600,300*fails));
     }
   }
   addEventListener("pagehide",()=>leave(false));
-  return {create:()=>start("create"),join:v=>start("join",String(v).toUpperCase().replace(/[\s-]/g,"").replace(/^F(?=.{8}$)/,"")),
+  return {create:()=>start("create"),join:v=>start("join",v),
     leave,isUp:()=>linked,role:()=>role,hasRoom:()=>!!room,nickname:setNickname,weather:setWeather,admin:sendAdmin,powers:sendPowers,
     grantAdmin,worldTime,markEcology,islets:sendIslets,hideSupported,hideRound,hideEnd,hideTag,
     adminAllowed:()=>role==="host"||role==="guest"&&leased,granted:()=>role==="host"?grant:leased,
