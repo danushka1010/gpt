@@ -11,6 +11,8 @@ const tokenValid = token => typeof token === "string" && /^[0-9a-f]{64}$/.test(t
 const validProfile = p => p && typeof p.nick === "string" && p.nick.length > 0 &&
   typeof p.id === "string" && Number.isFinite(p.playMs) && p.playMs >= 0;
 const $ = id => document.getElementById(id);
+const normalizeNick = value => value.normalize("NFKC").trim().replace(/ +/g," ");
+const validNick = value => /^[a-zа-яё0-9 ._-]{2,18}$/u.test(value.toLowerCase());
 const usablePassword = (value, minimum) => {
   const n = [...value].length;
   return n >= minimum && n <= 128 && Boolean(value.trim());
@@ -129,6 +131,8 @@ export function createReefProfile({
   const form = $("authForm"), login = $("accountLogin"), nick = $("accountNick"), password = $("accountPassword");
   const authStatus = $("accountStatus"), leadersStatus = $("leadersStatus");
   const titleMenu = $("accountTitleSelect"), setTitleButton = $("saveAccountTitle");
+  const rename=$("accountRename"), renameForm=$("renameForm"), renameStatus=$("renameStatus");
+  const newNick=$("newGameNick"), saveNick=$("saveGameNick");
   const security = $("accountSecurity"), securityForm = $("securityForm"), securityStatus = $("securityStatus");
   const currentPassword = $("oldGamePassword"), newPassword = $("newGamePassword"), repeated = $("repeatGamePassword");
   const securityFields = [currentPassword, newPassword, repeated];
@@ -242,6 +246,7 @@ export function createReefProfile({
     securityForm.setAttribute("aria-busy", String(value && Boolean(rotatingFrom)));
     $("saveGamePassword").disabled = value;
     for (const input of securityFields) input.readOnly = value;
+    renameControls();
     identityControls();
   }
   function themeNews(before, after) {
@@ -304,6 +309,7 @@ export function createReefProfile({
     $("retryAccount").hidden = $("forgetAccount").hidden = restoring;
     onFishProgress?.(user?.evolution?.level);
     cardEditor.setProfile(user);
+    renameControls();
     bonusFrames(user?.bonusFrames);
     $("accountLabel").textContent = user?.nick || "Профиль";
     const label = user ? "Профиль: " + user.nick : "Профиль";
@@ -339,7 +345,7 @@ export function createReefProfile({
   function clearSession() {
     const wasSignedIn = Boolean(token);
     token = ""; user = null; restoring = false; lastHeartbeatError = ""; identityStamp = "";
-    resetIdentityForm(); clearSecurity(true, true);
+    resetIdentityForm(); clearSecurity(true, true); resetRename(true);
     writeToken("");
     syncTime();
     form.reset(); setAuthType(false);
@@ -541,7 +547,7 @@ export function createReefProfile({
     }
     dialog.scrollTop = 0;
     board.style.minHeight = "";
-    clearPassword(); clearSecurity(true, true);
+    clearPassword(); clearSecurity(true, true); resetRename(true);
     friends.show(tab===friendsTab);
     if (tab === leadersTab) {
       resetIdentityForm();
@@ -620,9 +626,9 @@ export function createReefProfile({
     if (busy || token || !dialog.open) return;
     clearInvalid();
     const loginValue = login.value.normalize("NFKC").trim().toLowerCase();
-    const nickValue = nick.value.normalize("NFKC").trim().replace(/ +/g, " ");
+    const nickValue = normalizeNick(nick.value);
     if (!/^[a-zа-яё0-9._-]{3,24}$/u.test(loginValue)) return authError(new Error("invalid_login"));
-    if (register && (!/^[a-zа-яё0-9 ._-]{2,18}$/u.test(nickValue.toLowerCase()) || loginValue === nickValue.toLowerCase())) {
+    if (register && (!validNick(nickValue) || loginValue === nickValue.toLowerCase())) {
       return authError(new Error("invalid_nick"));
     }
     if (!usablePassword(password.value, register ? 12 : 8))
@@ -684,6 +690,55 @@ export function createReefProfile({
     event.preventDefault();
     if (busy || !user || !canUseTitle(titleMenu.value,user.role,user.playMs) || titleMenu.value===user.title) return;
     saveTitle(titleMenu.value);
+  });
+
+  function renameControls(){
+    newNick.readOnly=busy;
+    saveNick.disabled=busy||!user||!token||!rename.open||normalizeNick(newNick.value)===user.nick||!normalizeNick(newNick.value);
+  }
+  function resetRename(collapse=false){
+    if(collapse)rename.open=false;
+    newNick.value=user?.nick??"";
+    newNick.removeAttribute("aria-invalid");
+    message(renameStatus);
+    renameControls();
+  }
+  rename.addEventListener("toggle",()=>{
+    if(!rename.open)resetRename();else renameControls();
+  });
+  newNick.addEventListener("input",()=>{
+    newNick.removeAttribute("aria-invalid");
+    message(renameStatus);
+    renameControls();
+  });
+  function renameProblem(code){
+    const input=["invalid_nick","nick_taken"].includes(code);
+    if(input)newNick.setAttribute("aria-invalid","true");
+    message(renameStatus,errorText(new Error(code)),true);
+    if(input&&dialog.open&&rename.open)newNick.focus({preventScroll:true});
+  }
+  renameForm.addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(busy||!user||!token||!dialog.open||!rename.open)return;
+    const value=normalizeNick(newNick.value);
+    if(value===user.nick)return;
+    if(!validNick(value))return renameProblem("invalid_nick");
+    const key=token;
+    setBusy(true);
+    message(renameStatus,"Сохраняем ник…");
+    try{
+      const data=await request({a:"setNick",session:key,nick:value});
+      if(key!==token)return;
+      if(data.profile?.nick!==value||!setCurrent(data.profile))throw Error("service");
+      newNick.value=user.nick;
+      message(renameStatus,"Ник изменён: "+user.nick+".");
+    }catch(err){
+      if(key!==token)return;
+      if(err.message==="session")expired(key);
+      else renameProblem(err.message);
+    }finally{
+      setBusy(false);
+    }
   });
 
   function securityProblem(input, text) {
@@ -771,7 +826,7 @@ export function createReefProfile({
   dialog.addEventListener("close", () => {
     if (dialog.open) return; // A failed join can reopen the dialog in the same tick.
     boardRequest++; friends.show(false);
-    form.reset(); clearPassword(); clearInvalid(); resetIdentityForm(); clearSecurity(true, true); cardEditor.resetDraft();
+    form.reset(); clearPassword(); clearInvalid(); resetIdentityForm(); clearSecurity(true, true); resetRename(true); cardEditor.resetDraft();
     if (!busy && !token && authStatus.textContent !== errors.session) message(authStatus);
   });
   dialog.addEventListener("click", e => {

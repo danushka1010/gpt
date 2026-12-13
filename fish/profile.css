@@ -449,3 +449,12 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 @media(max-width:365px){
   .acct-metrics .icon{display:none}
 }
+
+#reefAccount .acct-rename{margin-top:10px}
+#reefAccount .acct-rename>summary{cursor:pointer;color:#e5f9f6;font-weight:620;font-size:14px}
+#reefAccount .acct-rename[open]>summary{margin-bottom:7px}
+#reefAccount #renameForm{margin-top:12px}
+#reefAccount .acct-rename-label{font-size:13px;color:#cae4e8}
+#reefAccount .acct-rename input[aria-invalid=true]{border-color:#ffb696}
+#reefAccount #renameStatus:not(:empty){margin-top:8px;font-size:12px;line-height:1.3;color:#d1efdc}
+#reefAccount #renameStatus[data-error]{color:#ffbdab}

@@ -12,7 +12,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./style.css?v=47.1">
 <link rel="stylesheet" href="./fish-catalog.css?v=48">
-<link rel="stylesheet" href="./profile.css?v=50">
+<link rel="stylesheet" href="./profile.css?v=52">
 <link rel="stylesheet" href="./friends.css?v=45">
 <link rel="stylesheet" href="./player-card.css?v=46">
 <link rel="stylesheet" href="./server-roster.css?v=44">
@@ -387,6 +387,18 @@
         </form>
         <p id="identityStatus" role="status" aria-live="polite" aria-atomic="true"></p>
       </section>
+      <details class="acct-identity-choices acct-rename" id="accountRename">
+        <summary>Изменить ник профиля</summary>
+        <p class="acct-note" id="renameHelp">Ник виден в «Эволюции», списке друзей и рейтингах. Логин и прогресс не меняются.</p>
+        <form id="renameForm" method="post" novalidate>
+          <label class="acct-rename-label" for="newGameNick">Новый ник</label>
+          <div class="acct-title-entry">
+            <input type="text" id="newGameNick" maxlength="32" autocomplete="off" spellcheck="false" required aria-describedby="renameHelp renameStatus">
+            <button id="saveGameNick" type="submit" class="tool" disabled>Сохранить</button>
+          </div>
+        </form>
+        <p id="renameStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+      </details>
       <details class="acct-identity-choices acct-security" id="accountSecurity">
         <summary>Изменить пароль</summary>
         <p class="acct-note" id="securityHelp">После смены пароля на других устройствах нужно будет войти заново.</p>
@@ -658,6 +670,6 @@
 </dialog>
 <script src="./three.min.js"></script>
 <script type="module" src="./update.mjs?v=44"></script>
-<script type="module" src="./main.mjs?v=50"></script>
+<script type="module" src="./main.mjs?v=52"></script>
 </body>
 </html>

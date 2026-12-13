@@ -1,6 +1,6 @@
 // The public ocean alone follows this UTC cycle. Independent browser joins,
 // reconnects and pauses neither restart the cycle nor accumulate frame drift.
-export const DAY_MS=240_000, NIGHT_MS=120_000, CYCLE_MS=DAY_MS+NIGHT_MS;
+export const DAY_MS=240_000, NIGHT_MS=60_000, CYCLE_MS=DAY_MS+NIGHT_MS;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const smooth=(a,b,x)=>{
   const u=clamp((x-a)/(b-a),0,1);
@@ -8,7 +8,10 @@ const smooth=(a,b,x)=>{
 };
 
 export function cycleLight(epoch,out={}){
-  const phase=((epoch%CYCLE_MS)+CYCLE_MS)%CYCLE_MS, t=phase/1000;
+  const phase=((epoch%CYCLE_MS)+CYCLE_MS)%CYCLE_MS, seconds=phase/1000;
+  // Keep the established gradients and sun path, retiming only the old
+  // 120-second night segment onto the new 60-second clock.
+  const t=(phase<=DAY_MS?phase:DAY_MS+2*(phase-DAY_MS))/1000;
   const aroundDawn=t>300?t-360:t;
   const sunset=smooth(212,226,t)*(1-smooth(239,257,t));
   const sunrise=smooth(-24,-8,aroundDawn)*(1-smooth(6,24,aroundDawn));
@@ -20,7 +23,9 @@ export function cycleLight(epoch,out={}){
   out.remaining=(phase<DAY_MS?DAY_MS:CYCLE_MS)-phase;
   const rising=aroundDawn>=-13&&aroundDawn<22,setting=t>=220&&t<252;
   out.sky=rising?"sunrise":setting?"sunset":out.phase;
-  out.skyRemaining=rising?(22-aroundDawn)*1000:setting?252000-phase:out.remaining;
+  out.skyRemaining=rising
+    ?(seconds>=293.5?CYCLE_MS-phase+22_000:22_000-phase)
+    :setting?246_000-phase:out.remaining;
   // A tilted great circle: the sun still travels under the horizon during
   // night, so the visual direction never wraps abruptly at 0:00.
   const angle=Math.PI*(t<=240?t/240:1+(t-240)/120);
