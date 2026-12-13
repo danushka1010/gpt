@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#063543">
-<meta name="description" content="Выбери рыбу и исследуй коралловую лагуну. Сыграй один или пригласи друга в свой риф по коду.">
+<meta name="description" content="Расти от кузовка до китовой акулы в общем океане. Исследуй риф в одиночку или пригласи друга по коду.">
 <title>Тихий риф</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./style.css?v=30">
+<link rel="stylesheet" href="./style.css?v=31">
+<link rel="stylesheet" href="./profile.css?v=31">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -27,6 +28,16 @@
     <symbol id="school" viewBox="0 0 32 24">
       <path d="M2 8Q8 1 16 6Q19 8 22 4Q21 8 22 12Q19 8 16 10Q8 15 2 8ZM10 17Q15 10 24 15Q26 17 30 13Q29 17 30 21Q26 17 24 19Q15 24 10 17Z"/>
       <path d="M6.8 7.6h.1m7.8 9h.1" stroke-width="2.5"/>
+    </symbol>
+    <symbol id="accountPerson" viewBox="0 0 24 24">
+      <circle cx="12" cy="7.5" r="3.8"/><path d="M4 20v-1.5C4 15.5 7 14 12 14s8 1.5 8 4.5V20"/>
+    </symbol>
+    <symbol id="accountCup" viewBox="0 0 24 24">
+      <path d="M6.5 3h11v6c0 3.3-2.6 6-5.5 6s-5.5-2.7-5.5-6zM6.5 5H3v2.5A4.5 4.5 0 0 0 7.5 12m10-7H21v2.5a4.5 4.5 0 0 1-4.5 4.5M12 15v3.5m-4 2h8"/>
+    </symbol>
+    <symbol id="oceanMark" viewBox="0 0 32 28">
+      <path d="M4 15a12 12 0 0 1 24 0M2 18q3.5-2.8 7 0t7 0 7 0 7 0M6.5 23q2-1.5 4.7 0t5.3 0 5 0 4.2 0"/>
+      <path d="M10 11q3.5-4.5 9-.9l3.4-1.8a6.7 6.7 0 0 0 0 5.4L19 11.9q-5.5 3.6-9-.9z"/>
     </symbol>
     <symbol id="next" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
     <symbol id="prev" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
@@ -71,6 +82,12 @@
     <button id="helpBtn" class="tool" type="button" aria-label="Управление">
       <svg class="icon pointer"><use href="#kbd"/></svg><svg class="icon touch"><use href="#pad"/></svg><span>Управление</span>
     </button>
+    <button id="accountBtn" type="button" class="tool" aria-label="Профиль" aria-haspopup="dialog" aria-controls="reefAccount" title="Профиль">
+      <svg class="icon" aria-hidden="true"><use href="#accountPerson"/></svg><span id="accountLabel">Профиль</span>
+    </button>
+    <button id="leadersBtn" type="button" class="tool" aria-label="Лидеры" aria-haspopup="dialog" aria-controls="reefAccount" title="Лидеры">
+      <svg class="icon" aria-hidden="true"><use href="#accountCup"/></svg><span>Лидеры</span>
+    </button>
     <button id="profileBtn" class="tool" type="button" aria-label="Изменить ник" title="Изменить ник"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.3"/><path d="M5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span id="menuNick">Ник</span></button>
     </div>
     <div id="releaseNotice" role="status" aria-atomic="true" hidden>
@@ -87,10 +104,15 @@
   <section id="title" class="panel" aria-labelledby="gameName">
     <svg class="icon emblem"><use href="#crest"/></svg>
     <h1 id="gameName">Тихий <i>риф</i></h1>
-    <p class="intro">Океан без границ: песчаные острова, глубокие каньоны и большая белая акула.</p>
+    <p class="intro">Начни маленькой рыбкой. Охоться в общем океане и вырасти до китовой акулы.</p>
     <div class="actions">
-      <button class="action primary" type="button" id="solo"><svg class="icon"><use href="#fish"/></svg>Играть одному<svg class="icon arrow"><use href="#next"/></svg></button>
-      <button class="action" type="button" id="multi"><svg class="icon"><use href="#school"/></svg>Мультиплеер<svg class="icon arrow"><use href="#next"/></svg></button>
+      <button class="action primary" type="button" id="evolutionBtn">
+        <svg class="icon" aria-hidden="true"><use href="#oceanMark"/></svg>
+        <span>Эволюция<small>Общий мир без кода</small></span>
+        <svg class="icon arrow" aria-hidden="true"><use href="#next"/></svg>
+      </button>
+      <button class="action" type="button" id="solo" aria-label="Играть одному"><svg class="icon" aria-hidden="true"><use href="#fish"/></svg><span class="wide-mode">Играть одному</span><span class="short-mode">Одному</span><svg class="icon arrow" aria-hidden="true"><use href="#next"/></svg></button>
+      <button class="action" type="button" id="multi" aria-label="Мультиплеер по коду"><svg class="icon" aria-hidden="true"><use href="#school"/></svg><span>С другом<span class="wide-mode"> по коду</span></span><svg class="icon arrow" aria-hidden="true"><use href="#next"/></svg></button>
     </div>
   </section>
 
@@ -121,7 +143,7 @@
       <form id="joinForm" autocomplete="off">
         <label class="section-label" for="roomInput">Или введи код друга</label>
         <div class="code-entry">
-          <input id="roomInput" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" translate="no" placeholder="F30-XXXXXXXX" maxlength="24" inputmode="text" enterkeyhint="go">
+          <input id="roomInput" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="characters" translate="no" placeholder="F31-XXXXXXXX" maxlength="24" inputmode="text" enterkeyhint="go">
           <button class="submit" type="submit" id="join" aria-label="Подключиться по коду"><svg class="icon"><use href="#next"/></svg></button>
         </div>
       </form>
@@ -238,6 +260,97 @@
   </section>
 </main>
 
+<dialog class="reef-dialog" id="reefAccount" aria-label="Профиль и лидеры">
+  <header class="acct-nav">
+    <div role="tablist" aria-label="Разделы">
+      <button type="button" role="tab" id="accountTab" aria-controls="accountPane" aria-selected="true">
+        <svg class="icon" aria-hidden="true"><use href="#accountPerson"/></svg>Профиль
+      </button>
+      <button type="button" role="tab" id="leadersTab" aria-controls="leadersPane" aria-selected="false" tabindex="-1">
+        <svg class="icon" aria-hidden="true"><use href="#accountCup"/></svg>Лидеры
+      </button>
+    </div>
+    <button id="closeAccount" type="button" aria-label="Закрыть" class="tool round"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+  </header>
+  <section role="tabpanel" id="accountPane" aria-labelledby="accountTab">
+    <div id="authGuest">
+      <h2 id="authTitle">Вход в профиль</h2>
+      <p id="authIntro" class="acct-note">Войди, чтобы играть в «Эволюцию» и сохранять прогресс.</p>
+      <form id="authForm" method="post" novalidate>
+        <div class="acct-field">
+          <label for="accountLogin">Логин</label>
+          <input id="accountLogin" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="48" aria-describedby="accountLoginHint accountStatus" required>
+          <small id="accountLoginHint" hidden>Личный логин: 3–24 символа, без пробелов.</small>
+        </div>
+        <div id="accountNickField" class="acct-field" hidden>
+          <label for="accountNick">Ник для других игроков</label>
+          <input id="accountNick" type="text" autocomplete="nickname" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="36" aria-describedby="accountNickHint accountStatus" disabled>
+          <small id="accountNickHint">2–18 символов. Ник должен отличаться от логина.</small>
+        </div>
+        <div class="acct-field">
+          <label for="accountPassword">Пароль</label>
+          <div class="acct-pass">
+            <input id="accountPassword" type="password" autocomplete="current-password" maxlength="256" aria-describedby="accountPasswordHint accountStatus" required>
+            <button type="button" id="showPassword" aria-label="Показать пароль" aria-pressed="false">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M1.5 12q10.5-14 21 0-10.5 14-21 0Z"/><circle cx="12" cy="12" r="3"/><path class="acct-slash" d="M4 4l16 16"/>
+              </svg>
+            </button>
+          </div>
+          <small id="accountPasswordHint" hidden>8–128 символов. Не используй пароль от других сайтов.</small>
+        </div>
+        <button id="authSubmit" class="action primary" type="submit"><span>Войти</span><svg class="icon" aria-hidden="true"><use href="#next"/></svg></button>
+      </form>
+      <button class="acct-link" type="button" id="authSwitch">Создать профиль</button>
+    </div>
+    <div id="authMember" hidden>
+      <div class="acct-identity">
+        <div id="accountPortrait" aria-hidden="true"><svg class="icon"><use href="#fish"/></svg></div>
+        <div>
+          <h2 id="accountName"></h2>
+          <p id="accountFish" class="acct-note"></p>
+        </div>
+      </div>
+      <dl class="acct-stats">
+        <div><dt>Время в игре</dt><dd id="accountTime"></dd></div>
+        <div id="ratingBlock" hidden><dt>Рейтинг MMR</dt><dd id="accountRating"></dd></div>
+      </dl>
+      <div id="accountProgress" hidden>
+        <div><span id="evoHint"></span><span id="accountXp"></span></div>
+        <progress id="evoMeter" aria-label="Опыт до нового вида"></progress>
+      </div>
+      <p class="acct-note" id="memberHint">В общем мире ешь добычу, получай опыт и открывай новые виды.</p>
+      <button id="enterEvolution" type="button" class="action primary"><svg class="icon" aria-hidden="true"><use href="#oceanMark"/></svg>Играть в «Эволюцию»<svg class="icon arrow" aria-hidden="true"><use href="#next"/></svg></button>
+      <button type="button" id="logoutBtn" class="acct-link">Выйти из профиля</button>
+    </div>
+    <div id="authRestore" hidden>
+      <h2>Твой профиль</h2>
+      <button id="retryAccount" type="button" class="action primary" hidden>Повторить</button>
+      <button id="forgetAccount" type="button" class="acct-link" hidden>Выйти из профиля</button>
+    </div>
+    <p id="accountStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+    <footer class="acct-foot"><button type="button" id="editLobbyNick">Изменить ник в лобби</button></footer>
+  </section>
+  <section role="tabpanel" id="leadersPane" aria-labelledby="leadersTab" hidden>
+    <div class="acct-heading">
+      <h2>Лидеры</h2>
+      <button type="button" id="leadersRefresh" class="tool round" aria-label="Обновить список" title="Обновить список">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M4 10a8 8 0 0 1 15.7-1M20 14a8 8 0 0 1-15.7 1"/></svg>
+      </button>
+    </div>
+    <p class="acct-note">Топ-100 по времени в игре.</p>
+    <div id="myPlace" hidden></div>
+    <p id="leadersStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div id="leaderScroll" role="region" aria-label="Рейтинг игроков" tabindex="0" hidden>
+      <table aria-label="Время в игре" class="acct-table">
+        <thead><tr><th scope="col" aria-label="Место">№</th><th scope="col">Игрок</th><th scope="col">В игре</th></tr></thead>
+        <tbody id="leaderRows"></tbody>
+      </table>
+    </div>
+    <p class="reef-fine">Засчитывается игра во всех режимах после входа в профиль. Пауза и время в меню не учитываются.</p>
+  </section>
+</dialog>
+
 <dialog id="help" aria-labelledby="helpTitle">
   <button class="tool round" id="closeHelp" type="button" aria-label="Закрыть"><svg class="icon"><use href="#close"/></svg></button>
   <h2 id="helpTitle">Управление</h2>
@@ -265,9 +378,9 @@
 </dialog>
 <dialog class="reef-dialog" id="profileDialog" aria-labelledby="profileTitle">
   <button class="tool round reef-close" id="closeProfile" type="button" aria-label="Закрыть настройку ника"><svg class="icon"><use href="#close"/></svg></button>
-  <p class="reef-kicker">ТВОЙ ПРОФИЛЬ</p>
-  <h2 id="profileTitle">Ник в игре</h2>
-  <p class="reef-subtitle" id="nameHint">Друг увидит этот ник над твоей рыбой.</p>
+  <p class="reef-kicker">ИГРА ВДВОЁМ</p>
+  <h2 id="profileTitle">Ник в лобби</h2>
+  <p class="reef-subtitle" id="nameHint">Друг увидит этот ник над твоей рыбой. Ник профиля при этом не изменится.</p>
   <form id="profileForm">
     <label class="section-label" for="nickInput">Ник</label>
     <input type="text" id="nickInput" autocomplete="off" spellcheck="false" placeholder="Игрок" maxlength="32" aria-describedby="nameHint" autofocus>
@@ -385,7 +498,7 @@
   </div>
 </dialog>
 <script src="./three.min.js"></script>
-<script type="module" src="./update.mjs?v=30"></script>
-<script type="module" src="./main.mjs?v=30"></script>
+<script type="module" src="./update.mjs?v=31"></script>
+<script type="module" src="./main.mjs?v=31"></script>
 </body>
 </html>

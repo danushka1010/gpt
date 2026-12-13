@@ -1,0 +1,255 @@
+/* The guest alias is for private lobbies only. Profiles and time are shared
+   across modes. Keep the lobby's original controls available in the lobby. */
+body[data-view=title] #profileBtn,
+body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
+#title .short-mode { display:none; }
+#accountBtn[aria-label^="Профиль:"] .icon { color:#9debd9; }
+#accountLabel { display:block; max-width:min(16vw,145px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#leadersBtn .icon { color:var(--gold); }
+#title .actions { gap:clamp(9px,1.4vh,14px); margin-top:clamp(18px,3.7vh,42px); }
+#title .action { white-space:nowrap; }
+#title #evolutionBtn { min-height:58px; height:calc(var(--button) + 8px); }
+#title #evolutionBtn .icon:first-child { height:28px; stroke-width:1.75; }
+#evolutionBtn > span { display:grid; gap:2px; }
+#evolutionBtn small { font-size:clamp(12px,.95vw,14px); font-weight:500; color:#365058; }
+#title .actions .action:disabled { cursor:progress; }
+@media(max-width:1150px) {
+  #tools #helpBtn, #tools #qualityBtn { width:var(--tools); padding:0; }
+  #tools #helpBtn span, #tools #qualityLabel { display:none; }
+}
+/* A short second row on phones leaves the entire fish picker visible. */
+@media(max-aspect-ratio:9999/10000), (max-height:475px), (max-width:680px) {
+  #title .actions { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  #title .short-mode { display:inline; }
+  #title .wide-mode, #title :is(#solo,#multi) .arrow { display:none; }
+  #title :is(#solo,#multi) {
+    padding:0 5px; justify-content:center; font-size:clamp(13px,3.6vw,16px); gap:7px;
+  }
+  #title :is(#solo,#multi) .icon:first-child { width:24px; }
+  #title #evolutionBtn { grid-column:span 2; height:calc(var(--button) + 8px); min-height:52px; }
+}
+@media(min-aspect-ratio:1/1) and (max-width:800px) {
+  #title :is(#solo,#multi) .icon:first-child { display:none; }
+  #title :is(#solo,#multi) { font-size:13px; }
+  #title #evolutionBtn { padding:0 12px; gap:9px; }
+  #title #evolutionBtn .arrow { display:none; }
+  #title #evolutionBtn small { font-size:11px; }
+}
+@media(min-aspect-ratio:1/1) and (max-width:555px) {
+  #title #evolutionBtn .icon:first-child { display:none; }
+  #title #evolutionBtn { text-align:center; justify-content:center; }
+  #title :is(#solo,#multi) { font-size:12px; padding:0; }
+}
+@media(max-width:760px) {
+  #tools :is(#accountBtn,#leadersBtn) { padding:0 10px; gap:5px; }
+  #tools .left-tools { gap:5px; }
+}
+@media(max-width:550px), (max-aspect-ratio:9999/10000) and (min-aspect-ratio:3/5) {
+  #tools #leadersBtn { width:var(--tools); padding:0; }
+  #tools #leadersBtn span { display:none; }
+}
+@media(max-width:395px), (max-aspect-ratio:9999/10000) and (min-aspect-ratio:3/5) and (max-width:820px) {
+  #tools #accountBtn { width:var(--tools); padding:0; }
+  #tools #accountLabel { display:none; }
+}
+@media(max-width:450px) {
+  body[data-update] #tools #leadersBtn { display:none; }
+}
+@media(max-width:1000px) and (min-width:681px) and (min-aspect-ratio:1/1) {
+  #title .action { gap:10px; padding:0 14px; }
+}
+@media(max-height:600px) and (min-aspect-ratio:1/1) {
+  #title .actions { margin-top:15px; gap:7px; }
+  #title #evolutionBtn { min-height:48px; }
+  #title .emblem { display:none; }
+  #title #evolutionBtn small { font-size:11px; }
+}
+@media(max-height:380px) and (min-aspect-ratio:1/1) {
+  #title .intro { display:none; }
+}
+@media(max-aspect-ratio:9999/10000) {
+  #title .actions { margin-top:0; }
+  [data-view=title] #picker { bottom:calc(var(--safe-bottom) + 2 * var(--button) + 16px + 2.6vh); }
+}
+@media(max-aspect-ratio:9999/10000) and (min-aspect-ratio:3/5) {
+  body[data-view=title] #gameName { left:0; width:100%; top:calc(var(--safe-top) + var(--tools) + 12px); }
+}
+@media(max-aspect-ratio:9999/10000) and (max-height:580px) {
+  [data-view=title] #picker { bottom:calc(var(--safe-bottom) + 2 * var(--button) + 22px); }
+  [data-view=title] #fishStats { margin-top:3px; }
+  [data-view=title] #fishTabs { margin-top:3px; }
+  [data-view=title] #fishTabs .specimen { height:28px; }
+}
+/* Account sail. Keep the modal in the top layer, outside the 3-D canvas
+   and outside the game's pointer-events:none interface. */
+#reefAccount {
+  --gutter:clamp(19px,5.4vw,34px);
+  --mint:#a9eadf;
+  width:min(94vw,472px); padding:0; max-height:94vh;
+  max-height:calc(100dvh - max(20px,env(safe-area-inset-top)) - max(20px,env(safe-area-inset-bottom)));
+  border-radius:24px; border-color:#90d5de5e; overflow:auto;
+  background:
+    radial-gradient(ellipse at 96% 0%,#2a8b8744,transparent 49%),
+    linear-gradient(149deg,#083d4bfa,#042a39fc 46%,#041c2afd);
+  box-shadow:0 24px 100px #001320b8, inset 0 1px #dfffff0f;
+  scrollbar-color:#8ad7d16e transparent; scrollbar-width:thin;
+  overscroll-behavior:contain; font-size:15px; line-height:1.3;
+}
+#reefAccount::backdrop { background:#0016228a; backdrop-filter:blur(5px); }
+#reefAccount :focus-visible { outline:2px solid var(--gold); outline-offset:3px; }
+#reefAccount .acct-nav {
+  padding:0 calc(var(--gutter) - 8px) 0 var(--gutter); display:flex;
+  align-items:center; justify-content:space-between; border-bottom:1px solid #bbdfdd30;
+}
+#reefAccount [role=tablist] { display:flex; gap:clamp(13px,5vw,28px); }
+#reefAccount [role=tab] {
+  position:relative; gap:7px; color:#bad8dc; height:64px;
+  border-radius:6px; font-weight:600; font-size:15px;
+}
+#reefAccount [role=tab] .icon { width:18px; height:18px; }
+#reefAccount [role=tab][aria-selected=true] { color:var(--gold); }
+#reefAccount [role=tab][aria-selected=true]::after {
+  content:""; position:absolute; height:2px; background:var(--gold); bottom:-1px;
+  left:0; right:0; border-radius:4px;
+}
+#reefAccount .tool { width:35px; height:35px; border-color:#b5e3eb57; }
+#reefAccount .tool .icon { width:18px; height:18px; }
+#reefAccount [role=tabpanel] { padding:24px var(--gutter) 21px; }
+#reefAccount h2 { font-size:clamp(32px,7vw,39px); line-height:1.1; margin:0; letter-spacing:-.025em; }
+#reefAccount .acct-note { margin:8px 0 0; font-size:14px; line-height:1.48; color:#cae5e6; }
+#authForm { display:grid; gap:15px; margin-top:22px; }
+#authForm label { display:block; margin-bottom:7px; font-size:14px; font-weight:600; color:#ecfaf7; }
+#authForm .acct-field input {
+  display:block; width:100%; height:45px; padding:0 13px; color:#f4ffff;
+  background:#0018249e; border:1px solid #b8e1ed5c; border-radius:10px;
+  font-size:16px; line-height:1.4; box-shadow:inset 0 2px 4px #0001;
+}
+#authForm .acct-field input:focus { outline:none; border-color:#95e4d5; box-shadow:0 0 0 3px #9fe7d419; }
+#authForm .acct-field input[aria-invalid=true] { border-color:#ffb696; }
+#authForm small { display:block; margin-top:5px; font-size:12px; line-height:1.38; color:#b0d0d5; }
+#authForm .acct-pass { position:relative; }
+#authForm #accountPassword { padding-right:48px; }
+#accountPassword::-ms-reveal { display:none; }
+#showPassword { position:absolute; top:0; right:1px; height:100%; width:44px; color:#bbdcdf; border-radius:11px; }
+#showPassword .icon { width:20px; }
+#showPassword[aria-pressed=false] .acct-slash { display:none; }
+#reefAccount .action {
+  width:100%; font-size:16px; height:49px; gap:11px; padding:0 17px;
+  justify-content:center; border-radius:11px; margin-top:4px;
+}
+#reefAccount #authSubmit .icon { width:18px; }
+#reefAccount .acct-link {
+  display:flex; margin:8px auto 0; padding:9px; font-weight:600; min-height:39px;
+  color:var(--mint); font-size:14px; border-radius:6px;
+}
+#reefAccount .acct-foot {
+  text-align:center; margin-top:13px; padding-top:10px; border-top:1px solid #b4dad62b;
+}
+#editLobbyNick { color:#b9d6d9; font-size:13px; padding:7px 3px; }
+#accountStatus:empty,#leadersStatus:empty { display:none; }
+#accountStatus,#leadersStatus {
+  margin:15px 0 6px; color:#ccecea; font-size:14px; line-height:1.45;
+  text-align:center; text-wrap:balance;
+}
+#reefAccount [data-error] { color:#ffccaa; }
+#authRestore .action { margin-top:18px; }
+.acct-identity { display:flex; align-items:center; gap:17px; }
+.acct-identity > :last-child { min-width:0; }
+#accountPortrait {
+  border:1px solid #a7e3d567; flex:none; width:72px; height:72px; border-radius:50%;
+  display:grid; place-items:center; background:linear-gradient(135deg,#50958f33,#051b2a);
+}
+#accountPortrait svg { width:84%; height:auto; overflow:visible; }
+#accountPortrait .icon { height:38px; color:#fcd997; }
+#reefAccount #accountName { overflow-wrap:anywhere; font-size:clamp(26px,6vw,35px); line-height:1.1; }
+#reefAccount #accountFish { margin:5px 0 0; color:var(--mint); font-size:13px; }
+.acct-stats {
+  display:flex; gap:16px; padding:19px 0; margin:21px 0 0;
+  border-block:1px solid #c4ece733; font-variant-numeric:tabular-nums;
+}
+.acct-stats > div { flex:1; }
+.acct-stats > div + div { border-left:1px solid #c4ece733; padding-left:22px; }
+.acct-stats dt { color:#bad6d9; font-size:13px; }
+.acct-stats dd { font-size:clamp(20px,5vw,26px); line-height:1; font-weight:600; margin-top:7px; }
+#accountRating { color:var(--gold); }
+#accountProgress { margin-top:20px; }
+#accountProgress > div {
+  display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap;
+  font-size:13px; font-variant-numeric:tabular-nums;
+}
+#accountXp { color:var(--mint); }
+#evoMeter { appearance:none; border:0; width:100%; height:6px; background:#224955; display:block; margin-top:8px; border-radius:8px; overflow:hidden; }
+#evoMeter::-webkit-progress-bar { background:#224955; }
+#evoMeter::-webkit-progress-value { background:linear-gradient(90deg,#63caad,#b7eed8); }
+#evoMeter::-moz-progress-bar { background:linear-gradient(90deg,#63caad,#b7eed8); }
+#reefAccount #memberHint { margin:18px 0; }
+#reefAccount #enterEvolution { justify-content:flex-start; }
+.acct-heading { display:flex; justify-content:space-between; align-items:center; }
+#myPlace {
+  display:flex; align-items:baseline; flex-wrap:wrap; margin-top:18px; gap:5px 10px;
+  padding:11px; color:var(--mint); background:#77e6cc12; border:1px solid #7fd0c233;
+  border-radius:10px; font-size:14px; font-weight:600;
+}
+#myPlace time { margin-left:auto; font-variant-numeric:tabular-nums; }
+#leaderScroll {
+  margin-top:14px; max-height:min(43vh,390px); max-height:min(43dvh,390px); overflow:auto;
+  scrollbar-width:thin; scrollbar-color:#8edccb85 transparent;
+}
+.acct-table { border-collapse:separate; border-spacing:0; line-height:1.3; table-layout:fixed; width:100%; font-size:15px; }
+.acct-table th,.acct-table td { text-align:left; padding:12px 5px; vertical-align:middle; }
+.acct-table th:first-child,.acct-table td:first-child { width:42px; padding-left:3px; }
+.acct-table th:last-child,.acct-table td:last-child { text-align:right; padding-right:3px; width:92px; font-variant-numeric:tabular-nums; }
+.acct-table thead { position:sticky; top:0; background:#092e3b; z-index:1; }
+.acct-table thead th { font-size:12px; letter-spacing:.035em; color:#bad6dc; font-weight:600; padding-block:10px; }
+.acct-table tbody td { border-bottom:1px solid #a3dde01c; }
+.acct-table td:nth-child(2) { overflow-wrap:anywhere; font-weight:550; }
+.acct-table tbody td:first-child span {
+  display:grid; place-items:center; width:27px; height:27px; border-radius:50%; font-size:13px; color:#bbdbe2;
+}
+.acct-table tbody tr:nth-child(-n+3) td:first-child span { font-weight:700; color:#052b33; background:#ffd78f; }
+.acct-table tbody tr:nth-child(2) td:first-child span { background:#c6dfeb; }
+.acct-table tbody tr:nth-child(3) td:first-child span { background:#f0b995; }
+.acct-table tr[data-me] td { background:#7ee3ce15; color:var(--mint); }
+@media(hover:hover) {
+  #reefAccount .acct-link:hover,#editLobbyNick:hover,#showPassword:hover { color:var(--paper); }
+  #reefAccount [role=tab]:hover { color:#fff5dd; }
+}
+@media(max-width:380px) {
+  #reefAccount [role=tab] { font-size:14px; gap:5px; }
+  #reefAccount [role=tab] .icon { width:16px; }
+  #reefAccount #enterEvolution { padding:0 12px; font-size:14px; gap:8px; }
+  #accountPortrait { width:58px; height:58px; }
+  .acct-table { font-size:14px; }
+  .acct-table th:first-child,.acct-table td:first-child { width:34px; }
+  .acct-table th:last-child,.acct-table td:last-child { width:80px; }
+}
+@media(max-height:740px) {
+  #reefAccount [role=tab] { height:53px; }
+  #reefAccount [role=tabpanel] { padding-block:17px 12px; }
+  #reefAccount h2 { font-size:31px; }
+  #authForm { margin-top:15px; gap:12px; }
+  #authForm .acct-field input { height:42px; }
+  #reefAccount .acct-foot { margin-top:6px; padding-top:7px; }
+  #reefAccount .acct-link { margin-top:4px; }
+}
+@media(max-height:470px) {
+  #reefAccount .acct-nav { position:sticky; top:0; background:#073746; z-index:2; }
+  #reefAccount [role=tab] { height:47px; }
+  #leaderScroll { max-height:none; }
+  #reefAccount { scroll-padding-top:54px; }
+}
+@media(min-aspect-ratio:1/1) {
+  #gameName { width:max-content; }
+}
+@media(max-width:315px) {
+  body[data-update] #tools #screenBtn { display:none; }
+}
+@media(max-height:650px) {
+  #reefAccount [role=tabpanel] { padding-block:12px; }
+  #authForm { gap:9px; margin-top:11px; }
+  #authForm label { margin-bottom:4px; }
+  #authForm .acct-field input { height:39px; }
+  #authForm small { margin-top:3px; }
+  #authForm .action { height:44px; }
+  #reefAccount:has(#accountNickField:not([hidden])) .acct-foot { display:none; }
+}

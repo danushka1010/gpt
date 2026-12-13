@@ -1,0 +1,475 @@
+// The account service owns identity, play time and progression. The page only
+// retains an opaque session token for the current tab, never the password.
+const endpoint = "https://stone-cradle-lobbies.zestytern16384.chatgpt.site/api/reef/account";
+const storageKey = "quietReef.account.session";
+const tokenValid = token => typeof token === "string" && /^[0-9a-f]{64}$/.test(token);
+const validProfile = p => p && typeof p.nick === "string" && p.nick.length > 0 &&
+  typeof p.id === "string" && Number.isFinite(p.playMs) && p.playMs >= 0;
+const $ = id => document.getElementById(id);
+const integer = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
+const errors = Object.freeze({
+  invalid_login: "Для логина нужны 3–24 символа: русские или латинские буквы, цифры, точка, дефис или подчёркивание.",
+  invalid_password: "Нужен пароль длиной от 8 до 128 символов, не только из пробелов.",
+  invalid_nick: "Выбери ник из 2–18 символов, не совпадающий с логином. Можно использовать буквы, цифры, пробел, точку, дефис и подчёркивание.",
+  login_taken: "Этот логин уже занят. Выбери другой или войди в свой профиль.",
+  nick_taken: "Этот ник уже занят. Выбери другой.",
+  auth: "Неверный логин или пароль. Проверь раскладку и попробуй ещё раз.",
+  session: "Срок входа истёк. Войди снова, чтобы продолжить.",
+  rate: "Слишком много попыток. Попробуй ещё раз через пару минут.",
+  version: "Обнови страницу до последней версии игры и попробуй ещё раз.",
+  full: "Общий мир заполнен. Попробуй подключиться чуть позже.",
+  offline: "Нет связи с сервером. Проверь интернет и повтори попытку.",
+  service: "Сервер профилей временно недоступен. Попробуй ещё раз чуть позже.",
+  join: "Не удалось подключиться к общему океану. Попробуй ещё раз."
+});
+const errorText = (err, fallback = "service") =>
+  Object.hasOwn(errors, err?.message) ? errors[err.message] : errors[fallback];
+
+async function request(data, keepalive = false) {
+  const abort = new AbortController();
+  const timeout = setTimeout(() => abort.abort(), 12_000);
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST", mode: "cors", credentials: "omit", referrerPolicy: "no-referrer",
+      cache: "no-store", redirect: "error", headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      signal: abort.signal, keepalive, body: JSON.stringify(data)
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result || result.error) {
+      throw new Error(result?.error || (response.status === 429 ? "rate" : "service"));
+    }
+    return result;
+  } catch (err) {
+    if (err instanceof TypeError || err.name === "AbortError") throw new Error("offline");
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+function readToken() {
+  try {
+    const value = sessionStorage.getItem(storageKey);
+    if (tokenValid(value)) return value;
+  } catch { /* Storage disabled: in-memory sign-in still works. */ }
+  return "";
+}
+function writeToken(value) {
+  try {
+    if (value) sessionStorage.setItem(storageKey, value);
+    else sessionStorage.removeItem(storageKey);
+    return true;
+  } catch { return false; }
+}
+function duration(ms) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = seconds % 60;
+  const t = document.createElement("time");
+  t.dateTime = "PT" + seconds + "S";
+  t.textContent = [h, m, s].map(n => String(n).padStart(2, "0")).join(":");
+  t.setAttribute("aria-label", h + " ч " + m + " мин " + s + " с");
+  return t;
+}
+function message(target, text = "", error = false) {
+  target.textContent = text;
+  target.toggleAttribute("data-error", error);
+}
+function paintFish(index) {
+  // Reuse the game's own illustrated plates and keep gradient ids unique.
+  const source = $("fishTabs")?.children[index]?.querySelector("svg");
+  const host = $("accountPortrait");
+  if (!source) return;
+  if (host.dataset.species === String(index)) return;
+  const icon = source.cloneNode(true);
+  for (const def of icon.querySelectorAll("[id]")) {
+    const oldId = def.id;
+    def.id = "account-" + oldId;
+    for (const item of icon.querySelectorAll("[fill]")) {
+      if (item.getAttribute("fill") === "url(#" + oldId + ")") {
+        item.setAttribute("fill", "url(#" + def.id + ")");
+      }
+    }
+  }
+  host.dataset.species = String(index);
+  host.replaceChildren(icon);
+}
+
+export function createReefProfile({ onEvolution, onLogout } = {}) {
+  const dialog = $("reefAccount"), accountTab = $("accountTab"), leadersTab = $("leadersTab");
+  const form = $("authForm"), login = $("accountLogin"), nick = $("accountNick"), password = $("accountPassword");
+  const authStatus = $("accountStatus"), leadersStatus = $("leadersStatus");
+  const tabs = [accountTab, leadersTab];
+  let token = readToken(), user = null, mode = document.body.dataset.view;
+  let register = false, busy = false, restoring = false, launching = false;
+  let playing = false, away = false, pulseTimer = 0, boardRequest = 0;
+  let pendingPlay = false, lastHeartbeatError = "";
+
+  function clearPassword() {
+    password.value = "";
+    password.type = "password";
+    $("showPassword").setAttribute("aria-pressed", "false");
+    $("showPassword").setAttribute("aria-label", "Показать пароль");
+  }
+  function clearInvalid() {
+    for (const input of [login, nick, password]) input.removeAttribute("aria-invalid");
+  }
+  function setAuthType(signup) {
+    register = signup;
+    clearPassword();
+    clearInvalid();
+    nick.required = signup;
+    nick.disabled = !signup;
+    $("accountNickField").hidden = !signup;
+    $("accountPasswordHint").hidden = !signup;
+    $("accountLoginHint").hidden = !signup;
+    password.autocomplete = signup ? "new-password" : "current-password";
+    $("authTitle").textContent = signup ? "Новый профиль" : "Вход в профиль";
+    $("authIntro").textContent = signup
+      ? "Другие игроки увидят твой ник и время в игре, но не логин."
+      : pendingPlay ? "Для «Эволюции» нужен профиль. Войди или создай его, чтобы расти в общем океане."
+      : "Войди, чтобы играть в «Эволюцию» и сохранять прогресс.";
+    $("authSubmit").querySelector("span").textContent = signup ? "Создать профиль" : "Войти";
+    $("authSwitch").textContent = signup ? "Уже есть профиль? Войти" : "Создать профиль";
+  }
+  function setBusy(value) {
+    busy = value;
+    form.setAttribute("aria-busy", String(value));
+    for (const id of ["authSubmit","authSwitch","showPassword","logoutBtn","editLobbyNick",
+      "leadersTab","retryAccount","forgetAccount"]) $(id).disabled = value;
+    for (const input of [login, nick, password]) input.readOnly = value;
+    $("enterEvolution").disabled = value || launching;
+    $("evolutionBtn").disabled = value || launching;
+  }
+  function updateEvolution(data) {
+    if (!user || !data || !Number.isFinite(data.xp)) return;
+    if (user.evolution && data.xp < user.evolution.xp) return;
+    user.evolution = { ...data };
+    if (dialog.open) paintMember();
+  }
+  function paintMember() {
+    if (!user) return;
+    $("accountName").textContent = user.nick;
+    $("accountTime").replaceChildren(duration(user.playMs));
+    const evo = user.evolution;
+    const levelAvailable = Number.isFinite(evo?.xp) && Number.isFinite(evo?.level);
+    $("ratingBlock").hidden = !levelAvailable;
+    $("accountProgress").hidden = !levelAvailable;
+    $("accountFish").textContent = "Тихий риф";
+    if (levelAvailable) {
+      const fishName = $("fishTabs").children[evo.species]?.title;
+      $("accountFish").textContent = (fishName ? fishName + " · " : "") + "Уровень " + evo.level;
+      $("accountRating").textContent = integer.format(evo.rating ?? evo.xp);
+      const next = Number.isFinite(evo.nextXp) && evo.nextXp > evo.levelXp;
+      const start = evo.levelXp || 0;
+      $("evoHint").textContent = next ? "До нового вида" : "Все виды открыты";
+      $("accountXp").textContent = next
+        ? integer.format(evo.xp - start) + " / " + integer.format(evo.nextXp - start) + " XP"
+        : integer.format(evo.xp) + " XP";
+      $("evoMeter").max = next ? evo.nextXp - start : 1;
+      $("evoMeter").value = next ? evo.xp - start : 1;
+      $("memberHint").textContent = next
+        ? "Ешь добычу в общем океане. С опытом растёт твоя рыба и повышается рейтинг."
+        : "Ты прошёл весь путь до китовой акулы. Продолжай охотиться, чтобы повышать рейтинг.";
+    }
+    paintFish(levelAvailable ? evo.species : 7);
+  }
+  function paintState() {
+    const waiting = token && !user;
+    $("authGuest").hidden = !!(waiting || user);
+    $("authRestore").hidden = !waiting;
+    $("authMember").hidden = !user;
+    $("retryAccount").hidden = $("forgetAccount").hidden = restoring;
+    $("accountLabel").textContent = user?.nick || "Профиль";
+    const label = user ? "Профиль: " + user.nick : "Профиль";
+    $("accountBtn").setAttribute("aria-label", label);
+    $("accountBtn").title = label;
+    if (user && dialog.open) paintMember();
+  }
+  function setCurrent(next) {
+    if (!token || !validProfile(next) || (user && user.id !== next.id)) return false;
+    const previous = user;
+    user = { id: next.id, nick: next.nick, playMs: Math.max(previous?.playMs || 0, next.playMs) };
+    if (previous?.evolution) user.evolution = previous.evolution;
+    if (next.evolution) updateEvolution(next.evolution);
+    paintState();
+    syncTime();
+    return true;
+  }
+  function clearSession() {
+    const wasSignedIn = Boolean(token);
+    token = ""; user = null; restoring = false; lastHeartbeatError = "";
+    writeToken("");
+    syncTime();
+    form.reset(); setAuthType(false);
+    $("myPlace").hidden = true;
+    $("myPlace").replaceChildren();
+    $("leaderRows").replaceChildren();
+    delete $("accountPortrait").dataset.species;
+    $("accountName").textContent = "";
+    paintState();
+    if (wasSignedIn) onLogout?.();
+  }
+  function expired() {
+    if (!token) return;
+    clearSession();
+    message(authStatus, errors.session, true);
+  }
+  async function restore() {
+    if (restoring || !token) return;
+    const key = token;
+    restoring = true;
+    paintState();
+    message(authStatus, "Проверяем вход…");
+    try {
+      const data = await request({ a: "me", session: key });
+      if (token !== key) return;
+      if (!setCurrent(data.profile)) throw new Error("service");
+      message(authStatus);
+    } catch (err) {
+      if (token !== key) return;
+      if (err.message === "session") expired();
+      else message(authStatus, errorText(err), true);
+    } finally {
+      if (key === token) {
+        restoring = false;
+        paintState();
+      }
+    }
+  }
+
+  // No client-supplied duration. Send the final edge immediately on a pause,
+  // hidden tab or navigation; periodic pulses only run during visible play.
+  async function heartbeat(live) {
+    const key = token;
+    if (!key || !user) return;
+    try {
+      const data = await request({ a: "heartbeat", session: key, live }, !live);
+      if (key !== token) return;
+      if (!setCurrent(data.profile)) throw new Error("service");
+      lastHeartbeatError = "";
+    } catch (err) {
+      if (key !== token) return;
+      if (err.message === "session") expired();
+      else lastHeartbeatError = "Не удалось обновить время игры. Проверь подключение.";
+    }
+  }
+  function syncTime() {
+    const live = Boolean(token && user && mode === "play" && !document.hidden && !away);
+    if (playing === live) return;
+    playing = live;
+    clearInterval(pulseTimer);
+    if (live) pulseTimer = setInterval(() => heartbeat(true), 10_000);
+    heartbeat(live);
+  }
+  function setView(next) {
+    mode = next;
+    if (mode !== "title" && dialog.open) dialog.close();
+    syncTime();
+  }
+  document.addEventListener("visibilitychange", syncTime);
+  window.addEventListener("pagehide", () => { away = true; clearPassword(); syncTime(); });
+  window.addEventListener("pageshow", () => { away = false; syncTime(); });
+
+  function renderBoard(data) {
+    if (!Array.isArray(data.rows)) throw new Error("service");
+    const body = $("leaderRows"), mine = $("myPlace");
+    const rows = data.rows.slice(0, 100).filter(row => row && typeof row.nick === "string" && Number.isFinite(row.playMs));
+    const own = data.self;
+    mine.hidden = !user || !own;
+    if (!mine.hidden) {
+      mine.replaceChildren(own.rank ? "Твоё место: " + integer.format(own.rank) : "Сыграй, чтобы занять место", duration(own.playMs));
+      if (own.nick === user.nick && own.playMs > user.playMs) {
+        user.playMs = own.playMs;
+        paintMember();
+      }
+    }
+    const list = document.createDocumentFragment();
+    for (const [index, row] of rows.entries()) {
+      const tr = document.createElement("tr"), num = document.createElement("span");
+      num.textContent = String(index + 1);
+      tr.insertCell().append(num);
+      tr.insertCell().textContent = row.nick;
+      tr.insertCell().append(duration(row.playMs));
+      if (row.nick === user?.nick) tr.setAttribute("data-me", "");
+      list.append(tr);
+    }
+    body.replaceChildren(list);
+    $("leaderScroll").hidden = !rows.length;
+    $("leaderScroll").scrollTop = 0;
+    message(leadersStatus, rows.length ? "" : "Список пока пуст. Сыграй с профилем, чтобы попасть сюда.");
+  }
+  async function loadLeaders() {
+    const serial = ++boardRequest, key = token;
+    const refreshing = !$("leaderScroll").hidden;
+    $("leadersRefresh").disabled = true;
+    $("leadersPane").setAttribute("aria-busy", "true");
+    message(leadersStatus, refreshing ? "" : "Загружаем список…");
+    try {
+      const data = await request({ a: "leaders", ...(key ? { session: key } : {}) });
+      if (serial === boardRequest && key === token) renderBoard(data);
+    } catch (err) {
+      if (serial !== boardRequest || token !== key) return;
+      if (err.message === "session" && key) {
+        expired();
+        await loadLeaders();
+      } else message(leadersStatus, errorText(err), true);
+    } finally {
+      if (serial === boardRequest) {
+        $("leadersRefresh").disabled = false;
+        $("leadersPane").setAttribute("aria-busy", "false");
+      }
+    }
+  }
+  function selectTab(tab) {
+    if (tab.disabled) return;
+    for (const el of tabs) {
+      el.setAttribute("aria-selected", String(el === tab));
+      el.tabIndex = el === tab ? 0 : -1;
+      $(el.getAttribute("aria-controls")).hidden = el !== tab;
+    }
+    dialog.scrollTop = 0;
+    clearPassword();
+    if (tab === leadersTab) {
+      $("leaderScroll").hidden = $("myPlace").hidden = true;
+      loadLeaders();
+    } else {
+      boardRequest++;
+      paintState();
+    }
+  }
+  function open(tab = accountTab, forPlay = false) {
+    if (mode !== "title" || launching) return;
+    pendingPlay = forPlay;
+    if (!user && !token && !busy) setAuthType(false);
+    if (user && !busy) message(authStatus, lastHeartbeatError, !!lastHeartbeatError);
+    if (!dialog.open) dialog.showModal();
+    selectTab(tab);
+    tab.focus({ preventScroll: true });
+    if (tab === accountTab && !token && !busy && matchMedia("(pointer:fine)").matches) login.focus();
+  }
+  async function launch() {
+    if (mode !== "title" || busy || launching) return;
+    if (!user || !token) { open(accountTab, true); return; }
+    const key = token;
+    if (dialog.open) dialog.close();
+    launching = true; setBusy(false);
+    try {
+      if (!(await onEvolution?.(key))) throw new Error("join");
+    } catch (err) {
+      if (err.message === "session" && token === key) expired();
+      launching = false;
+      if (mode === "title") {
+        open(accountTab, true);
+        message(authStatus, errorText(err, "join"), true);
+      }
+    } finally {
+      launching = false;
+      setBusy(false);
+    }
+  }
+  async function logout() {
+    if (busy || !token) return;
+    const key = token;
+    setBusy(true);
+    clearSession();
+    message(authStatus, "Выходим…");
+    try {
+      await request({ a: "logout", session: key }, true);
+      message(authStatus, "Ты вышел из профиля.");
+    } catch (err) {
+      if (err.message === "session") message(authStatus, "Ты вышел из профиля.");
+      else message(authStatus, "Вход в этой вкладке сброшен. Сервер не подтвердил выход.", true);
+    } finally { setBusy(false); }
+  }
+  function authError(err) {
+    const field = ({ invalid_login: login, login_taken: login, invalid_nick: nick, nick_taken: nick,
+      invalid_password: password, auth: password })[err.message];
+    if (field instanceof HTMLInputElement) {
+      field.setAttribute("aria-invalid", "true");
+      if (dialog.open) field.focus({ preventScroll:true });
+    }
+    message(authStatus, errorText(err), true);
+    if (dialog.open) authStatus.scrollIntoView({ block:"nearest" });
+  }
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (busy || token || !dialog.open) return;
+    clearInvalid();
+    const loginValue = login.value.normalize("NFKC").trim().toLowerCase();
+    const nickValue = nick.value.normalize("NFKC").trim().replace(/ +/g, " ");
+    if (!/^[a-zа-яё0-9._-]{3,24}$/u.test(loginValue)) return authError(new Error("invalid_login"));
+    if (register && (!/^[a-zа-яё0-9 ._-]{2,18}$/u.test(nickValue.toLowerCase()) || loginValue === nickValue.toLowerCase())) {
+      return authError(new Error("invalid_nick"));
+    }
+    const length = [...password.value].length;
+    if (length < 8 || length > 128 || !password.value.trim()) return authError(new Error("invalid_password"));
+    setBusy(true);
+    message(authStatus, register ? "Создаём профиль…" : "Входим…");
+    const pending = request({ a: register ? "register" : "login", login: loginValue, password: password.value,
+      ...(register ? { nick: nickValue } : {}) });
+    clearPassword();
+    try {
+      const data = await pending;
+      if (!tokenValid(data.session) || !validProfile(data.profile)) throw new Error("service");
+      token = data.session;
+      const saved = writeToken(token);
+      form.reset(); setAuthType(false);
+      setCurrent(data.profile);
+      message(authStatus, saved ? "" : "Браузер не сохраняет вход. После обновления нужно будет войти снова.", !saved);
+      if (dialog.open) {
+        dialog.scrollTop = 0;
+        $("enterEvolution").disabled = false;
+        $("enterEvolution").focus({ preventScroll:true });
+      }
+    } catch (err) { authError(err); }
+    finally { setBusy(false); }
+  });
+  $("authSwitch").onclick = () => {
+    message(authStatus); setAuthType(!register); dialog.scrollTop = 0;
+    if (matchMedia("(pointer:fine)").matches) login.focus();
+  };
+  $("showPassword").onclick = () => {
+    const reveal = password.type === "password";
+    password.type = reveal ? "text" : "password";
+    $("showPassword").setAttribute("aria-label", reveal ? "Скрыть пароль" : "Показать пароль");
+    $("showPassword").setAttribute("aria-pressed", String(reveal));
+  };
+  $("logoutBtn").onclick = $("forgetAccount").onclick = logout;
+  $("retryAccount").onclick = restore;
+  $("evolutionBtn").onclick = $("enterEvolution").onclick = launch;
+  $("accountBtn").onclick = () => open();
+  $("leadersBtn").onclick = () => open(leadersTab);
+  $("leadersRefresh").onclick = () => loadLeaders();
+  $("editLobbyNick").onclick = () => { dialog.close(); $("profileBtn").click(); };
+  $("closeAccount").onclick = () => dialog.close();
+  for (const t of tabs) t.onclick = () => selectTab(t);
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return; // A failed join can reopen the dialog in the same tick.
+    boardRequest++;
+    form.reset(); clearPassword(); clearInvalid();
+    if (!busy && !token && authStatus.textContent !== errors.session) message(authStatus);
+  });
+  dialog.addEventListener("click", e => {
+    if (e.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) dialog.close();
+  });
+  // Capture before the title's fish-selection shortcuts; leave the browser's
+  // default input, password manager, Enter, Escape and focus handling intact.
+  window.addEventListener("keydown", event => {
+    if (!dialog.open) return;
+    event.stopImmediatePropagation();
+    if (tabs.includes(event.target) && ["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) {
+      event.preventDefault();
+      const next = event.key === "Home" ? accountTab : event.key === "End" ? leadersTab
+        : event.target === accountTab ? leadersTab : accountTab;
+      if (!next.disabled) { selectTab(next); next.focus(); }
+    }
+  }, true);
+  setAuthType(false);
+  paintState();
+  if (token) restore();
+  return {
+    setView, setCurrent, updateEvolution, expired, session: () => token,
+    show: () => open(), current: () => user && { ...user }
+  };
+}

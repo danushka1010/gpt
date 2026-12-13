@@ -1,4 +1,4 @@
-import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=30";
+import {formatInvite,readInvite,versionMessage} from "./build.mjs?v=31";
 import {HIDE_DIAMETER,hideRules} from "./hide-game.mjs?v=28";
 
 // These five hand-drawn profile plates follow the mesh order in fish.mjs.
