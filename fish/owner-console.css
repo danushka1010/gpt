@@ -114,12 +114,56 @@
 }
 #reefOwnerConsole .oc-frame-gem svg{width:20px;height:20px}
 #reefOwnerConsole .oc-line-item .oc-btn{min-width:72px}
-#reefOwnerConsole .oc-moderation{background:linear-gradient(135deg,#482b3440,#102a36)}
-#reefOwnerConsole .oc-ban-form{
-  margin-top:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 7px;
+#reefOwnerConsole .oc-theme-panel{
+  margin-top:6px;border:1px solid #aacfd443;border-radius:10px;background:#061e2b73;
 }
-#reefOwnerConsole .oc-ban-form label{grid-column:1/-1}
-#reefOwnerConsole .oc-unban{margin-top:7px;width:100%}
+#reefOwnerConsole .oc-theme-panel summary{
+  display:grid;grid-template-columns:33px minmax(0,1fr) auto;gap:8px;align-items:center;
+  min-height:49px;padding:5px 8px;list-style:none;cursor:pointer;border-radius:9px;
+}
+#reefOwnerConsole .oc-theme-panel summary::-webkit-details-marker{display:none}
+#reefOwnerConsole .oc-theme-panel summary:hover{background:#88d1ce19}
+#reefOwnerConsole .oc-theme-panel summary b{font-size:12px}
+#reefOwnerConsole .oc-theme-panel summary small{display:block;color:var(--oc-sub);font-size:11px}
+#reefOwnerConsole .oc-theme-panel summary>svg{width:15px;height:15px;color:var(--oc-mint)}
+#reefOwnerConsole .oc-theme-panel[open] summary>svg{transform:rotate(90deg)}
+#reefOwnerConsole .oc-swatches{
+  display:grid;grid-template-columns:repeat(4,4px);justify-content:center;align-content:center;gap:2px;
+  width:31px;height:31px;border:1px solid #96c8cf56;border-radius:9px;background:#133642;
+}
+#reefOwnerConsole .oc-swatches i{width:4px;height:4px;border-radius:50%;background:var(--oc-swatch)}
+#reefOwnerConsole .oc-swatches i:first-child{grid-row:span 2;height:10px;border-radius:3px}
+#reefOwnerConsole .oc-theme-panel .oc-summary{margin:3px 8px 8px}
+#reefOwnerConsole .oc-themes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:0 8px 8px}
+#reefOwnerConsole .oc-theme-card{
+  min-width:0;border:1px solid rgb(var(--rpc-tint) / .25);border-radius:8px;overflow:hidden;
+  background:linear-gradient(140deg,rgb(var(--rpc-tint) / .08),transparent 72%),#0a2533;
+}
+#reefOwnerConsole .oc-theme-card[data-status=manual]{border-color:rgb(var(--rpc-tint) / .62)}
+#reefOwnerConsole .oc-theme-art{
+  min-height:30px;display:flex;align-items:center;gap:7px;padding:4px 7px;color:var(--rpc-accent);
+  background:var(--rpc-pattern),linear-gradient(118deg,var(--rpc-deep),rgb(var(--rpc-secondary) / .45));
+  border-bottom:1px solid rgb(var(--rpc-tint) / .29);
+}
+#reefOwnerConsole .oc-theme-art::before{
+  content:"";width:8px;height:8px;flex:none;border-radius:50%;background:var(--rpc-accent);
+  box-shadow:0 0 0 2px #0a2028,0 0 0 3px rgb(var(--rpc-tint) / .41);
+}
+#reefOwnerConsole .oc-theme-art b{font-size:12px;overflow-wrap:anywhere}
+#reefOwnerConsole .oc-theme-footer{
+  min-height:50px;padding:3px 5px 3px 7px;display:grid;grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;gap:3px;
+}
+#reefOwnerConsole .oc-theme-footer small{color:var(--oc-sub);font-size:11px;line-height:1.25}
+#reefOwnerConsole .oc-theme-card[data-status=manual] small{color:var(--rpc-accent)}
+#reefOwnerConsole .oc-theme-footer .oc-btn{padding-inline:7px;font-size:11px}
+#reefOwnerConsole .oc-cosmetic-note{margin-top:7px}
+#reefOwnerConsole .oc-moderation{background:linear-gradient(135deg,#482b3440,#102a36)}
+#reefOwnerConsole .oc-ban-form{margin-top:8px;display:grid;gap:7px}
+#reefOwnerConsole .oc-ban-form label{display:block;margin-bottom:3px}
+#reefOwnerConsole .oc-duration-custom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:6px}
+#reefOwnerConsole .oc-ban-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+#reefOwnerConsole #ocDurationError{margin-top:0}
 #reefOwnerConsole .oc-confirm h3{margin:4px 0 8px;font-size:19px}
 #reefOwnerConsole .oc-confirm-target{
   padding:9px;background:#153b41aa;border:1px solid var(--oc-line);border-radius:9px;overflow-wrap:anywhere;
@@ -137,6 +181,9 @@
   #reefOwnerConsole .oc-group{padding-inline:8px}
   #reefOwnerConsole .oc-frame{gap:6px;grid-template-columns:23px minmax(0,1fr) auto}
   #reefOwnerConsole .oc-frame-gem{width:23px;height:23px}
+}
+@media(max-width:439px){
+  #reefOwnerConsole .oc-themes{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-height:440px){
   #reefOwnerConsole .oc-head{padding-block:6px}

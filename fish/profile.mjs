@@ -1,4 +1,4 @@
-import {mountOwnerConsole} from "./owner-console.mjs?v=53";
+import {mountOwnerConsole} from "./owner-console.mjs?v=56";
 import {makeLeaderCards,mountBonusFrames} from "./leader-cards.mjs?v=50";
 import {createFriendsPane} from "./friends.mjs?v=45";
 import {createPlayerCard,normalizePlayerCard,earnedReefThemes,isReefCardSpecies,REEF_CARD_THEMES,reefSpeciesName,reefSpeciesBadge} from "./player-card.mjs?v=46";
@@ -273,8 +273,9 @@ export function createReefProfile({
     if (user.evolution && data.xp < user.evolution.xp) return;
     const before=user.unlockedThemes;
     if(Array.isArray(data.unlockedThemes)){
-      const next=earnedReefThemes([...(before??[]),...data.unlockedThemes]);
+      const next=earnedReefThemes(data.unlockedThemes);
       user.unlockedThemes=next;
+      if(user.card&&!next.includes(user.card.theme))user.card={...user.card,theme:"lagoon"};
       themeNews(before,next);
     }
     const {unlockedThemes, ...progress}=data;
@@ -383,11 +384,13 @@ export function createReefProfile({
       ?Math.max(previous?.fishKills??0,next.fishKills):previous?.fishKills;
     user.bonusFrames=Array.isArray(next.bonusFrames)?next.bonusFrames:readIdentity?[]:previous?.bonusFrames??[];
     const before=previous?.unlockedThemes;
-    user.unlockedThemes=earnedReefThemes([...(before??[]),...(Array.isArray(next.unlockedThemes)?next.unlockedThemes:[])]);
-    const newlyUnlocked=Boolean(before&&user.unlockedThemes.some(theme=>!before.includes(theme)));
-    if ((readIdentity||newlyUnlocked)&&next.card&&typeof next.card==="object")user.card=next.card;
+    user.unlockedThemes=earnedReefThemes(Array.isArray(next.unlockedThemes)?next.unlockedThemes:before);
+    const themeChanged=Boolean(before&&(
+      before.length!==user.unlockedThemes.length||before.some(theme=>!user.unlockedThemes.includes(theme))));
+    if ((readIdentity||themeChanged)&&next.card&&typeof next.card==="object")user.card=next.card;
     else if(previous?.card)user.card={...previous.card,
       kills:Math.max(Number(previous.card.kills)||0,Number(next.card?.kills)||0)};
+    if(user.card&&!user.unlockedThemes.includes(user.card.theme))user.card={...user.card,theme:"lagoon"};
     if (previous?.evolution) user.evolution = previous.evolution;
     if (next.evolution) updateEvolution(next.evolution);
     paintState();
