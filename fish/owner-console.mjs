@@ -1,4 +1,4 @@
-// Presentation for the authenticated owner. Authorization, password checks,
+// Presentation for the authenticated owner. Authorization,
 // target binding, and all player state are owned by the account service.
 import {REEF_CARD_THEMES} from "./player-card.mjs?v=46";
 
@@ -28,7 +28,7 @@ const xIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10m0-1
 const nextIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>';
 const frameIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12.6" r="7"/><path d="m8.4 5 .7-2 2.9 1.2L14.9 3l.7 2m-10 9.7q-.3 4.1 3.6 5M18.4 14.7q.3 4.1-3.6 5M10 19.5l2 2 2-2"/></svg>';
 const messages=Object.freeze({
-  auth:"Пароль твоего профиля не подошёл. Попробуй ещё раз.",
+  auth:"Не удалось подтвердить действие. Обнови страницу и попробуй снова.",
   forbidden:"Доступ к панели есть только у владельца.",
   rate:"Слишком много запросов. Попробуй чуть позже.",
   invalid_nick:"Введи точный ник игрока, а не его логин.",
@@ -125,7 +125,7 @@ export function mountOwnerConsole({account,anchor,allowed,session,request,onExpi
             </section>
             <section class="oc-group oc-moderation" aria-labelledby="ocModeration">
               <h3 id="ocModeration">Доступ к «Эволюции»</h3>
-              <p class="oc-summary">Только общий океан. Одиночная игра и приватные лобби не затрагиваются.</p>
+              <p class="oc-summary">Только общий океан. Одиночная игра, приватные лобби и «Борьба» не затрагиваются.</p>
               <div class="oc-ban-form">
                 <div class="oc-duration-preset">
                   <label for="ocDuration">Срок</label>
@@ -153,9 +153,6 @@ export function mountOwnerConsole({account,anchor,allowed,session,request,onExpi
           <p class="oc-confirm-target">Игрок: <b dir="auto"></b></p>
           <p class="oc-confirm-extra"></p>
           <div class="oc-confirm-fields">
-            <label for="ocSecret">Пароль твоего профиля</label>
-            <input id="ocSecret" type="password" required maxlength="256" autocomplete="off" enterkeyhint="done" aria-describedby="ocSecretHelp">
-            <p id="ocSecretHelp">Пароль нужен для каждого действия.</p>
             <label class="oc-agree"><input type="checkbox" required>Подтверждаю действие для этого игрока</label>
           </div>
           <p class="oc-status oc-confirm-status" role="status" aria-live="polite" aria-atomic="true"></p>
@@ -170,7 +167,7 @@ export function mountOwnerConsole({account,anchor,allowed,session,request,onExpi
     const duration=find("#ocDuration"), ban=find(".oc-ban"), unban=find(".oc-unban");
     const custom=find(".oc-duration-custom"), amount=find("#ocDurationAmount"), unit=find("#ocDurationUnit"), durationError=find("#ocDurationError");
     const themePanel=find(".oc-theme-panel"), themeCount=find(".oc-theme-count"), themeGrid=find(".oc-themes"), swatches=find(".oc-swatches");
-    const save=find(".oc-confirm"), secret=find("#ocSecret"), cancel=find(".oc-cancel");
+    const save=find(".oc-confirm"), cancel=find(".oc-cancel");
     const agree=save.querySelector("input[type=checkbox]"), commit=save.querySelector('button[type="submit"]');
     const result=find(".oc-confirm-status"), confirmTitle=find("#ocAction");
     const fisher=find(".oc-fisher"), fisherState=find(".oc-fisher-state");
@@ -224,8 +221,8 @@ export function mountOwnerConsole({account,anchor,allowed,session,request,onExpi
       custom.hidden=duration.value!=="custom";
       for(const element of [duration,ban,unban,fisher,...frames.map(frame=>frame.action)])element.disabled=!can||pending||!got;
       amount.disabled=unit.disabled=!can||pending||!got||custom.hidden;
-      secret.readOnly=agree.disabled=cancel.disabled=pending;
-      commit.disabled=!can||pending||!confirming||!secret.value||!agree.checked;
+      agree.disabled=cancel.disabled=pending;
+      commit.disabled=!can||pending||!confirming||!agree.checked;
       if(!got)return;
       found.textContent=target.nick;
       banState.toggleAttribute("data-banned",!!target.ban);
@@ -261,12 +258,10 @@ export function mountOwnerConsole({account,anchor,allowed,session,request,onExpi
         action.setAttribute("aria-label",!granted&&earned?"Тема «"+label+"» уже заработана":(granted?"Отозвать":"Выдать")+" тему «"+label+"»");
       }
     }
-    function wipeSecret(){
-      secret.value="";agree.checked=false;secret.removeAttribute("aria-invalid");
-    }
+    function resetConfirm(){agree.checked=false;}
     function reset(){
       sequence++;target=null;draft=null;pending=false;returnScroll=0;
-      form.reset();save.reset();wipeSecret();
+      form.reset();save.reset();resetConfirm();
       found.textContent="";banState.textContent="";confirmTitle.textContent="";
       find(".oc-confirm-target b").textContent="";
       find(".oc-confirm-extra").textContent="";
@@ -295,7 +290,7 @@ export function mountOwnerConsole({account,anchor,allowed,session,request,onExpi
     function review(action,summary,extra,trigger){
       if(!target||draft||pending||!enabled())return;
       draft={action,summary,trigger,ref:target.ref,nick:target.nick};
-      returnScroll=panel.scrollTop;wipeSecret();report(result);
+      returnScroll=panel.scrollTop;resetConfirm();report(result);
       confirmTitle.textContent=summary;
       find(".oc-confirm-target b").textContent=target.nick;
       find(".oc-confirm-extra").textContent=extra;
@@ -305,7 +300,7 @@ export function mountOwnerConsole({account,anchor,allowed,session,request,onExpi
     function leaveReview(){
       if(!draft)return;
       const trigger=draft.trigger;
-      wipeSecret();draft=null;report(result);
+      resetConfirm();draft=null;report(result);
       paint();panel.scrollTop=returnScroll;
       const focus=trigger.disabled||trigger.hidden?found:trigger;
       if(!match.hidden)focus.focus({preventScroll:true});
@@ -387,19 +382,16 @@ export function mountOwnerConsole({account,anchor,allowed,session,request,onExpi
     };
     unban.onclick=()=>review({op:"unban"},"Снять блокировку «Эволюции»","Игрок снова сможет зайти в общий океан.",unban);
     cancel.onclick=()=>{if(!pending)leaveReview();};
-    for(const el of [secret,agree])el.addEventListener("input",()=>{
-      if(!pending){report(result);secret.removeAttribute("aria-invalid");paint();}
+    agree.addEventListener("input",()=>{
+      if(!pending){report(result);paint();}
     });
     save.addEventListener("submit",async event=>{
       event.preventDefault();
-      if(!draft||!enabled()||pending||!secret.value||!agree.checked)return;
+      if(!draft||!enabled()||pending||!agree.checked)return;
       const key=session(), seq=++sequence,{action,ref,nick:expected}=draft;
-      pending=true;report(result,"Проверяем пароль и подтверждаем действие…");
+      pending=true;resetConfirm();paint();report(result,"Подтверждаем действие…");
       try{
-        let task;
-        try{task=request({a:"ownerConsole",session:key,ref,password:secret.value,...action});}
-        finally{wipeSecret();paint();}
-        const reply=await task;
+        const reply=await request({a:"ownerConsole",session:key,ref,...action,confirmed:true});
         if(!fresh(seq,key))return;
         const next=unpack(reply.target);
         if(next.ref!==ref||!sameNick(next.nick,expected)||!refreshed(next,action))throw Error("service");
@@ -418,8 +410,7 @@ export function mountOwnerConsole({account,anchor,allowed,session,request,onExpi
           searchButton.focus();
         }else{
           report(result,errorMessage(code),true);
-          if(code==="auth")secret.setAttribute("aria-invalid","true");
-          secret.focus();
+          agree.focus();
         }
       }finally{
         if(fresh(seq,key)){pending=false;paint();}
@@ -436,7 +427,7 @@ export function mountOwnerConsole({account,anchor,allowed,session,request,onExpi
       const r=panel.getBoundingClientRect();
       if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)close();
     });
-    return {open,close,destroy,clear:()=>{wipeSecret();paint();}};
+    return {open,close,destroy,clear:()=>{resetConfirm();paint();}};
   }
   function close(){consoleView?.close();}
   function clear(){consoleView?.clear();}
