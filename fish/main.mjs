@@ -1,5 +1,5 @@
-import {makeDuelArena,DUEL_BOUNDS} from "./duel-arena.mjs?v=55";
-import {duelTicket,findDuel,duelDepart} from "./duel-transport.mjs?v=55";
+import {makeDuelArena,DUEL_BOUNDS} from "./duel-arena.mjs?v=59";
+import {duelTicket,findDuel,duelDepart} from "./duel-transport.mjs?v=59";
 import {mobileDevice,createMobileRenderBudget} from "./mobile-render.mjs?v=52";
 import {createServerRoster} from "./server-roster.mjs?v=46";
 import {HIDE_DIAMETER,hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=28";
@@ -9,7 +9,7 @@ import {makeSharkPack} from "./shark_pack.mjs?v=45";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=45";
 import {createUI} from "./ui.mjs?v=48";
 import {createReefProfile} from "./profile.mjs?v=58";
-import {makeEvolution,fishUnlockLevel} from "./evolution.mjs?v=55";
+import {makeEvolution,fishUnlockLevel} from "./evolution.mjs?v=59";
 import {makePublicMod} from "./admin.mjs?v=53";
 import {installOptics} from "./optics.mjs?v=44";
 import {makePublicDayCycle} from "./daynight.mjs?v=52";
@@ -1767,6 +1767,12 @@ async function setup(){
     correction.sub(correctionStep);correctionApplied.add(correctionStep);
   }
   duelArena=makeDuelArena(T,scene,{camera,onLeave:()=>goHome()});
+  const leaveButton=document.getElementById("menu"),leaveText=leaveButton?.lastChild;
+  const labelDuelExit=(forfeit)=>{
+    if(leaveText?.nodeType===3)leaveText.nodeValue=forfeit?"Сдаться и выйти":"В меню";
+    if(forfeit)leaveButton?.setAttribute("title","Сопернику засчитаются победа и убийство.");
+    else leaveButton?.removeAttribute("title");
+  };
   const duelQueue=document.createElement("dialog");
   duelQueue.id="duelQueue";
   duelQueue.className="reef-dialog";
@@ -1831,6 +1837,7 @@ async function setup(){
       const last=duelState;
       duelState={...state,swim:me.swim,attack:me.attack,hp:me.hp,maxHp:me.maxHp,
         enemyHp:rival?.hp,enemyMaxHp:rival?.maxHp,opponentPos:rival?{x:rival.x,y:rival.y,z:rival.z}:null};
+      if(last?.phase!==state.phase)labelDuelExit(state.phase==="fight");
       if(state.phase==="result"&&last?.phase!=="result"){
         clearInput();captureHint(false);
         if(document.pointerLockElement===canvas){modUnlock=true;document.exitPointerLock?.();}
@@ -1904,7 +1911,7 @@ async function setup(){
       if(options.fish!==me.species)pick(me.species);
       start(false,me);
       publicVitals(me.hp,me.maxHp,null,false);
-      ui.notify("Собирай ресурсы на своей стороне. Через минуту начнётся бой.",3100);
+      ui.notify("Собирай ресурсы на своей стороне до начала боя.",2700);
       entered=true;return true;
     }catch(err){
       if(err.message==="session")profile.expired?.(token);
@@ -1946,9 +1953,12 @@ async function setup(){
   goHome=()=>{
     if(inEvolution){
       npcDamage.clear();
-      evolution.leave();inEvolution=false;publicMaxHP=0;publicSwallowed=false;impactBruise=bruiseUntil=0;schoolRoot.visible=true;
+      const forfeiting=inDuel&&duelState?.phase==="fight",exitingSession=profile.session();
+      const goodbye=evolution.leave();
+      if(forfeiting)goodbye?.then(ok=>{if(ok&&profile.session()===exitingSession)profile.recordCombatResult?.();});
+      inEvolution=false;publicMaxHP=0;publicSwallowed=false;impactBruise=bruiseUntil=0;schoolRoot.visible=true;
       if(nearShoal)nearShoal.userData.suspendPublic=false;
-      if(inDuel){duelArena.clear();duelState=null;inDuel=false;}else dayCycle.leave();
+      if(inDuel){duelArena.clear();duelState=null;inDuel=false;labelDuelExit(false);}else dayCycle.leave();
       const restore=menuSpecies;menuSpecies=null;
       const selected=canSelectFish(restore)?restore:7;
       if(selected!==options.fish)pick(selected);

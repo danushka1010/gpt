@@ -7,6 +7,9 @@ const moving=()=>!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").ma
 const put=(node,value)=>{if(node.textContent!==String(value))node.textContent=value;};
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.z);
+const prepCue=ms=>Number.isFinite(ms)&&ms>0
+  ?"На сбор кристаллов: "+Math.ceil(ms/1000)+" с."
+  :"Собирай кристаллы до начала боя";
 const stats=[
   ["Размер","#d4b4ff","M3 8 8 3h8l5 5-9 13ZM3 8h18M8 3l-1 5 5 13 5-13-1-5"],
   ["Скорость","#ffda80","m4 11 8-7 8 7m-16 8 8-7 8 7"],
@@ -202,7 +205,9 @@ function overlay(onLeave,animate){
     const win=result==="win",loss=result==="loss";
     modal.dataset.outcome=win?"win":loss?"loss":"draw";
     const verdict=win?"Ты победил!":loss?"Ты проиграл":reason==="time"?"Ничья":"Бой прерван";
-    const summary=win||loss?"Соперник: "+opponent:
+    const summary=reason==="forfeit"&&win?"Соперник покинул начавшийся бой.":
+      reason==="forfeit"&&loss?"Ты покинул начавшийся бой. Победа и убийство засчитаны сопернику.":
+      win||loss?"Соперник: "+opponent:
       reason==="time"?"Время вышло. Обе рыбы выжили.":
       reason==="left"?"Один из игроков вышел из матча.":"Связь с соперником прервалась.";
     put(modal.querySelector("#duelVerdict"),verdict);
@@ -221,10 +226,12 @@ function overlay(onLeave,animate){
       rival.hidden=stage!=="fight";way.hidden=stage==="ready";
       if(stage==="fight"||stage==="ready"){
         put(cue.firstChild,stage==="ready"?"Соперник: "+opponent:"Бой!");
-        put(cue.lastChild,stage==="ready"?"Собирай кристаллы в течение минуты":
+        put(cue.lastChild,stage==="ready"?prepCue(state.prepMs):
           document.body.hasAttribute("data-touch-input")?"Подплыви и нажми кнопку укуса":"Подплыви и нажми ЛКМ или X");
         cue.hidden=false;
       }
+    }else if(stage==="ready"&&state.prepMs!==previous?.prepMs){
+      put(cue.lastChild,prepCue(state.prepMs));
     }
     if(stage==="fight"){
       put(rival.querySelector("strong"),opponent);

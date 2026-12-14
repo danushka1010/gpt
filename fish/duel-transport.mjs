@@ -4,8 +4,8 @@ export const duelBody=(data,ticket)=>({...data,duelVersion:1,ticket});
 export const duelTicket=()=>crypto.randomUUID().replaceAll("-","");
 export function duelDepart(session,ticket,a="leave"){
   if(!session||!ticket)return;
-  fetch(DUEL_ENDPOINT,{method:"POST",credentials:"omit",redirect:"error",keepalive:true,
-    referrerPolicy:"no-referrer",headers,body:JSON.stringify(duelBody({a,session,build:44},ticket))}).catch(()=>{});
+  return fetch(DUEL_ENDPOINT,{method:"POST",credentials:"omit",redirect:"error",keepalive:true,
+    referrerPolicy:"no-referrer",headers,body:JSON.stringify(duelBody({a,session,build:44},ticket))}).then(r=>r.ok,()=>false);
 }
 const pause=(ms,signal)=>new Promise((resolve,reject)=>{
   if(signal.aborted){reject(signal.reason);return;}

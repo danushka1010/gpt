@@ -1,4 +1,4 @@
-import {DUEL_ENDPOINT,duelBody,duelDepart} from "./duel-transport.mjs?v=55";
+import {DUEL_ENDPOINT,duelBody,duelDepart} from "./duel-transport.mjs?v=59";
 import {PORCUPINE,puffEnvelope} from "./puff-state.mjs?v=44";
 import {createPiranhaNight} from "./piranha.mjs?v=39";
 import {wildHealth,wildStrike} from "./wildlife-kit.mjs?v=36";
@@ -80,7 +80,7 @@ async function request(data,controller,ticket=null){
   }finally{clearTimeout(timer);}
 }
 function depart(session,visit,ticket=null){
-  if(ticket){duelDepart(session,ticket);return;}
+  if(ticket)return duelDepart(session,ticket);
   if(!session||!validKey(visit))return;
   // A late leave from tab A must never disconnect the new visit in tab B.
   fetch(ENDPOINT,{method:"POST",credentials:"omit",redirect:"error",keepalive:true,
@@ -1487,10 +1487,11 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     visiting=null;
     npcImpacts.length=0;npcHitSeen.clear();
     clearTimeout(run.timer);run.inFlight?.abort();run.moderating?.abort();cancelWarm(run);
-    depart(run.session,run.visit,run.ticket);
+    const goodbye=depart(run.session,run.visit,run.ticket);
     nightPacks.setSchools([]);
     nightPacks.update(.2,0);nightPacks.update(.2,0);
     removeAll();poseClock.reset();display.active(false);
+    return goodbye;
   }
   display.pending.addEventListener("cancel",()=>pending?.abort());
   function inspect(){
