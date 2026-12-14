@@ -104,6 +104,7 @@ function scenery(theme) {
   return result;
 }
 function eligible(row,rank,metric) {
+  if(metric==="deaths")return 0;
   const score=metric==="kills"?(row.fishKills??row.stats?.fishKills):metric==="xp"?row.xp:row.playMs;
   if(!medals[rank]||!validCount(score)||score===0)return 0;
   if(row.stats&&(!Array.isArray(row.stats.frames)||!row.stats.frames.includes(rank)))return 0;
@@ -188,7 +189,9 @@ export function makeLeaderCards({account, duration, titles}) {
     if(panel.open||!account.open)return;
     panel.dataset.cardTheme=theme;
     panel.style.setProperty("--lb-art",scenery(theme));
-    find(".lb-ranking").textContent=rank+" место · "+(metric==="xp"?"По XP":metric==="kills"?"По убийствам":"По времени");
+    find(".lb-ranking").textContent=rank+" место · "+(metric==="xp"?"По XP":metric==="kills"?"По убийствам":metric==="deaths"?"По смертям":"По времени");
+    find(".lb-note").textContent=metric==="deaths"?"За места по смертям рамки не выдаются. Ранее открытые рамки сохранены."
+      :"Рамка в таблице показывает текущее место в выбранном рейтинге. В «Эволюции» учтены победы в PvP и дикие рыбы, пойманные с этого обновления.";
     find(".lb-port").replaceChildren(buildAvatar(row.card?.avatar,eligible(row,rank,metric)));
     find("#lbPlayerName").textContent=row.nick;
     const title=Object.hasOwn(titles,row.title)?titles[row.title]:"";
@@ -199,6 +202,7 @@ export function makeLeaderCards({account, duration, titles}) {
     const stats=find(".lb-stats"), time=row.stats?.playMs??row.playMs;
     stats.replaceChildren();
     cells(stats,"Рыб убито",validCount(row.stats?.fishKills)?count.format(row.stats.fishKills):"—");
+    if(metric==="deaths")cells(stats,"Смерти",validCount(row.deaths)?count.format(row.deaths):"—");
     cells(stats,"Время в игре",validCount(time)?duration(time):"—");
     cells(stats,"Оформление",REEF_CARD_THEMES[theme].label);
     const ranks=row.stats?.frames;

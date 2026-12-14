@@ -1,5 +1,5 @@
 import {mountOwnerConsole} from "./owner-console.mjs?v=57";
-import {makeLeaderCards,mountBonusFrames} from "./leader-cards.mjs?v=50";
+import {makeLeaderCards,mountBonusFrames} from "./leader-cards.mjs?v=58";
 import {createFriendsPane} from "./friends.mjs?v=45";
 import {createPlayerCard,normalizePlayerCard,earnedReefThemes,isReefCardSpecies,REEF_CARD_THEMES,reefSpeciesName,reefSpeciesBadge} from "./player-card.mjs?v=46";
 import { REEF_BUILD } from "./build.mjs?v=44";
@@ -19,7 +19,36 @@ const usablePassword = (value, minimum) => {
   return n >= minimum && n <= 128 && Boolean(value.trim());
 };
 const validKillCount=n=>Number.isSafeInteger(n)&&n>=0;
+const validCombatRecord=record=>record&&validKillCount(record.deaths)&&
+  validKillCount(record.pvpKills)&&validKillCount(record.pvpDeaths)&&record.pvpDeaths<=record.deaths;
 const integer = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
+const ratio = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const leaderboard = Object.freeze({
+  xp:{
+    title:"Топ-100 по опыту в «Эволюции»",value:"Опыт",
+    note:"Учитывается весь накопленный опыт, а не только XP текущего уровня.",
+    empty:"Список пока пуст. Поймай рыбу в «Эволюции», чтобы заработать XP.",
+    score:row=>row?.xp
+  },
+  time:{
+    title:"Топ-100 по времени в игре",value:"В игре",
+    note:"Засчитывается игра во всех режимах после входа в профиль. Пауза и время в меню не учитываются.",
+    empty:"Список пока пуст. Сыграй с профилем, чтобы попасть сюда.",
+    score:row=>row?.playMs
+  },
+  kills:{
+    title:"Топ-100 по убийствам в «Эволюции»",value:"Убийства",
+    note:"Считаются дикие рыбы и победы над игроками в «Эволюции».",
+    empty:"Список пока пуст. Победи рыбу в «Эволюции», чтобы попасть сюда.",
+    score:row=>row?.fishKills??row?.stats?.fishKills
+  },
+  deaths:{
+    title:"Топ-100 по смертям",value:"Смерти",
+    note:"Смерти в «Эволюции» и «Борьбе» с этого обновления. Выход и ничья без гибели не считаются. За места в этом рейтинге рамки не выдаются.",
+    empty:"Пока нет учтённых смертей.",
+    score:row=>row?.deaths
+  }
+});
 const TITLE_LABELS = Object.freeze({ creator:"Создатель", admin:"Админ", developer:"Разработчик", player:"Игрок", fisher:"Рыбак" });
 const FISHER_PLAY_MS = 15 * 60_000;
 const canUseTitle = (title, role, playMs, fisherUnlocked = false) => title === "" || title === "player" ||
@@ -143,7 +172,7 @@ export function createReefProfile({
   const identityStatus = $("identityStatus");
   const fisherOption = titleMenu.querySelector('option[value="fisher"]'), titleUnlock = $("titleUnlock");
   const friendsTab=$("friendsTab"),tabs = [accountTab, leadersTab, friendsTab];
-  const board = $("leadersPane"), metrics = [$("leadersXp"), $("leadersTime"), $("leadersKills")];
+  const board = $("leadersPane"), metrics = [$("leadersXp"), $("leadersTime"), $("leadersKills"), $("leadersDeaths")];
   let token = readToken(), user = null, mode = document.body.dataset.view;
   let register = false, busy = false, restoring = false, launching = false;
   let playing = false, away = false, pulseTimer = 0, boardRequest = 0;
@@ -278,7 +307,8 @@ export function createReefProfile({
       if(user.card&&!next.includes(user.card.theme))user.card={...user.card,theme:"lagoon"};
       themeNews(before,next);
     }
-    const {unlockedThemes, ...progress}=data;
+    const {unlockedThemes,combatRecord, ...progress}=data;
+    updateCombatRecord(combatRecord);
     user.evolution = { ...progress };
     onFishProgress?.(user.evolution.level);
     if (dialog.open) paintMember();
@@ -287,6 +317,25 @@ export function createReefProfile({
     $("accountDuel").hidden = !validKillCount(user?.duelWins) || !validKillCount(user?.duelKills);
     $("accountDuelWins").textContent = validKillCount(user?.duelWins) ? integer.format(user.duelWins) : "—";
     $("accountDuelKills").textContent = validKillCount(user?.duelKills) ? integer.format(user.duelKills) : "—";
+  }
+  function paintCombatRecord() {
+    const record=user?.combatRecord;
+    $("accountRecord").hidden=!validCombatRecord(record);
+    if(!validCombatRecord(record)) return;
+    $("accountDeaths").textContent=integer.format(record.deaths);
+    $("accountKd").textContent=record.pvpDeaths?ratio.format(record.pvpKills/record.pvpDeaths):"—";
+    $("accountKd").title=record.pvpDeaths?"Убийства игроков ÷ смерти от игроков":"K/D пока не рассчитан: нет смертей от игроков";
+    $("accountRecordKills").textContent=integer.format(record.pvpKills);
+    $("accountRecordDeaths").textContent=integer.format(record.pvpDeaths);
+  }
+  function updateCombatRecord(record) {
+    if(!user||!validCombatRecord(record))return;
+    const old=user.combatRecord;
+    user.combatRecord={
+      deaths:Math.max(old?.deaths??0,record.deaths),
+      pvpKills:Math.max(old?.pvpKills??0,record.pvpKills),
+      pvpDeaths:Math.max(old?.pvpDeaths??0,record.pvpDeaths)
+    };
   }
   function updateDuel(profile) {
     if (!user || profile?.id !== user.id) return;
@@ -303,7 +352,11 @@ export function createReefProfile({
     freshProfileAt=-Infinity;
     try {
       const data=await request({a:"me",session:key});
-      if (key===token) updateDuel(data.profile);
+      if (key===token&&user?.id===data.profile?.id) {
+        updateDuel(data.profile);
+        updateCombatRecord(data.profile.combatRecord);
+        if(dialog.open)paintCombatRecord();
+      }
     } catch (err) {
       if (key===token && err.message==="session") expired(key);
       // A temporary failure retries via the ordinary profile refresh.
@@ -313,6 +366,7 @@ export function createReefProfile({
     if (!user) return;
     $("accountName").textContent = user.nick;
     paintDuel();
+    paintCombatRecord();
     paintIdentity();
     $("accountTime").replaceChildren(duration(user.playMs));
     $("accountCombat").hidden=!validKillCount(user.fishKills);
@@ -380,6 +434,8 @@ export function createReefProfile({
     user.duelWins=previous?.duelWins;
     user.duelKills=previous?.duelKills;
     updateDuel(next);
+    user.combatRecord=previous?.combatRecord;
+    updateCombatRecord(next.combatRecord);
     user.fishKills=validKillCount(next.fishKills)
       ?Math.max(previous?.fishKills??0,next.fishKills):previous?.fishKills;
     user.bonusFrames=Array.isArray(next.bonusFrames)?next.bonusFrames:readIdentity?[]:previous?.bonusFrames??[];
@@ -511,16 +567,15 @@ export function createReefProfile({
     identity.append(icon,text);cell.append(identity);
   }
   function renderBoard(data, metric) {
-    const xp = metric === "xp", kills=metric === "kills";
-    const value=row=>kills?(row?.fishKills??row?.stats?.fishKills):xp?row?.xp:row?.playMs;
+    const {score:value,empty}=leaderboard[metric];
     const score = row => {
-      if(xp)return experience(value(row));
-      if(!kills)return duration(value(row));
+      if(metric==="xp")return experience(value(row));
+      if(metric==="time")return duration(value(row));
       const badge=document.createElement("span");badge.className="acct-score";
       badge.textContent=integer.format(value(row));return badge;
     };
     const valid = row => row && typeof row.nick === "string" && validKillCount(value(row));
-    // Never display a stale time-only API result as an empty XP leaderboard.
+    // Do not silently mistake a response for a different metric for an empty ranking.
     if (!Array.isArray(data.rows) || !data.rows.every(valid) || (data.self && !valid(data.self))) {
       throw new Error("service");
     }
@@ -538,9 +593,10 @@ export function createReefProfile({
     const list = document.createDocumentFragment();
     for (const [index, row] of rows.entries()) {
       const tr = document.createElement("tr"), num = document.createElement("span");
-      num.textContent = String(index + 1);
+      const rank=metric==="deaths"&&Number.isSafeInteger(row.rank)&&row.rank>0?row.rank:index+1;
+      num.textContent = integer.format(rank);
       tr.insertCell().append(num);
-      leaderIdentity(row,tr.insertCell(),tr,index+1,metric);
+      leaderIdentity(row,tr.insertCell(),tr,rank,metric);
       tr.insertCell().append(score(row));
       if (row.nick === own?.nick) tr.setAttribute("data-me", "");
       list.append(tr);
@@ -548,10 +604,7 @@ export function createReefProfile({
     body.replaceChildren(list);
     $("leaderScroll").hidden = !rows.length;
     $("leaderScroll").scrollTop = 0;
-    message(leadersStatus, rows.length ? "" : xp
-      ? "Список пока пуст. Поймай рыбу в «Эволюции», чтобы заработать XP."
-      : kills ? "Список пока пуст. Победи рыбу в «Эволюции», чтобы попасть сюда."
-      : "Список пока пуст. Сыграй с профилем, чтобы попасть сюда.");
+    message(leadersStatus, rows.length ? "" : empty);
   }
   function selectMetric(button) {
     const metric = button.dataset.metric;
@@ -561,13 +614,10 @@ export function createReefProfile({
     board.style.minHeight = Math.min(board.clientHeight, dialog.clientHeight - board.offsetTop) + "px";
     board.dataset.metric = metric;
     for (const item of metrics) item.setAttribute("aria-pressed", String(item === button));
-    const xp = metric === "xp", kills=metric === "kills";
-    $("leaderTitle").textContent = xp ? "Топ-100 по опыту в «Эволюции»" : kills ? "Топ-100 по убийствам в «Эволюции»" : "Топ-100 по времени в игре";
-    $("leaderValue").textContent = xp ? "Опыт" : kills ? "Убийства" : "В игре";
-    $("leaderNote").textContent = xp
-      ? "Учитывается весь накопленный опыт, а не только XP текущего уровня."
-      : kills ? "Считаются дикие рыбы и победы над игроками в «Эволюции»."
-      : "Засчитывается игра во всех режимах после входа в профиль. Пауза и время в меню не учитываются.";
+    const copy=leaderboard[metric];
+    $("leaderTitle").textContent = copy.title;
+    $("leaderValue").textContent = copy.value;
+    $("leaderNote").textContent = copy.note;
     loadLeaders(true);
   }
   async function loadLeaders(reset = false) {
@@ -959,8 +1009,9 @@ export function createReefProfile({
       if (!next.disabled) { selectTab(next); next.focus(); }
     } else if (metrics.includes(event.target)) {
       event.preventDefault();
-      const next = event.key === "Home" ? metrics[0] : event.key === "End" ? metrics[1]
-        : event.target === metrics[0] ? metrics[1] : metrics[0];
+      const i=metrics.indexOf(event.target), step=event.key==="ArrowLeft"?-1:1;
+      const next=event.key==="Home"?metrics[0]:event.key==="End"?metrics.at(-1)
+        :metrics[(i+step+metrics.length)%metrics.length];
       selectMetric(next); next.focus();
     }
   }, true);
@@ -968,7 +1019,7 @@ export function createReefProfile({
   paintState();
   if (token) restore();
   return {
-    setView, setCurrent, updateEvolution, recordDuelWin, expired, session: () => token,
+    setView, setCurrent, updateEvolution, recordDuelWin, recordCombatResult:recordDuelWin, expired, session: () => token,
     show: () => open(), showFriends: () => open(friendsTab), current: () => user && { ...user }
   };
 }

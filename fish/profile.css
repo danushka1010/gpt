@@ -186,19 +186,20 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 #reefAccount #enterEvolution { justify-content:flex-start; }
 .acct-heading { display:flex; justify-content:space-between; align-items:center; }
 .acct-metrics {
-  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin:16px 0 12px;
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; margin:16px 0 12px;
   padding:4px; border:1px solid #a7e3d542; border-radius:14px; background:#0018248a;
 }
 .acct-metrics button {
-  border-radius:10px; min-height:38px; gap:8px; color:#c2dfe1; font-size:14px; font-weight:600;
+  border-radius:10px; min-height:38px; gap:4px; color:#c2dfe1; font-size:12px; font-weight:600;
 }
-.acct-metrics .icon { width:17px; height:17px; stroke-width:1.9; }
+.acct-metrics .icon { width:14px; height:14px; stroke-width:1.9; }
 .acct-metrics [aria-pressed=true] {
   color:var(--ink); background:var(--mint); box-shadow:0 2px 7px #00132045;
 }
 #reefAccount #leaderTitle { font-weight:500; }
 #leaderNote { margin:13px 0 0; color:#b1d1d4; text-wrap:pretty; }
-#leaderScroll[hidden] + #leaderNote { display:none; }
+#leadersPane:not([data-metric=deaths]) #leaderScroll[hidden] + #leaderNote,
+#leadersPane[aria-busy=true] #leaderScroll[hidden] + #leaderNote { display:none; }
 #leadersStatus:not(:empty) {
   display:grid; place-items:center; padding:15px; margin:12px 0 0;
   background:#6dabc211; border:1px dashed #8ad7d140; border-radius:10px;
@@ -227,9 +228,9 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 .acct-table tbody td:first-child span {
   display:grid; place-items:center; width:27px; height:27px; border-radius:50%; font-size:13px; color:#bbdbe2;
 }
-.acct-table tbody tr:nth-child(-n+3) td:first-child span { font-weight:700; color:#052b33; background:#ffd78f; }
-.acct-table tbody tr:nth-child(2) td:first-child span { background:#c6dfeb; }
-.acct-table tbody tr:nth-child(3) td:first-child span { background:#f0b995; }
+#leadersPane:not([data-metric=deaths]) .acct-table tbody tr:nth-child(-n+3) td:first-child span { font-weight:700; color:#052b33; background:#ffd78f; }
+#leadersPane:not([data-metric=deaths]) .acct-table tbody tr:nth-child(2) td:first-child span { background:#c6dfeb; }
+#leadersPane:not([data-metric=deaths]) .acct-table tbody tr:nth-child(3) td:first-child span { background:#f0b995; }
 .acct-table tr[data-me] td { background:#7ee3ce15; color:var(--mint); }
 @media(hover:hover) {
   #reefAccount .acct-link:hover,#editLobbyNick:hover,#showPassword:hover { color:var(--paper); }
@@ -429,25 +430,33 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 }
 #leaderRows .leader-profile-tag[data-title=fisher] { color:#f3dc9b; border-color:#f3dc9b6b; background:#e7c5761a; }
 
-:is(#accountCombat,#accountDuel){
+:is(#accountCombat,#accountDuel,#accountRecord){
   margin:0 0 12px;padding:12px 13px;border:1px solid #a5dbd33b;border-radius:12px;
   background:linear-gradient(115deg,#14404b,#092c39);
 }
-:is(#accountCombat,#accountDuel) h3{font-size:13px;line-height:1.2;font-weight:650;color:#e8fbf7;margin:0 0 9px}
-:is(#accountCombat,#accountDuel) dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:0}
-:is(#accountCombat,#accountDuel) dl>div{min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:4px}
-:is(#accountCombat,#accountDuel) dl>div+div{border-inline-start:1px solid #a5dbd333;padding-inline-start:10px}
-:is(#accountCombat,#accountDuel) dt{font-size:11px;color:#bad6d9;line-height:1.2}
-:is(#accountCombat,#accountDuel) dd{font-size:clamp(18px,4vw,24px);font-weight:640;line-height:1.1;color:#f7e1a6;font-variant-numeric:tabular-nums;margin:0}
-
-#leadersPane[data-metric=kills] .acct-table :is(th,td):last-child{width:100px}
-@media(max-width:450px){
-  #leadersPane[data-metric=kills] .acct-table :is(th,td):last-child{width:79px}
-  .acct-metrics button{font-size:clamp(10px,2.85vw,13px);gap:3px;white-space:nowrap}
-  .acct-metrics .icon{width:13px;height:13px}
+:is(#accountCombat,#accountDuel,#accountRecord) h3{font-size:13px;line-height:1.2;font-weight:650;color:#e8fbf7;margin:0 0 9px}
+:is(#accountCombat,#accountDuel,#accountRecord) dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:0}
+:is(#accountCombat,#accountDuel,#accountRecord) dl>div{min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:4px}
+:is(#accountCombat,#accountDuel,#accountRecord) dl>div+div{border-inline-start:1px solid #a5dbd333;padding-inline-start:10px}
+:is(#accountCombat,#accountDuel,#accountRecord) dt{font-size:11px;color:#bad6d9;line-height:1.2}
+:is(#accountCombat,#accountDuel,#accountRecord) dd{font-size:clamp(18px,4vw,24px);font-weight:640;line-height:1.1;color:#f7e1a6;font-variant-numeric:tabular-nums;margin:0}
+#accountRecord{
+  background:radial-gradient(ellipse at 95% 0%,#50768140,transparent 68%),linear-gradient(118deg,#253f4e,#132b39);
+  border-color:#abc4df47;
 }
-@media(max-width:365px){
-  .acct-metrics .icon{display:none}
+#accountRecord h3{display:flex;align-items:center;gap:7px}
+#accountRecord h3 .icon{width:16px;height:16px;color:#a8d1e9}
+#accountRecord dl{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+#accountRecord dl>div{justify-content:flex-start}
+#accountRecord dd{color:#d1f2fc;overflow-wrap:anywhere}
+#accountRecord :is(.acct-kd-counts,.acct-record-note){color:#bdd6de;font-size:11px;font-weight:500;line-height:1.35}
+#accountRecord .acct-record-note{margin-top:8px}
+
+#leadersPane:is([data-metric=kills],[data-metric=deaths]) .acct-table :is(th,td):last-child{width:100px}
+@media(max-width:499px){
+  #leadersPane:is([data-metric=kills],[data-metric=deaths]) .acct-table :is(th,td):last-child{width:79px}
+  .acct-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .acct-metrics button{font-size:clamp(11px,3.35vw,13px);gap:5px}
 }
 
 #reefAccount .acct-rename{margin-top:10px}

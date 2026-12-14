@@ -8,7 +8,7 @@ import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=45";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=45";
 import {createUI} from "./ui.mjs?v=48";
-import {createReefProfile} from "./profile.mjs?v=57";
+import {createReefProfile} from "./profile.mjs?v=58";
 import {makeEvolution,fishUnlockLevel} from "./evolution.mjs?v=55";
 import {makePublicMod} from "./admin.mjs?v=53";
 import {installOptics} from "./optics.mjs?v=44";
@@ -1701,6 +1701,7 @@ async function setup(){
       return;
     }
     if(hp===0&&was>0){
+      if(!inDuel)profile.recordCombatResult?.();
       publicSwallowed=!!hurt?.swallowed;
       deathCount++;deadAt=tick;lastHurt=tick;
       velocity.setScalar(0);stroke.setScalar(0);clearInput();
@@ -1807,7 +1808,7 @@ async function setup(){
     onPlayerHit:(hit,nick,swallowed,point)=>{
       if(!hit)return;
       damageDealt+=hit.damage;
-      if(hit.killed)killed++;
+      if(hit.killed){killed++;if(!inDuel)profile.recordCombatResult?.();}
       if(mode!=="play")return;
       const text=swallowed?"Ты съел рыбу игрока «"+nick+"»":
         hit.killed?"Рыба игрока «"+nick+"» повержена":(options.fish===EEL?"Разряд":"Укус")+" · −"+hit.damage+" HP";
@@ -1833,7 +1834,7 @@ async function setup(){
       if(state.phase==="result"&&last?.phase!=="result"){
         clearInput();captureHint(false);
         if(document.pointerLockElement===canvas){modUnlock=true;document.exitPointerLock?.();}
-        if(state.result==="win")profile.recordDuelWin?.();
+        if(state.result==="win"||state.result==="loss")profile.recordCombatResult?.();
       }
       duelArena.update(duelState,serverNow);
     },
