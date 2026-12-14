@@ -1,7 +1,7 @@
 import {mountOwnerConsole} from "./owner-console.mjs?v=53";
 import {makeLeaderCards,mountBonusFrames} from "./leader-cards.mjs?v=50";
 import {createFriendsPane} from "./friends.mjs?v=45";
-import {createPlayerCard,normalizePlayerCard,earnedReefThemes,isReefCardSpecies,REEF_CARD_THEMES,reefSpeciesName} from "./player-card.mjs?v=46";
+import {createPlayerCard,normalizePlayerCard,earnedReefThemes,isReefCardSpecies,REEF_CARD_THEMES,reefSpeciesName,reefSpeciesBadge} from "./player-card.mjs?v=46";
 import { REEF_BUILD } from "./build.mjs?v=44";
 
 // The account service owns identity, play time and progression. The page only
@@ -126,9 +126,10 @@ function paintFish(index) {
 }
 
 export function createReefProfile({
-  onFishProgress,onThemeUnlock,onEvolution,onLogout,onPrepareLobbyInvite,onLobbyInviteSent,onAcceptLobbyInvite,canAcceptLobbyInvite
+  onFishProgress,onThemeUnlock,onEvolution,onDuel,onLogout,onPrepareLobbyInvite,onLobbyInviteSent,onAcceptLobbyInvite,canAcceptLobbyInvite
 } = {}) {
   const dialog = $("reefAccount"), accountTab = $("accountTab"), leadersTab = $("leadersTab");
+  const modes = $("gameModes"), modeButton = $("gameModesBtn");
   const form = $("authForm"), login = $("accountLogin"), nick = $("accountNick"), password = $("accountPassword");
   const authStatus = $("accountStatus"), leadersStatus = $("leadersStatus");
   const titleMenu = $("accountTitleSelect"), setTitleButton = $("saveAccountTitle");
@@ -240,8 +241,9 @@ export function createReefProfile({
     $("authTitle").textContent = signup ? "Новый профиль" : "Вход в профиль";
     $("authIntro").textContent = signup
       ? "Другие игроки увидят твой ник, опыт и время в игре, но не логин."
+      : pendingPlay === "modes" ? "Войди или создай профиль, чтобы выбрать «Эволюцию» или «Борьбу»."
       : pendingPlay ? "Для «Эволюции» нужен профиль. Войди или создай его, чтобы расти в общем океане."
-      : "Войди, чтобы играть в «Эволюцию» и сохранять прогресс.";
+      : "Войди, чтобы играть в «Эволюцию» и «Борьбу» и сохранять прогресс.";
     $("authSubmit").querySelector("span").textContent = signup ? "Создать профиль" : "Войти";
     $("authSwitch").textContent = signup ? "Уже есть профиль? Войти" : "Создать профиль";
   }
@@ -252,7 +254,7 @@ export function createReefProfile({
       "leadersTab","friendsTab","retryAccount","forgetAccount"]) $(id).disabled = value;
     for (const input of [login, nick, password]) input.readOnly = value;
     $("enterEvolution").disabled = value || launching;
-    $("evolutionBtn").disabled = value || launching;
+    modeButton.disabled = $("duelBtn").disabled = $("evolutionBtn").disabled = value || launching;
     cardEditor.setDisabled(value);
     ownerPanel.setDisabled(value||launching);
     securityForm.setAttribute("aria-busy", String(value && Boolean(rotatingFrom)));
@@ -280,9 +282,36 @@ export function createReefProfile({
     onFishProgress?.(user.evolution.level);
     if (dialog.open) paintMember();
   }
+  function paintDuel() {
+    $("accountDuel").hidden = !validKillCount(user?.duelWins) || !validKillCount(user?.duelKills);
+    $("accountDuelWins").textContent = validKillCount(user?.duelWins) ? integer.format(user.duelWins) : "—";
+    $("accountDuelKills").textContent = validKillCount(user?.duelKills) ? integer.format(user.duelKills) : "—";
+  }
+  function updateDuel(profile) {
+    if (!user || profile?.id !== user.id) return;
+    // Counts are monotonic. Never infer wins from a local hit, a replayed
+    // result or an older heartbeat which was sent before the final bite.
+    for (const field of ["duelWins","duelKills"]) {
+      if (validKillCount(profile[field])) user[field] = Math.max(user[field] ?? 0, profile[field]);
+    }
+    if (dialog.open) paintDuel();
+  }
+  async function recordDuelWin() {
+    const key=token;
+    if (!key || !user) return;
+    freshProfileAt=-Infinity;
+    try {
+      const data=await request({a:"me",session:key});
+      if (key===token) updateDuel(data.profile);
+    } catch (err) {
+      if (key===token && err.message==="session") expired(key);
+      // A temporary failure retries via the ordinary profile refresh.
+    }
+  }
   function paintMember() {
     if (!user) return;
     $("accountName").textContent = user.nick;
+    paintDuel();
     paintIdentity();
     $("accountTime").replaceChildren(duration(user.playMs));
     $("accountCombat").hidden=!validKillCount(user.fishKills);
@@ -315,6 +344,12 @@ export function createReefProfile({
   }
   function paintState() {
     const waiting = token && !user;
+    const unlocked = !!(token && user);
+    $("gmLock").toggleAttribute("hidden",unlocked);
+    $("gmArrow").toggleAttribute("hidden",!unlocked);
+    modeButton.title = unlocked ? "Выбрать режим" : "Войди в профиль, чтобы выбрать режим";
+    modeButton.setAttribute("aria-controls",unlocked ? "gameModes" : "reefAccount");
+    if (!unlocked && modes.open) modes.close();
     $("authGuest").hidden = !!(waiting || user);
     $("authRestore").hidden = !waiting;
     $("authMember").hidden = !user;
@@ -341,6 +376,9 @@ export function createReefProfile({
     const fisherUnlocked=next.fisherUnlocked===true;
     user = { id: next.id, nick: next.nick, playMs, ownerConsole, fisherUnlocked,
       role, title: typeof title === "string" && canUseTitle(title,role,playMs,fisherUnlocked) ? title : "" };
+    user.duelWins=previous?.duelWins;
+    user.duelKills=previous?.duelKills;
+    updateDuel(next);
     user.fishKills=validKillCount(next.fishKills)
       ?Math.max(previous?.fishKills??0,next.fishKills):previous?.fishKills;
     user.bonusFrames=Array.isArray(next.bonusFrames)?next.bonusFrames:readIdentity?[]:previous?.bonusFrames??[];
@@ -390,6 +428,7 @@ export function createReefProfile({
       if (token !== key) return;
       if (!setCurrent(data.profile)) throw new Error("service");
       message(authStatus);
+      resumeModes();
     } catch (err) {
       if (token !== key) return;
       if (err.message === "session") expired();
@@ -428,7 +467,7 @@ export function createReefProfile({
   }
   function setView(next) {
     mode = next;
-    if(mode!=="title")ownerPanel.close();
+    if(mode!=="title"){ownerPanel.close();if(modes.open)modes.close();}
     const inLobby=mode==="lobby";
     accountTab.hidden=leadersTab.hidden=inLobby;
     if(dialog.open&&mode!=="title"&&(!inLobby||friendsTab.getAttribute("aria-selected")!=="true"))dialog.close();
@@ -594,8 +633,45 @@ export function createReefProfile({
     tab.focus({ preventScroll: true });
     if (tab === accountTab && !token && !busy && matchMedia("(pointer:fine)").matches) login.focus();
   }
+  function openModes() {
+    if (mode!=="title" || busy || launching || modes.open) return;
+    if (!user || !token) { open(accountTab,"modes"); return; }
+    if (!$("gmOceanArt").childElementCount) {
+      $("gmOceanArt").append(reefSpeciesBadge(7),reefSpeciesBadge(9));
+      $("gmDuelArt").append(reefSpeciesBadge(0),reefSpeciesBadge(0));
+    }
+    modes.showModal();
+    modes.scrollTop=0;
+    $("evolutionBtn").focus({preventScroll:true});
+  }
+  function resumeModes() {
+    if (pendingPlay!=="modes" || !dialog.open || accountTab.getAttribute("aria-selected")!=="true" || !user || !token || mode!=="title") return;
+    pendingPlay=false;
+    dialog.close();
+    openModes();
+  }
+  async function launchDuel() {
+    if (mode!=="title" || busy || launching || !modes.open) return;
+    modes.close();
+    if (!user || !token) { open(accountTab,"modes"); return; }
+    const key=token;
+    launching=true; setBusy(false);
+    try {
+      await onDuel?.(key);
+    } catch (err) {
+      if (err.message==="session" && token===key) expired(key);
+      launching=false;
+      if (mode==="title") {
+        open(accountTab,"modes");
+        message(authStatus, Object.hasOwn(errors,err.message) ? errors[err.message] : "Не удалось найти соперника. Попробуй ещё раз.", true);
+      }
+    } finally {
+      launching=false; setBusy(false);
+    }
+  }
   async function launch() {
     if (mode !== "title" || busy || launching) return;
+    if (modes.open) modes.close();
     if (!user || !token) { open(accountTab, true); return; }
     const key = token;
     if (dialog.open) dialog.close();
@@ -669,7 +745,7 @@ export function createReefProfile({
         $("enterEvolution").focus({ preventScroll:true });
       }
     } catch (err) { authError(err); }
-    finally { setBusy(false); }
+    finally { setBusy(false); resumeModes(); }
   });
   titleMenu.addEventListener("change",() => { message(identityStatus); identityControls(); });
   async function savePlayerCard(fields){
@@ -831,6 +907,14 @@ export function createReefProfile({
   };
   $("logoutBtn").onclick = $("forgetAccount").onclick = logout;
   $("retryAccount").onclick = restore;
+  modeButton.onclick = openModes;
+  $("duelBtn").onclick = launchDuel;
+  $("closeModes").onclick = () => modes.close();
+  modes.addEventListener("click", e => {
+    if (e.target !== modes) return;
+    const rect = modes.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) modes.close();
+  });
   $("evolutionBtn").onclick = $("enterEvolution").onclick = launch;
   $("accountBtn").onclick = () => open();
   $("leadersBtn").onclick = () => open(leadersTab);
@@ -854,6 +938,14 @@ export function createReefProfile({
   // Capture before the title's fish-selection shortcuts; leave the browser's
   // default input, password manager, Enter, Escape and focus handling intact.
   window.addEventListener("keydown", event => {
+    if (modes.open) {
+      event.stopImmediatePropagation();
+      if (event.key==="ArrowLeft" || event.key==="ArrowRight") {
+        event.preventDefault();
+        $(event.key==="ArrowLeft"?"evolutionBtn":"duelBtn").focus();
+      }
+      return;
+    }
     if (!dialog.open) return;
     event.stopImmediatePropagation();
     if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
@@ -873,7 +965,7 @@ export function createReefProfile({
   paintState();
   if (token) restore();
   return {
-    setView, setCurrent, updateEvolution, expired, session: () => token,
+    setView, setCurrent, updateEvolution, recordDuelWin, expired, session: () => token,
     show: () => open(), showFriends: () => open(friendsTab), current: () => user && { ...user }
   };
 }

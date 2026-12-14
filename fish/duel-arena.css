@@ -1,0 +1,142 @@
+/* A duel has its own progress display, while sharing the normal touch controls,
+   speed, depth, stamina, aiming and health displays. */
+body[data-duel] #hud :is(#evoHud,.evo-nick-rating,.mission,#weatherBtn,#peer),
+body[data-duel]:not([data-duel="fight"]) #hud :is(#evoGuide,#reefActionHint),
+body[data-duel="result"] :is(#captureControl,#toast),
+body[data-duel="result"] #interface #hud :is(#touch,#actionFeed,#reefReticle) {display:none!important}
+body[data-duel]:is([data-duel="prep"],[data-duel="ready"]) #hud #biteBtn{opacity:.38}
+#duelHud,#duelCue {
+  position:absolute;z-index:2;pointer-events:none;line-height:1.25;text-shadow:none;
+  background:linear-gradient(128deg,#0c3745f5,#041b2bee 87%);color:#ecfaf8;
+  border:1px solid #c4ffed4d;box-shadow:inset 0 1px #e9fffe13,0 5px 20px #00152029;
+  border-radius:16px;font-variant-numeric:tabular-nums;
+}
+#duelHud {
+  top:var(--hud-v);left:max(var(--hud-h),env(safe-area-inset-left));
+  width:min(278px,calc(100vw - 108px));font-size:12px;padding:11px 13px;
+}
+#duelHud :is(header,.duel-way,.duel-rival>div){display:flex;align-items:center;gap:7px}
+#duelHud header{font-size:15px}
+#duelHud header>.icon{color:#b2f5de;width:22px;height:22px}
+#duelTime{color:var(--gold);font-weight:700;font-size:19px;margin-left:auto;line-height:1.06}
+#duelTime[data-ending]{color:#ffaf99}
+#duelHud .duel-slots{display:grid;grid-template-columns:1fr 1fr;gap:9px 16px;margin-top:11px}
+#duelHud .duel-slot{
+  display:grid;grid-template-columns:auto 1fr auto;gap:4px;align-items:center;
+  font-size:11.5px;line-height:1.2;border-radius:6px;min-width:0;
+}
+#duelHud .duel-slot .icon{width:16px;height:16px;color:var(--gem);stroke-width:1.85}
+#duelHud .duel-slot span{color:#e0eeef;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#duelHud .duel-slot b{color:var(--gem);font-size:12px}
+#duelHud i{display:block;height:4px;border-radius:5px;background-color:#74999e41;overflow:hidden}
+#duelHud .duel-slot i{
+  grid-column:1/-1;
+  -webkit-mask-image:repeating-linear-gradient(90deg,#000 0 calc(25% - 2px),transparent calc(25% - 2px) 25%);
+  mask-image:repeating-linear-gradient(90deg,#000 0 calc(25% - 2px),transparent calc(25% - 2px) 25%);
+}
+#duelHud s{
+  display:block;height:100%;background:var(--gem,#ffac97);transform-origin:0 50%;
+  transform:scaleX(0);
+}
+#duelHud .duel-rival{margin-top:10px}
+#duelHud .duel-rival strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff5dc;font-weight:600}
+#duelHud .duel-rival span{color:#ffc1af;font-weight:650}
+#duelHud .duel-rival i{height:5px;margin-top:5px}
+#duelHud .duel-way{
+  border-top:1px solid #def8f21c;margin-top:10px;padding-top:7px;color:#cdeae7;
+  min-height:21px;line-height:1.2;
+}
+#duelHud .duel-way b{margin-left:auto;color:#eafffe}
+#duelHud .duel-way .icon{width:15px;height:15px;fill:currentColor;stroke-width:1}
+#duelCue{
+  top:24%;left:50%;translate:-50% 0;padding:12px 20px;text-align:center;
+  background:linear-gradient(140deg,#042637dd,#042333e3);max-width:80%;width:max-content;
+}
+#duelCue strong{display:block;font-size:19px;font-weight:650;color:#ffdfa3;overflow-wrap:anywhere}
+#duelCue span{display:block;font-size:13px;font-weight:500;color:#d2f0ec;margin-top:3px}
+body[data-duel="fight"] #duelCue strong {font:500 34px/.95 var(--serif)}
+#duelResult{
+  width:min(92vw,405px);padding:28px;text-align:center;pointer-events:auto;
+  --signal:var(--gold);
+  background:radial-gradient(ellipse at 50% -20%,#19727688,transparent 78%),linear-gradient(145deg,#0a3340,#031d2b);
+}
+#duelResult[data-outcome="loss"]{--signal:#ffb29e}
+#duelResult[data-outcome="draw"]{--signal:#b2dfe8}
+#duelResult>header{letter-spacing:.15em;font-size:11px;text-transform:uppercase;color:#caece8;font-weight:650}
+#duelResult .duel-medal{
+  width:94px;margin:11px auto 0;stroke:currentColor;fill:none;stroke-width:1.95;stroke-linejoin:round;
+  stroke-linecap:round;color:var(--signal);
+}
+#duelResult[data-outcome="win"] .duel-fin,#duelResult:not([data-outcome="win"]) .duel-cup{display:none}
+#duelResult h2{font-size:clamp(36px,8.4vw,48px);font-weight:400;letter-spacing:-.02em;color:var(--signal);margin:5px 0}
+#duelSummary{color:#c6e6e7;font-size:15px;overflow-wrap:anywhere;text-wrap:balance}
+#duelReward{
+  display:flex;align-items:center;justify-content:center;font-size:14px;
+  margin:19px auto 0;border-radius:12px;padding:12px 8px;
+  color:#bcf6dd;background:#73ead813;border:1px solid #9bf6ed35;
+}
+#duelReward b{flex:1;font-weight:600;line-height:1.4}
+#duelReward b+b{border-left:1px solid #a4ead94d}
+#duelLeave{display:flex;width:100%;height:48px;min-height:44px;justify-content:center;margin-top:22px;font-size:16px}
+body[data-touch-input] #duelHud{
+  top:var(--mu-top);left:var(--mu-left);
+  width:min(268px,calc(100vw - var(--mu-left) - var(--mu-right) - 58px));
+}
+@media(max-width:760px),(max-height:505px){
+  #duelHud{top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));width:min(245px,calc(100vw - 80px));padding:8px 10px;border-radius:13px;font-size:11px}
+  #duelHud header{font-size:13px}
+  #duelHud header>.icon{width:17px;height:17px}
+  #duelTime{font-size:16px}
+  #duelHud .duel-slots{gap:5px 10px;margin-top:7px}
+  #duelHud .duel-slot{font-size:10px;gap:3px}
+  #duelHud .duel-slot b{font-size:10.5px}
+  #duelHud .duel-slot .icon{width:13px;height:13px}
+  #duelHud i{height:3px}
+  #duelHud .duel-way{min-height:17px;padding-top:5px;margin-top:7px;gap:5px}
+  #duelHud .duel-way .icon{width:12px;height:12px}
+  #duelCue{padding:10px 14px;font-size:12px;top:max(124px,23%)}
+  #duelCue strong{font-size:16px}
+  #duelCue span{font-size:12px}
+}
+@media(max-height:480px) and (orientation:landscape){
+  #duelCue{top:12%;left:calc(50% + 80px);max-width:min(250px,calc(100% - 336px));padding:7px 11px}
+  #duelResult{padding:15px 18px;border-radius:18px;width:min(92vw,352px)}
+  #duelResult .duel-medal{width:60px;margin-top:4px}
+  #duelResult h2{font-size:32px}
+  #duelSummary{font-size:13px}
+  #duelReward{margin-top:10px;padding:8px;font-size:13px}
+  #duelLeave{margin-top:13px;height:44px;font-size:14px}
+}
+@media(max-height:360px) and (orientation:landscape){
+  #duelHud{padding:7px 9px}
+  #duelHud .duel-slots{margin-top:5px}
+  #duelHud .duel-way{padding-top:4px;margin-top:4px}
+  #duelResult .duel-medal{display:none}
+}
+@media(max-width:545px) and (orientation:landscape){
+  #duelCue{top:43%;left:50%;max-width:80%}
+}
+@media(prefers-reduced-motion:no-preference){
+  #duelCue:not([hidden]),#duelResult[open]{animation:duel-float-in .34s cubic-bezier(.16,.74,.22,1) both}
+  #duelHud s{transition:transform .22s ease-out}
+}
+@keyframes duel-float-in{from{transform:translateY(7px);opacity:0}to{transform:translateY(0);opacity:1}}
+#duelQueue {
+  width:min(92vw,397px);text-align:center;padding:28px;line-height:1.45;
+  background:radial-gradient(ellipse at 50% -20%,#19727688,transparent 78%),linear-gradient(145deg,#0a3340,#031d2b);
+}
+#duelQueue .exit-kicker{justify-content:center;color:#ffdf9f;letter-spacing:.15em;font-size:11px;text-transform:uppercase}
+#duelQueue h2{font-size:clamp(33px,7.6vw,40px);margin:10px 0;letter-spacing:-.02em}
+#duelQueue p{color:#c6e6e7;font-size:14px;text-wrap:balance}
+#duelQueue progress{
+  display:block;width:100%;height:5px;margin:20px auto 24px;appearance:none;-webkit-appearance:none;
+  border:none;border-radius:6px;overflow:hidden;
+  background:linear-gradient(90deg,transparent,#b7f5e3,transparent) 50%/42% 100% no-repeat,#bdd7dc26;
+}
+#duelQueue progress::-webkit-progress-bar,#duelQueue progress::-webkit-progress-value{background:transparent}
+#duelQueue progress::-moz-progress-bar{background:transparent}
+#duelQueueCancel{width:100%;justify-content:center;font-size:15px;height:46px;color:#f0f8ed;border-color:#b0e4de62}
+#duelQueueCancel:hover{background:#45888654}
+@media(prefers-reduced-motion:no-preference){#duelQueue progress{animation:duel-flow 1.35s ease-in-out alternate infinite}}
+@keyframes duel-flow{from{background-position:-10% 50%}to{background-position:110% 50%}}
+@media(max-height:390px),(max-width:380px){#duelQueue{padding:18px}#duelQueue progress{margin:14px auto 16px}}

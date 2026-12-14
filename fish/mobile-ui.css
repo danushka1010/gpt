@@ -75,12 +75,12 @@
     box-sizing:border-box;min-height:46px;height:auto;padding:6px 12px;
     font-size:14px;line-height:1.12;border-radius:12px;
   }
-  #interface #title #evolutionBtn{
+  #interface #title #gameModesBtn{
     min-height:51px;grid-column:1/-1;justify-content:flex-start;padding-inline:13px;gap:10px;font-size:16px;text-align:left;
   }
-  #interface #title #evolutionBtn .icon:first-child{display:block;width:25px;max-height:26px}
-  #interface #title #evolutionBtn .arrow{display:block;width:18px}
-  #interface #title #evolutionBtn small{font-size:11px}
+  #interface #title #gameModesBtn .icon:first-child{display:block;width:25px;max-height:26px}
+  #interface #title #gameModesBtn .arrow{display:block;width:18px}
+  #interface #title #gameModesBtn small{font-size:11px}
   #interface #title .short-mode{display:inline}
   #interface #title .wide-mode{display:none}
   #interface #title :is(#solo,#multi){justify-content:center;padding-inline:5px;gap:6px}

@@ -1,3 +1,5 @@
+import {makeDuelArena,DUEL_BOUNDS} from "./duel-arena.mjs?v=55";
+import {duelTicket,findDuel,duelDepart} from "./duel-transport.mjs?v=55";
 import {mobileDevice,createMobileRenderBudget} from "./mobile-render.mjs?v=52";
 import {createServerRoster} from "./server-roster.mjs?v=46";
 import {HIDE_DIAMETER,hideRules,hideSnapshot,hideMargin,hideDamageRate,makeHideArena} from "./hide-game.mjs?v=28";
@@ -6,8 +8,8 @@ import {makeGrowthBarrel,speedForSize} from "./barrel.mjs?v=25";
 import {makeSharkPack} from "./shark_pack.mjs?v=45";
 import {makeFisher,breaksSkiff} from "./fisher.mjs?v=45";
 import {createUI} from "./ui.mjs?v=48";
-import {createReefProfile} from "./profile.mjs?v=53.1";
-import {makeEvolution,fishUnlockLevel} from "./evolution.mjs?v=54";
+import {createReefProfile} from "./profile.mjs?v=55";
+import {makeEvolution,fishUnlockLevel} from "./evolution.mjs?v=55";
 import {makePublicMod} from "./admin.mjs?v=53";
 import {installOptics} from "./optics.mjs?v=44";
 import {makePublicDayCycle} from "./daynight.mjs?v=52";
@@ -92,6 +94,7 @@ const mobileRendering=createMobileRenderBudget(mobileMode);
 let options={fish:7,sound:false,economy:mobileMode,nick:"",showFps:false};
 try{const o=JSON.parse(localStorage.getItem(KEY)||"{}");options.sound=o.sound===true;options.showFps=o.showFps===true;if(typeof o.economy==="boolean")options.economy=o.economy;options.nick=cleanNickname(o.nick);}catch{}
 let evolution,publicMod,serverRoster,inEvolution=false,menuSpecies=null,joinEvolution=async()=>false;
+let duelState=null,duelArena=null,searchDuel=null,openDuel=async()=>false,inDuel=false,duelRendered=0;
 const saveOptions=()=>{try{localStorage.setItem(KEY,JSON.stringify({...options,fish:menuSpecies??options.fish}));}catch{}};
 // Use actual gameplay draws and real time, not simulation dt or skipped rAF callbacks.
 const fpsCounter=document.getElementById("fpsCounter"),fpsValue=document.getElementById("fpsValue");
@@ -165,7 +168,7 @@ function switchView(next){
   if(next!=="play")publicMod?.close(false);
   publicMod?.sync();
   if(next!=="play"&&document.pointerLockElement===canvas)document.exitPointerLock?.();
-  ui.setView(next);profile.setView(next);evolution?.setView(next);serverRoster?.setView(next,inEvolution);actorStatus();if(next!=="play")captureHint(false);
+  ui.setView(next);profile.setView(next);evolution?.setView(next);serverRoster?.setView(next,inEvolution&&!inDuel);actorStatus();if(next!=="play")captureHint(false);
 }
 function applyWeather(value,quiet=false){
   const next=clamp(Number(value)|0,0,weatherNames.length-1);
@@ -182,7 +185,7 @@ const captureControl=document.getElementById("captureControl");
 const finePointer=()=>matchMedia("(pointer: fine)").matches&&!document.body.hasAttribute("data-touch-input");
 let lockPending=false,modUnlock=false;
 function captureHint(show){if(captureControl)captureControl.hidden=!show;}
-function gameDialogOpen(){return ui.weatherOpen()||publicMod?.shown();}
+function gameDialogOpen(){return !!searchDuel||duelState?.phase==="result"||ui.weatherOpen()||publicMod?.shown();}
 function lockMouse(){
   if(!finePointer()||mode!=="play"||gameDialogOpen())return;
   if(document.pointerLockElement===canvas){captureHint(false);return;}
@@ -260,7 +263,8 @@ const profile=createReefProfile({
   onLobbyInviteSent:()=>{if(mode==="title"&&lobby.inviteSeat())switchView("lobby");},
   onThemeUnlock:names=>ui.notify((names.length===1?"Открыта тема: ":"Открыты темы: ")+names.join(", "),3400),
   onEvolution:token=>joinEvolution(token),
-  onLogout:()=>{if(inEvolution)goHome();else evolution?.leave();}
+  onDuel:token=>openDuel(token),
+  onLogout:()=>{searchDuel?.abort();if(inEvolution)goHome();else evolution?.leave();}
 });
 let makeCatalogModel;
 const ui=createUI({
@@ -286,7 +290,7 @@ const ui=createUI({
   onWeather:value=>{if(hostWeatherAllowed()&&((mode==="play"&&!inRoom)||lobby.weather(value)))applyWeather(value);},
   onPause:()=>switchView("pause"),
   onResume:()=>{switchView("play");lockMouse();},
-  onMenu:()=>{if(mode==="pause"){if(inEvolution)exitCountdown.start();else goHome();}},
+  onMenu:()=>{if(mode==="pause"){if(inEvolution&&!inDuel)exitCountdown.start();else goHome();}},
   onQuality:()=>toggleQuality(),
   onSound:()=>toggleAudio(),
   onClearInput:clearInput,
@@ -1701,7 +1705,7 @@ async function setup(){
       deathCount++;deadAt=tick;lastHurt=tick;
       velocity.setScalar(0);stroke.setScalar(0);clearInput();
       fish.root.visible=true;biteAt=biteUntil=-10;
-      ui.notify((publicSwallowed?"Тебя съели.":"Рыба погибла.")+" Возрождение через 3 секунды. XP сохранён.",3350);
+      if(!inDuel)ui.notify((publicSwallowed?"Тебя съели.":"Рыба погибла.")+" Возрождение через 3 секунды. XP сохранён.",3350);
     }
     if(hurt){
       damageTaken+=hurt.damage;lastHurt=tick;
@@ -1714,7 +1718,7 @@ async function setup(){
   }
   function publicSnapshot(me,old,sent){
     if(!inEvolution)return;
-    if(me.xp!==old.xp||me.level!==old.level||JSON.stringify(me.unlockedThemes)!==JSON.stringify(old.unlockedThemes))updateAccount(me);
+    if(!inDuel&&(me.xp!==old.xp||me.level!==old.level||JSON.stringify(me.unlockedThemes)!==JSON.stringify(old.unlockedThemes)))updateAccount(me);
     if(me.respawned===true||old.hp===0&&me.hp>0){
       // The one-shot respawn flag may be in a packet that timed out.
       // Seeing authoritative HP return is also sufficient to reseat the fish.
@@ -1761,11 +1765,23 @@ async function setup(){
     p.add(correctionStep);
     correction.sub(correctionStep);correctionApplied.add(correctionStep);
   }
+  duelArena=makeDuelArena(T,scene,{camera,onLeave:()=>goHome()});
+  const duelQueue=document.createElement("dialog");
+  duelQueue.id="duelQueue";
+  duelQueue.className="reef-dialog";
+  duelQueue.setAttribute("aria-labelledby","duelQueueHeading");
+  duelQueue.innerHTML=`<div class="exit-kicker">Борьба · 1 на 1</div>
+    <h2 id="duelQueueHeading">Поиск соперника</h2><p role="status">Как только подключится второй игрок, начнётся отсчёт.</p>
+    <progress aria-label="Поиск соперника"></progress><button class="action" id="duelQueueCancel" type="button" autofocus>Отменить поиск</button>`;
+  document.body.append(duelQueue);
+  duelQueue.querySelector("button").onclick=()=>searchDuel?.abort();
+  duelQueue.addEventListener("cancel",event=>{event.preventDefault();searchDuel?.abort();});
+  duelQueue.addEventListener("keydown",event=>event.stopPropagation());
   evolution=makeEvolution({
     T,scene,camera,renderer,species:FISH_SPECIES,makeFish,makeSchoolFish,prewarmFish,ui,
     readActor:()=>fish,prepareAvatar:actor=>skin.prepare(actor),
     readPose:()=>({x:p.x,y:p.y,z:p.z,yaw:heading,pitch,speed,lookYaw:cameraMouse.yaw,lookPitch:cameraMouse.pitch,
-      fixX:correctionApplied.x,fixY:correctionApplied.y,fixZ:correctionApplied.z}),
+      fixX:correctionApplied.x,fixY:correctionApplied.y,fixZ:correctionApplied.z,arenaReady:duelRendered>=2}),
     readMouth:visibleMouth,onStrikeStep:swimIntoBite,
     readPeerMouth:(entry,out)=>mouthOn(out,entry.species,entry.actor.root),
     onVitals:publicVitals,
@@ -1809,6 +1825,18 @@ async function setup(){
       if(d<30)electric.fire(r?.position??at,size,r?.rotation.y??yaw,r?-r.rotation.x:tilt,tick,null,clamp(1-d/14,0,.74),r);
     },
     onState:publicSnapshot,onStage:publicStage,
+    onDuelSnapshot:(state,serverNow,me,rival)=>{
+      if(!inDuel||!state)return;
+      const last=duelState;
+      duelState={...state,swim:me.swim,attack:me.attack,hp:me.hp,maxHp:me.maxHp,
+        enemyHp:rival?.hp,enemyMaxHp:rival?.maxHp,opponentPos:rival?{x:rival.x,y:rival.y,z:rival.z}:null};
+      if(state.phase==="result"&&last?.phase!=="result"){
+        clearInput();captureHint(false);
+        if(document.pointerLockElement===canvas){modUnlock=true;document.exitPointerLock?.();}
+        if(state.result==="win")profile.recordDuelWin?.();
+      }
+      duelArena.update(duelState,serverNow);
+    },
     onClock:dayCycle.onClock,
     onCatch:gain=>{
       killed++;
@@ -1823,11 +1851,11 @@ async function setup(){
       if(reason==="session"){profile.expired?.(connectedSession);return;}
       if(reason==="moderated"){ui.notify("Доступ к общему океану ограничен. XP сохранён.",6200);return;}
       ui.notify(({version:"Вышла новая версия. Обнови страницу.",full:"Сейчас океан заполнен. Зайди чуть позже.",
-        replaced:"Этот профиль вошёл в океан в другой вкладке."})[reason]||"Связь с океаном прервалась. Подтверждённый прогресс сохранён.",4500);
+        arena:"Связь с ареной прервалась.",replaced:"Этот профиль вошёл в океан в другой вкладке."})[reason]||"Связь с океаном прервалась. Подтверждённый прогресс сохранён.",4500);
     }
   });
   publicMod=makePublicMod({
-    available:()=>inEvolution&&mode==="play"&&evolution.role==="admin",
+    available:()=>inEvolution&&!inDuel&&mode==="play"&&evolution.role==="admin",
     read:()=>evolution.inspect(),send:(id,password)=>evolution.moderate(id,password),
     willOpen:()=>{
       clearInput();captureHint(false);
@@ -1840,7 +1868,7 @@ async function setup(){
     }
   });
   joinEvolution=async token=>{
-    if(mode!=="title"||!token||inRoom||evolution.busy)return false;
+    if(mode!=="title"||!token||inRoom||evolution.busy||searchDuel)return false;
     const me=await evolution.join(token);
     if(!me)return false;
     if(mode!=="title"||token!==profile.session()){evolution.leave();return false;}
@@ -1854,6 +1882,43 @@ async function setup(){
       updateAccount(me);
       return true;
     }catch(err){goHome();console.error("Не удалось открыть общий океан",err);return false;}
+  };
+  openDuel=async token=>{
+    if(mode!=="title"||!token||inRoom||evolution.busy||searchDuel||lobby.hasRoom())return false;
+    const ticket=duelTicket(), ctrl=searchDuel=new AbortController();
+    const cancel=()=>duelDepart(token,ticket,"cancel");
+    ctrl.signal.addEventListener("abort",cancel,{once:true});
+    const unpage=()=>ctrl.abort();
+    addEventListener("pagehide",unpage,{once:true});
+    let entered=false;
+    try{
+      duelQueue.showModal();
+      const initial=await findDuel(token,ticket,ctrl.signal);
+      if(ctrl.signal.aborted||profile.session()!==token||mode!=="title")return false;
+      duelQueue.close();
+      menuSpecies=options.fish;duelRendered=0;inDuel=inEvolution=true;schoolRoot.visible=false;
+      if(nearShoal)nearShoal.userData.suspendPublic=true;
+      const me=await evolution.join(token,ticket,initial);
+      if(!me||ctrl.signal.aborted||profile.session()!==token||mode!=="title")return false;
+      if(options.fish!==me.species)pick(me.species);
+      start(false,me);
+      publicVitals(me.hp,me.maxHp,null,false);
+      ui.notify("Собирай ресурсы на своей стороне. Через минуту начнётся бой.",3100);
+      entered=true;return true;
+    }catch(err){
+      if(err.message==="session")profile.expired?.(token);
+      else if(!ctrl.signal.aborted)ui.notify(({wait:"Соперник не нашёлся. Попробуй ещё раз.",
+        replaced:"Поиск уже открыт в другой вкладке. Отмени его там или подожди.",
+        version:"Обнови страницу, чтобы играть в «Борьбу».",
+        cancelled:"Соперник отменил поиск. Попробуй ещё раз."})[err.message]??"Не удалось подключиться к арене. Попробуй ещё раз.",4300);
+      return false;
+    }finally{
+      removeEventListener("pagehide",unpage);
+      if(searchDuel===ctrl)searchDuel=null;
+      if(duelQueue.open)duelQueue.close();
+      if(!entered){if(inDuel)goHome();if(!ctrl.signal.aborted)cancel();}
+      else lockMouse();
+    }
   };
   addEventListener("pagehide",()=>{if(inEvolution)goHome();else evolution.leave();});
   document.addEventListener("visibilitychange",()=>{
@@ -1874,15 +1939,15 @@ async function setup(){
     switchView("play");refreshVision();lockMouse();
     if(options.fish===PORCUPINE)ui.notify(finePointer()?"G · надуться и отразить часть урона.":"Кнопка с шипами · надуться и отразить часть урона.",3550);
     else if(options.fish===EEL)ui.notify(finePointer()?"ЛКМ или X · разряд до 3 м. S · плыть хвостом вперёд.":"Кнопка с молнией · разряд до 3 м",3600);
-    else if(publicMe)ui.notify(finePointer()?"Следуй за меткой. ЛКМ или X — съесть добычу.":"Подплыви к метке и нажми кнопку укуса.",3300);
-    else ui.notify(finePointer()?"Мышь — смотреть, W — плыть, Esc — пауза.":"Проведи по экрану, чтобы осмотреться.");
+    else if(publicMe&&!inDuel)ui.notify(finePointer()?"Следуй за меткой. ЛКМ или X — съесть добычу.":"Подплыви к метке и нажми кнопку укуса.",3300);
+    else if(!inDuel)ui.notify(finePointer()?"Мышь — смотреть, W — плыть, Esc — пауза.":"Проведи по экрану, чтобы осмотреться.");
   };
   goHome=()=>{
     if(inEvolution){
       npcDamage.clear();
       evolution.leave();inEvolution=false;publicMaxHP=0;publicSwallowed=false;impactBruise=bruiseUntil=0;schoolRoot.visible=true;
       if(nearShoal)nearShoal.userData.suspendPublic=false;
-      dayCycle.leave();
+      if(inDuel){duelArena.clear();duelState=null;inDuel=false;}else dayCycle.leave();
       const restore=menuSpecies;menuSpecies=null;
       const selected=canSelectFish(restore)?restore:7;
       if(selected!==options.fish)pick(selected);
@@ -1936,7 +2001,7 @@ async function setup(){
     const maxHealth=hideActive?HIDE_HP:localMaxHealth();
     const snapshot={depth,speed,maxHealth,habitat:grounded?"На берегу":region==="Песчаный остров"?"Песчаный берег":"Открытый океан",health:Math.ceil(hideActive?(hideRound?.hp[lobby.role()]??HIDE_HP):health),energy:Math.round(energy.amount),boosting:energy.boosting,recharging:energy.recharging,filter:options.fish===WHALE,canStir:mode==="play"&&sand.canStir(p.x,p.y,p.z,2.55),canChew:REEF_EATERS.has(options.fish),peer:hideActive?"Прятки":inRoom?(peerDeath?"Друг возрождается":visibleRemote?(peerName||"Друг")+" в воде":roomLive?(peerName||"Друг")+" ещё в меню":"Друг отключился"):"Свободное плавание",goal,quality:options.economy?"Плавнее":"Высокое",sound:options.sound};
     if(inEvolution){
-      snapshot.peer="Эволюция · В сети: "+evolution.online+" · Прогресс сохранён";
+      snapshot.peer=inDuel?"Борьба · 1 на 1":"Эволюция · В сети: "+evolution.online+" · Прогресс сохранён";
       if(health>0&&impactBruise>0)snapshot.health=Math.max(1,Math.ceil(health-impactBruise));
       snapshot.canChew=snapshot.filter=false;
     }
@@ -2175,6 +2240,18 @@ async function setup(){
       }
     }
     else if(contacts.clearTurn(options.fish,heading,pitch,bank))roll=bank;
+    if(inDuel&&duelState){
+      const a=DUEL_BOUNDS,dx=p.x-a.x,dz=p.z-a.z,r=Math.hypot(dx,dz);
+      if(r>a.radius-.06){
+        const nx=dx/r,nz=dz/r,outer=Math.max(0,velocity.x*nx+velocity.z*nz);
+        p.x=a.x+nx*(a.radius-.06);p.z=a.z+nz*(a.radius-.06);
+        velocity.x-=outer*nx;velocity.z-=outer*nz;
+      }
+      if(duelState.phase==="prep"&&p.x*duelState.side<.86){
+        p.x=duelState.side*.86;if(velocity.x*duelState.side<0)velocity.x=0;
+      }
+      if(p.y<a.yMin||p.y>a.yMax){p.y=clamp(p.y,a.yMin,a.yMax);velocity.y=0;airborne=false;}
+    }
     speed=lerp(speed,p.distanceTo(lastPosition)/Math.max(dt,.0001),easing(11,dt));
     fish.root.rotation.set(-pitch,heading,roll,"YXZ");fish.root.position.copy(p);
     const dry=p.y>level(p.x,p.z)+.07;
@@ -2668,7 +2745,7 @@ async function setup(){
     }
     if(previous&&mode==="pause"&&now-previous<65)return;
     const dt=previous?clamp((now-previous)*.001,.001,.089):.016;previous=now;tick+=dt;stageTime+=dt;
-    if(inEvolution)dayCycle.frame(now);
+    if(inEvolution&&!inDuel)dayCycle.frame(now);
     oceanClock=inRoom&&roomLive?lobby.worldTime():null;
     const oceanTime=oceanClock??tick;
     stepHide(oceanClock);
@@ -2682,7 +2759,7 @@ async function setup(){
       if(inEvolution||hideActive||inRoom)barrel.root.visible=false;
       if(barrel.root.visible&&!noticedBarrel){noticedBarrel=true;ui.notify("На дне редкая бочка. Нырни за ней",2650);}
       if(size>1.001&&!noticedGrowth){noticedGrowth=true;ui.notify("Мутация началась. Рыба постепенно растёт",3150);}
-      const targetSize=inEvolution?evolution.scale:hideActive?1:Math.max(size,selfPowers.size),targetSpeed=inEvolution||hideActive?1:Math.max(speedForSize(size),selfPowers.speed);
+      const targetSize=inEvolution?evolution.scale:hideActive?1:Math.max(size,selfPowers.size),targetSpeed=inDuel?duelState?.swim??1:inEvolution||hideActive?1:Math.max(speedForSize(size),selfPowers.speed);
       if(inEvolution&&living&&correction.lengthSq()>.00044)stepPublicCorrection(dt);
       mutant=lerp(mutant,targetSize,easing(5.2,dt));swimPower=lerp(swimPower,targetSpeed,easing(5.2,dt));
       if(Math.abs(mutant-targetSize)<.0001)mutant=targetSize;
@@ -2691,7 +2768,7 @@ async function setup(){
       if(living&&inRoom&&tick-historyAt>.052){
         trail.push({p:p.clone(),t:tick});historyAt=tick;if(trail.length>9)trail.shift();
       }
-      const substeps=living&&!liftHeld&&!hideLocked?Math.ceil(dt*58*(.65+.35*swimPower)):0;
+      const substeps=living&&!liftHeld&&!hideLocked&&(!inDuel||duelState?.phase==="prep"||duelState?.phase==="fight")?Math.ceil(dt*58*(.65+.35*swimPower)):0;
       if(living)contacts.begin(p,preySet,inRoom&&roomLive&&timeline.display?.fresh&&peerHealth>0?other?.root:null,otherSpecies,nearShoal,shoalSlots,eaten);
       for(let i=1;i<=substeps;i++)positionActor(dt/substeps,tick-dt*(1-i/substeps));
       if(inEvolution&&living)evolution.strikeStep(dt);
@@ -2730,6 +2807,7 @@ async function setup(){
     }
     if(inEvolution)evolution.frame(dt,tick);
     else{animateProps(oceanTime,dt);updatePrey(dt);}
+    if(inDuel)duelArena.frame(dt,tick,p);
     if(mode==="play"&&health>0){
       contacts.pose(options.fish,heading,pitch,roll,mutant,puffAmount);
       contacts.finish(dt,timeline.display?.fresh?other?.root:null);
@@ -2739,6 +2817,7 @@ async function setup(){
     drawPeerSignal();
     statusTime+=dt;if(statusTime>.145){statusTime=0;actorStatus();}
     renderer.render(scene,camera);drawFrames++;
+    if(inDuel&&duelRendered<2)duelRendered++;
     if(options.showFps&&mode==="play"&&!document.hidden)recordDraw(now);
     if(shake)camera.position.sub(shake);
   }
@@ -2747,7 +2826,7 @@ async function setup(){
   console.log("QUIET_REEF_SHOALS_READY fish="+(FISH_SPECIES?.length??SPECIES_COUNT)+" streaming=open");
   if(/^(?:localhost|127\.0\.0\.1)$/.test(location.hostname)&&new URLSearchParams(location.search).get("qa")==="1"){
     globalThis.reefTest={
-      state:()=>({mode,drawFrames,evolution:evolution.inspect(),hide:hideRound?{...hideRound.state,...hideRound.cfg,blind:hideRound.blind,hp:{...hideRound.hp},localRate:hideRound.localRate}:hidePost?{phase:"end",...hidePost}:null,onStrand,strandFold,settlingDraft,testIslets:testIslets?{...testIslets}:null,grounded,sandLandings,beachDelta:reef.beachDelta?.(p.x,p.z)??0,restPitch,restRoll,quake:quake.inspect(),growth:mutant,swimPower,fishVision:reef.fishVision,powers:{...selfPowers},peerGrowth,peerPowers:{...peerPowers},barrel:barrel.inspect(),weather,peerName,nickname:options.nick,netRole:lobby.role(),species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,remoteSpecies:other?.root.visible?otherSpecies:null,keys:[...keys],touch:touchControls?.inspect(),speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,pointerLocked:document.pointerLockElement===canvas,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime,health,energy:energy.amount,boosting:energy.boosting,recharging:energy.recharging,puff:puffAmount,remotePuff:timeline.display?.puff??0,puffWait:puffWait(),damageTaken,damageDealt,killed,deathCount,protected:tick<protectedUntil,peerHealth,wounds:skin.marks(fish),otherWounds:skin.marks(other),chewCount,stirCount,attackCount,sediment:sand.inspect(),impacts:bites.inspect()}),
+      state:()=>({mode,drawFrames,duel:duelState,evolution:evolution.inspect(),hide:hideRound?{...hideRound.state,...hideRound.cfg,blind:hideRound.blind,hp:{...hideRound.hp},localRate:hideRound.localRate}:hidePost?{phase:"end",...hidePost}:null,onStrand,strandFold,settlingDraft,testIslets:testIslets?{...testIslets}:null,grounded,sandLandings,beachDelta:reef.beachDelta?.(p.x,p.z)??0,restPitch,restRoll,quake:quake.inspect(),growth:mutant,swimPower,fishVision:reef.fishVision,powers:{...selfPowers},peerGrowth,peerPowers:{...peerPowers},barrel:barrel.inspect(),weather,peerName,nickname:options.nick,netRole:lobby.role(),species:options.fish,peer:roomLive,position:p.toArray(),velocity:velocity.toArray(),camera:camera.position.toArray(),remote:other?.root.visible?other.root.position.toArray():null,remoteSpecies:other?.root.visible?otherSpecies:null,keys:[...keys],touch:touchControls?.inspect(),speed,pitch,aim:cameraMouse.pitch,heading,lookYaw:cameraMouse.yaw,pointerLocked:document.pointerLockElement===canvas,airborne,water:level(p.x,p.z),breachCount,waterEntries,region:reef.region?.(p.x,p.z),floor:reef.height(p.x,p.z),triangles:renderer.info.render.triangles,seconds:playTime,health,energy:energy.amount,boosting:energy.boosting,recharging:energy.recharging,puff:puffAmount,remotePuff:timeline.display?.puff??0,puffWait:puffWait(),damageTaken,damageDealt,killed,deathCount,protected:tick<protectedUntil,peerHealth,wounds:skin.marks(fish),otherWounds:skin.marks(other),chewCount,stirCount,attackCount,sediment:sand.inspect(),impacts:bites.inspect()}),
       setPosition:(x,y,z)=>{if(!isFree(x,y,z))return false;p.set(x,y,z);velocity.set(0,0,0);resetMotion();airborne=grounded=onStrand=settlingDraft=false;strandFold=0;canBreach=true;waitBreach=wetEntry=0;snapCamera=true;return true;},
       look:(yaw,y)=>{cameraMouse.yaw=yaw;cameraMouse.pitch=y;},
       dropOnBeach:(x,y,z,yaw=0)=>{

@@ -12,15 +12,16 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23063643'/%3E%3Cpath d='M6 24Q18 7 33 22L42 16V32L33 26Q18 41 6 24Z' fill='%23ffe0a2'/%3E%3Ccircle cx='14' cy='23' r='2' fill='%23063643'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./style.css?v=47.1">
 <link rel="stylesheet" href="./fish-catalog.css?v=48">
-<link rel="stylesheet" href="./profile.css?v=52">
+<link rel="stylesheet" href="./profile.css?v=55">
 <link rel="stylesheet" href="./friends.css?v=45">
 <link rel="stylesheet" href="./player-card.css?v=46">
 <link rel="stylesheet" href="./server-roster.css?v=44">
 <link rel="stylesheet" href="./vitals.css?v=42">
 <link rel="stylesheet" href="./exit-countdown.css?v=33">
-<link rel="stylesheet" href="./mobile-ui.css?v=45">
+<link rel="stylesheet" href="./mobile-ui.css?v=55">
 <link rel="stylesheet" href="./leader-cards.css?v=47">
 <link rel="stylesheet" href="./owner-console.css?v=53">
+<link rel="stylesheet" href="./duel-arena.css?v=55">
 </head>
 <body data-view="loading">
 <canvas id="scene" aria-label="Подводный мир"></canvas>
@@ -118,12 +119,13 @@
   <section id="title" class="panel" aria-labelledby="gameName">
     <svg class="icon emblem"><use href="#crest"/></svg>
     <h1 id="gameName">Тихий <i>риф</i></h1>
-    <p class="intro">Начни маленькой рыбкой. Охоться в общем океане и вырасти до китовой акулы.</p>
+    <p class="intro">Вырасти до китовой акулы в общем океане или сразись с другим игроком один на один.</p>
     <div class="actions">
-      <button class="action primary" type="button" id="evolutionBtn">
+      <button class="action primary" type="button" id="gameModesBtn" aria-haspopup="dialog" aria-controls="gameModes">
         <svg class="icon" aria-hidden="true"><use href="#oceanMark"/></svg>
-        <span>Эволюция<small>Общий мир без кода</small></span>
-        <svg class="icon arrow" aria-hidden="true"><use href="#next"/></svg>
+        <span>Режимы игры<small>Эволюция · Борьба 1 на 1</small></span>
+        <svg class="icon arrow" aria-hidden="true" id="gmLock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>
+        <svg class="icon arrow" aria-hidden="true" id="gmArrow" hidden><use href="#next"/></svg>
       </button>
       <button class="action" type="button" id="solo" aria-label="Играть одному"><svg class="icon" aria-hidden="true"><use href="#fish"/></svg><span class="wide-mode">Играть одному</span><span class="short-mode">Одному</span><svg class="icon arrow" aria-hidden="true"><use href="#next"/></svg></button>
       <button class="action" type="button" id="multi" aria-label="Мультиплеер по коду"><svg class="icon" aria-hidden="true"><use href="#school"/></svg><span>С другом<span class="wide-mode"> по коду</span></span><svg class="icon arrow" aria-hidden="true"><use href="#next"/></svg></button>
@@ -295,6 +297,27 @@
   </section>
 </main>
 
+<dialog class="reef-dialog" id="gameModes" aria-labelledby="gameModesTitle">
+  <header>
+    <h2 id="gameModesTitle">Режимы игры</h2>
+    <button id="closeModes" type="button" class="tool round" aria-label="Закрыть"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+  </header>
+  <div class="gm-options">
+    <button class="gm-card" type="button" id="evolutionBtn" aria-labelledby="gmEvoTitle" aria-describedby="gmEvoDescription">
+      <span class="gm-scene" aria-hidden="true" id="gmOceanArt"></span>
+      <span class="gm-name" id="gmEvoTitle">Эволюция</span>
+      <span class="gm-copy" id="gmEvoDescription">Охоться в общем океане, набирай XP и открывай новые виды рыб.</span>
+      <span class="gm-link">Войти в океан<svg class="icon" aria-hidden="true"><use href="#next"/></svg></span>
+    </button>
+    <button class="gm-card" type="button" id="duelBtn" aria-labelledby="gmDuelTitle" aria-describedby="gmDuelDescription">
+      <span class="gm-scene" aria-hidden="true" id="gmDuelArt"></span>
+      <span class="gm-name" id="gmDuelTitle">Борьба <small>1 на 1</small></span>
+      <span class="gm-copy" id="gmDuelDescription">На старте рыбы одинаковые. За 60 секунд собери ресурсы для роста, скорости, атаки и здоровья. Затем вступай в бой.</span>
+      <span class="gm-link">Найти соперника<svg class="icon" aria-hidden="true"><use href="#next"/></svg></span>
+    </button>
+  </div>
+</dialog>
+
 <dialog class="reef-dialog" id="reefAccount" aria-label="Профиль, лидеры и друзья">
   <header class="acct-nav">
     <div role="tablist" aria-label="Разделы">
@@ -314,7 +337,7 @@
   <section role="tabpanel" id="accountPane" aria-labelledby="accountTab">
     <div id="authGuest">
       <h2 id="authTitle">Вход в профиль</h2>
-      <p id="authIntro" class="acct-note">Войди, чтобы играть в «Эволюцию» и сохранять прогресс.</p>
+      <p id="authIntro" class="acct-note">Войди, чтобы играть в «Эволюцию» и «Борьбу» и сохранять прогресс.</p>
       <form id="authForm" method="post" novalidate>
         <div class="acct-field">
           <label for="accountLogin">Логин</label>
@@ -361,6 +384,13 @@
         <dl>
           <div><dt>Всего рыб убито</dt><dd id="accountFishKills">—</dd></div>
           <div><dt>Из них побед над игроками</dt><dd id="accountPvpKills">—</dd></div>
+        </dl>
+      </section>
+      <section id="accountDuel" aria-labelledby="accountDuelLabel" hidden>
+        <h3 id="accountDuelLabel"><svg class="icon" aria-hidden="true"><use href="#accountCup"/></svg>Борьба · 1 на 1</h3>
+        <dl>
+          <div><dt>Победы</dt><dd id="accountDuelWins">—</dd></div>
+          <div><dt>Убийства</dt><dd id="accountDuelKills">—</dd></div>
         </dl>
       </section>
       <div id="accountProgress" hidden>
@@ -671,6 +701,6 @@
 </dialog>
 <script src="./three.min.js"></script>
 <script type="module" src="./update.mjs?v=44"></script>
-<script type="module" src="./main.mjs?v=54"></script>
+<script type="module" src="./main.mjs?v=55"></script>
 </body>
 </html>

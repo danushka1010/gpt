@@ -8,10 +8,10 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 #leadersBtn .icon { color:var(--gold); }
 #title .actions { gap:clamp(9px,1.4vh,14px); margin-top:clamp(18px,3.7vh,42px); }
 #title .action { white-space:nowrap; }
-#title #evolutionBtn { min-height:58px; height:calc(var(--button) + 8px); }
-#title #evolutionBtn .icon:first-child { height:28px; stroke-width:1.75; }
-#evolutionBtn > span { display:grid; gap:2px; }
-#evolutionBtn small { font-size:clamp(12px,.95vw,14px); font-weight:500; color:#365058; }
+#title #gameModesBtn { min-height:58px; height:calc(var(--button) + 8px); }
+#title #gameModesBtn .icon:first-child { height:28px; stroke-width:1.75; }
+#gameModesBtn > span { display:grid; gap:2px; }
+#gameModesBtn small { font-size:clamp(12px,.95vw,14px); font-weight:500; color:#365058; }
 #title .actions .action:disabled { cursor:progress; }
 @media(max-width:1150px) {
   #tools #helpBtn, #tools #qualityBtn { width:var(--tools); padding:0; }
@@ -26,18 +26,18 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
     padding:0 5px; justify-content:center; font-size:clamp(13px,3.6vw,16px); gap:7px;
   }
   #title :is(#solo,#multi) .icon:first-child { width:24px; }
-  #title #evolutionBtn { grid-column:span 2; height:calc(var(--button) + 8px); min-height:52px; }
+  #title #gameModesBtn { grid-column:span 2; height:calc(var(--button) + 8px); min-height:52px; }
 }
 @media(min-aspect-ratio:1/1) and (max-width:800px) {
   #title :is(#solo,#multi) .icon:first-child { display:none; }
   #title :is(#solo,#multi) { font-size:13px; }
-  #title #evolutionBtn { padding:0 12px; gap:9px; }
-  #title #evolutionBtn .arrow { display:none; }
-  #title #evolutionBtn small { font-size:11px; }
+  #title #gameModesBtn { padding:0 12px; gap:9px; }
+  #title #gameModesBtn .arrow { display:none; }
+  #title #gameModesBtn small { font-size:11px; }
 }
 @media(min-aspect-ratio:1/1) and (max-width:555px) {
-  #title #evolutionBtn .icon:first-child { display:none; }
-  #title #evolutionBtn { text-align:center; justify-content:center; }
+  #title #gameModesBtn .icon:first-child { display:none; }
+  #title #gameModesBtn { text-align:center; justify-content:center; }
   #title :is(#solo,#multi) { font-size:12px; padding:0; }
 }
 @media(max-width:760px) {
@@ -60,9 +60,9 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 }
 @media(max-height:600px) and (min-aspect-ratio:1/1) {
   #title .actions { margin-top:15px; gap:7px; }
-  #title #evolutionBtn { min-height:48px; }
+  #title #gameModesBtn { min-height:48px; }
   #title .emblem { display:none; }
-  #title #evolutionBtn small { font-size:11px; }
+  #title #gameModesBtn small { font-size:11px; }
 }
 @media(max-height:380px) and (min-aspect-ratio:1/1) {
   #title .intro { display:none; }
@@ -429,16 +429,16 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 }
 #leaderRows .leader-profile-tag[data-title=fisher] { color:#f3dc9b; border-color:#f3dc9b6b; background:#e7c5761a; }
 
-#accountCombat{
+:is(#accountCombat,#accountDuel){
   margin:0 0 12px;padding:12px 13px;border:1px solid #a5dbd33b;border-radius:12px;
   background:linear-gradient(115deg,#14404b,#092c39);
 }
-#accountCombat h3{font-size:13px;line-height:1.2;font-weight:650;color:#e8fbf7;margin:0 0 9px}
-#accountCombat dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:0}
-#accountCombat dl>div{min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:4px}
-#accountCombat dl>div+div{border-inline-start:1px solid #a5dbd333;padding-inline-start:10px}
-#accountCombat dt{font-size:11px;color:#bad6d9;line-height:1.2}
-#accountCombat dd{font-size:clamp(18px,4vw,24px);font-weight:640;line-height:1.1;color:#f7e1a6;font-variant-numeric:tabular-nums;margin:0}
+:is(#accountCombat,#accountDuel) h3{font-size:13px;line-height:1.2;font-weight:650;color:#e8fbf7;margin:0 0 9px}
+:is(#accountCombat,#accountDuel) dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:0}
+:is(#accountCombat,#accountDuel) dl>div{min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:4px}
+:is(#accountCombat,#accountDuel) dl>div+div{border-inline-start:1px solid #a5dbd333;padding-inline-start:10px}
+:is(#accountCombat,#accountDuel) dt{font-size:11px;color:#bad6d9;line-height:1.2}
+:is(#accountCombat,#accountDuel) dd{font-size:clamp(18px,4vw,24px);font-weight:640;line-height:1.1;color:#f7e1a6;font-variant-numeric:tabular-nums;margin:0}
 
 #leadersPane[data-metric=kills] .acct-table :is(th,td):last-child{width:100px}
 @media(max-width:450px){
@@ -458,3 +458,113 @@ body:not([data-view=title]) :is(#accountBtn,#leadersBtn),
 #reefAccount .acct-rename input[aria-invalid=true]{border-color:#ffb696}
 #reefAccount #renameStatus:not(:empty){margin-top:8px;font-size:12px;line-height:1.3;color:#d1efdc}
 #reefAccount #renameStatus[data-error]{color:#ffbdab}
+
+/* Authenticated game modes. A single launcher preserves the existing
+   title layout and leaves free swim / private lobbies available to guests. */
+#gameModesBtn #gmLock { width:18px; height:18px; }
+#gameModes {
+  --gm-pad:clamp(15px,3.1vw,28px);
+  box-sizing:border-box;
+  inset:var(--mu-top,10px) var(--mu-right,12px) var(--mu-bottom,12px) var(--mu-left,12px);
+  width:min(694px,calc(100vw - var(--mu-left,12px) - var(--mu-right,12px)));
+  max-width:none; max-height:calc(100dvh - var(--mu-top,10px) - var(--mu-bottom,12px));
+  padding:var(--gm-pad);
+  background:radial-gradient(ellipse at 0 0,#18586388,transparent 56%),linear-gradient(140deg,#0a3742,#031f2b);
+  border:1px solid #9cd9d457; box-shadow:0 24px 75px #000e1b9e,inset 0 1px #fff1;
+  overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#78c8ba80 transparent;
+}
+#gameModes::backdrop { background:#001823a8; backdrop-filter:blur(5px); }
+#gameModes header { display:flex; align-items:center; gap:10px; justify-content:space-between; margin-bottom:18px; }
+#gameModes h2 { font:400 clamp(29px,5vw,44px)/1.08 var(--serif); letter-spacing:-.025em; margin:0; }
+#closeModes { width:44px; height:44px; flex:none; }
+#gameModes .gm-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+#gameModes .gm-card {
+  --gm-tint:#a5ebde;
+  --gm-glow:#3c9f9c;
+  --gm-horizon:#0a4558;
+  display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto 1fr auto; min-width:0;
+  overflow:hidden; text-align:left; align-items:start;
+  border:1px solid #ade2dc40; border-radius:17px;
+  color:#f7fffc; background:linear-gradient(145deg,#0f3a47,#082a38);
+  box-shadow:inset 0 1px #fffcf409;
+}
+#gameModes #duelBtn {
+  --gm-tint:#ffdf9f; --gm-glow:#9d6655; --gm-horizon:#453244;
+  background:linear-gradient(140deg,#393947,#142c3a 82%);
+}
+#gameModes .gm-scene {
+  position:relative; display:flex; align-items:center; justify-content:center; isolation:isolate;
+  height:clamp(100px,16vh,139px); overflow:hidden;
+  background:radial-gradient(ellipse 94% 105% at 46% 0%,var(--gm-glow),transparent 100%),var(--gm-horizon);
+  border-bottom:1px solid #edfffe20;
+}
+#gameModes .gm-scene::before {
+  content:""; position:absolute; inset:0; z-index:-1; opacity:.65;
+  background:
+    radial-gradient(circle at 11% 37%,#fff9 1px,transparent 2px),
+    radial-gradient(circle at 76% 73%,#fff5 2px,transparent 3px),
+    radial-gradient(circle at 24% 18%,#fff6 1px,transparent 2px),
+    radial-gradient(circle at 87% 26%,#fff6 1px,transparent 2px),
+    radial-gradient(circle at 64% 14%,#fff4 2px,transparent 3px),
+    radial-gradient(circle at 32% 84%,#fff6 1px,transparent 2px),
+    repeating-linear-gradient(115deg,transparent 0 21px,#fbfff80a 24px 27px,transparent 33px 61px),
+    linear-gradient(0deg,#021a31a3,transparent 46%);
+}
+#gameModes .gm-scene svg { width:42%; max-height:97%; filter:drop-shadow(0 6px 7px #00162166); pointer-events:none; }
+#gmDuelArt svg:first-child { transform:scaleX(-1) rotate(-5deg); }
+#gmDuelArt svg:last-child { transform:rotate(-5deg); }
+#gameModes #gmOceanArt svg:first-child { width:23%; align-self:flex-end; margin:0 -1% 6% 0; transform:scaleX(-1) rotate(8deg); }
+#gameModes #gmOceanArt svg:last-child { width:68%; transform:scaleX(-1) rotate(-8deg); }
+#gameModes .gm-name {
+  display:flex; align-items:center; gap:10px; padding:16px 18px 0;
+  font:400 32px/1.08 var(--serif); letter-spacing:-.02em; color:var(--paper);
+}
+#gameModes .gm-name small {
+  padding:4px 8px; border:1px solid #ffcf8261; border-radius:7px; color:var(--gm-tint); background:#ffcb680e;
+  font:600 12px/1.15 "Segoe UI",Arial,sans-serif; letter-spacing:.01em; white-space:nowrap;
+}
+#gameModes .gm-copy { display:block; padding:9px 18px 17px; font-size:14px; line-height:1.43; color:#c9e1e1; }
+#gameModes .gm-link {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 18px; padding:13px 0 15px;
+  font-size:14px; font-weight:650; color:var(--gm-tint); border-top:1px solid #b1dae034;
+}
+#gameModes .gm-link .icon { width:19px; height:19px; stroke-width:2; }
+#gameModes .gm-card:focus-visible { outline:2px solid var(--gm-tint); outline-offset:2px; }
+@media(hover:hover) {
+  #gameModes .gm-card:hover { border-color:var(--gm-tint); }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #gameModes[open] { animation:gm-arrive .19s ease-out; }
+  #gameModes .gm-link .icon { transition:transform .18s; }
+  #gameModes .gm-card:is(:hover,:focus-visible) .gm-link .icon { transform:translateX(3px); }
+  @keyframes gm-arrive { from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none} }
+}
+@media(pointer:coarse) { #gameModes::backdrop { background:#001623cf; backdrop-filter:none; } }
+@media(max-width:560px) {
+  #gameModes { border-radius:19px; max-width:418px; }
+  #gameModes header { margin-bottom:12px; }
+  #gameModes .gm-options { grid-template-columns:1fr; gap:12px; }
+  #gameModes .gm-scene { height:clamp(67px,12dvh,88px); }
+  #gameModes .gm-scene svg { width:auto; height:92%; }
+  #gameModes #gmOceanArt svg:first-child { width:auto; height:42%; margin:0 -1% 4% 0; }
+  #gameModes #gmOceanArt svg:last-child { width:auto; height:95%; }
+  #gameModes .gm-name { padding:11px 14px 0; font-size:27px; }
+  #gameModes .gm-copy { padding:6px 14px 12px; font-size:13px; line-height:1.36; }
+  #gameModes .gm-link { margin:0 14px; padding:10px 0; font-size:13px; }
+}
+@media(max-height:540px) {
+  #gameModes { --gm-pad:13px; }
+  #gameModes header { margin-bottom:10px; }
+  #gameModes h2 { font-size:30px; }
+  #gameModes .gm-scene { height:61px; }
+  #gameModes .gm-name { padding:10px 12px 0; font-size:25px; }
+  #gameModes .gm-copy { padding:5px 12px 10px; font-size:12px; line-height:1.33; }
+  #gameModes .gm-link { margin:0 12px; padding:9px 0; font-size:13px; }
+}
+@media(max-height:350px) {
+  #gameModes .gm-scene { display:none; }
+  #gameModes .gm-card { grid-template-rows:auto 1fr auto; }
+}
+#accountDuel { background:linear-gradient(120deg,#3b3b4a,#162e3b); border-color:#f1c9894a; }
+#accountDuel h3 { display:flex; gap:7px; align-items:center; }
+#accountDuel h3 .icon { width:16px; height:16px; color:var(--gold); }

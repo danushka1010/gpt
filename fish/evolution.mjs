@@ -1,3 +1,4 @@
+import {DUEL_ENDPOINT,duelBody,duelDepart} from "./duel-transport.mjs?v=55";
 import {PORCUPINE,puffEnvelope} from "./puff-state.mjs?v=44";
 import {createPiranhaNight} from "./piranha.mjs?v=39";
 import {wildHealth,wildStrike} from "./wildlife-kit.mjs?v=36";
@@ -42,13 +43,13 @@ const ratingText=n=>(Number.isSafeInteger(n)&&n>=0?formatRating.format(n):"—")
 const accountNick=s=>typeof s==="string"?[...s.replace(/[^\p{L}\p{N}\p{M} ._\-]/gu,"").trim()].slice(0,18).join(""):"";
 const subtitle=s=>typeof s==="string"&&Object.hasOwn(titles,s)?s:"";
 
-async function request(data,controller){
+async function request(data,controller,ticket=null){
   const timer=setTimeout(()=>controller.abort(),data.a==="join"?12500:6500);
   try{
-    const response=await fetch(ENDPOINT,{
+    const response=await fetch(ticket?DUEL_ENDPOINT:ENDPOINT,{
       method:"POST",credentials:"omit",cache:"no-store",redirect:"error",
       referrerPolicy:"no-referrer",headers:{"Content-Type":"text/plain;charset=UTF-8"},
-      body:JSON.stringify({...data,build:REEF_BUILD}),signal:controller.signal
+      body:JSON.stringify(ticket?duelBody({...data,build:REEF_BUILD},ticket):{...data,build:REEF_BUILD}),signal:controller.signal
     });
     const result=await response.json();
     if(!response.ok||result?.error){
@@ -78,7 +79,8 @@ async function request(data,controller){
     return result;
   }finally{clearTimeout(timer);}
 }
-function depart(session,visit){
+function depart(session,visit,ticket=null){
+  if(ticket){duelDepart(session,ticket);return;}
   if(!session||!validKey(visit))return;
   // A late leave from tab A must never disconnect the new visit in tab B.
   fetch(ENDPOINT,{method:"POST",credentials:"omit",redirect:"error",keepalive:true,
@@ -271,7 +273,7 @@ function makeDisplay(species){
 // undulate between packets; no local death/level is ever decided by a mesh.
 export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeSchoolFish,prewarmFish,ui,
                                readPose,readActor,prepareAvatar,readMouth,openWater,onState,onStage,
-                               onCatch,onDisconnect,onStrikeStep,clearPulse,onRemotePulse=()=>{},onClock,
+                               onCatch,onDisconnect,onStrikeStep,clearPulse,onRemotePulse=()=>{},onClock,onDuelSnapshot,
                                onVitals=()=>{},onPlayerHit=()=>{},onNpcHit=()=>{},readPeerMouth,groundHeight}){
   const display=makeDisplay(species),v=()=>new T.Vector3();
   const players=new Map(),prey=new Map(),caught=[],fallen=[],alive=new Map(),wildQueue=new Map();
@@ -756,6 +758,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
   }
   function jaw(){
     const run=visiting;
+    if(run?.ticket){const age=(now()-(run.duelBiteAt??-1e6))*.001;return age<.34?Math.sin(age/.34*Math.PI):0;}
     if(!run)return 0;
     if(run.gulpAge<SWALLOW_TIME)return mix(run.gapeAtAck,swallowGape(run.gulpAge),easeFeed(0,.105,run.gulpAge));
     if(run.attack)return strikeGape(run.attack.age,run.attack.held?run.attack.heldAge:undefined,run.attack.species);
@@ -1102,13 +1105,13 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
         REEF_BUILD>=42?hardLimit+Math.min(.55,.18*hardLimit):
           Math.min(shared,nose+strokeReach(body,run.me.species)+.26*length+(wild?.115:.048));
       const gap=REEF_BUILD>=42&&!eel&&distance<=limit?mouth.distanceTo(strikePoint(entry)):Infinity;
-      const inReach=distance<=limit&&(eel||front>(wild?.13:-.06))&&
+      const inReach=run.ticket?distance<=.94+.42*(run.me.scale+entry.scale):distance<=limit&&(eel||front>(wild?.13:-.06))&&
         (REEF_BUILD<42||eel||!onStrikeStep||gap<=biteEnvelope(entry,body)+biteStroke(body,run.me.species));
       if(!npc&&!inReach)continue;
       if((eel||wild||REEF_BUILD>=42)&&inReach&&clearPulse){
         // Test the exact flank seen from the lips, not the coordinate at the
         // centre of a fish. The glow and keypress use the same obstruction.
-        const melee=REEF_BUILD>=42&&!eel,eye=melee?mouth:from,end=melee?lipTarget:entry.actor.root.position;
+        const melee=REEF_BUILD>=42&&!eel,eye=melee?mouth:from,end=melee?strikePoint(entry):entry.actor.root.position;
         if(confirm||stamp-entry.checkAt>75||entry.checkEye.distanceToSquared(eye)>.012||
            entry.checkEnd.distanceToSquared(end)>.012){
           entry.pathClear=clearPulse(eye,end);entry.checkAt=stamp;
@@ -1251,10 +1254,10 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const stamp=now(),me=result.me,old=run.me;
     if(sentAt!==null){
       poseClock.observe(result.serverNow,sentAt,stamp);
-      onClock?.(result.serverNow,sentAt,stamp);
+      if(!run.ticket)onClock?.(result.serverNow,sentAt,stamp);
     }
     if(action==="join"){
-      run.visit=me.visit;run.seq=0;
+      run.visit=me.visit;run.seq=run.ticket?me.seq??0:0;
       if(old){
         // Reconnects are replacement snapshots, not another level-up.
         const previous=run.change&&!run.change.swapped?run.change.from:old.species;
@@ -1266,6 +1269,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       run.attack=null;run.releaseAge=run.releaseJaw=0;
     }
     run.me=me;run.losses=0;run.lastReply=stamp;
+    if(run.ticket)run.duelPhase=result.duel?.phase;
     run.serverNow=Number.isSafeInteger(result.serverNow)?result.serverNow:0;
     const hp=healthOf(me),h=hurtEvent(me.hurt);
     run.protectedUntil=untilLocal(me.graceUntil,run.serverNow,stamp);
@@ -1288,9 +1292,9 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     else if(action==="bite"&&Number.isFinite(result.gain)&&result.gain>0){
       const eaten=prey.get(result.ate);
       capture(eaten,result.gain);
-    }else if(action==="bite")rejectStrike(run,run.attack&&!run.attack.target.npc?"Игрок ушёл из-под укуса":
+    }else if(action==="bite")rejectStrike(run,run.ticket?"Соперник ушёл из-под укуса":run.attack&&!run.attack.target.npc?"Игрок ушёл из-под укуса":
       REEF_BUILD>=38?"Укус не подтверждён":"Добыча ускользнула");
-    if(action==="join")warmNext(run);
+    if(action==="join"&&!run.ticket)warmNext(run);
     else if(old&&me.species!==old.species&&onStage){
       flow.end(run.change);
       run.change=changeForm(old.species,me.species,old.scale,me.scale,true);
@@ -1308,9 +1312,10 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     playNpcHits(stamp);
     joinObservedMeals();
     display.progress(me,run.online,false);
+    if(run.ticket)onDuelSnapshot?.(result.duel,result.serverNow,me,result.players[0]);
   }
   function schedule(run,delay){
-    if(visiting!==run||run.inFlight)return;
+    if(visiting!==run||run.inFlight||run.duelPhase==="result")return;
     clearTimeout(run.timer);
     run.timer=setTimeout(()=>pump(run),Math.max(0,delay));
   }
@@ -1326,8 +1331,10 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     if(action!=="join"){
       const {x,y,z,yaw,pitch,speed}=pose;
       Object.assign(payload,{x,y,z,yaw:unit(yaw),pitch,speed:run.paused?0:speed,visit:run.visit,seq:++run.seq});
+      if(run.ticket)payload.ready=pose.arenaReady===true;
       if(action==="bite"){
         payload[queued.peer?"target":"preyId"]=queued.id;
+        if(run.ticket)payload.aim=unit(pose.lookYaw??pose.yaw);
         if(REEF_BUILD>=42&&queued.contact&&stamp-queued.time<660)payload.contact=queued.contact;
         if(!queued.peer&&Number.isSafeInteger(queued.strikeAt)){
           // The last tick may finish during this bite. Carry the temporal
@@ -1342,9 +1349,9 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const ctrl=run.inFlight=new AbortController();
     run.claiming=action==="bite";
     try{
-      const result=await request(payload,ctrl);
+      const result=await request(payload,ctrl,run.ticket);
       if(visiting!==run){
-        if(action==="join")depart(payload.session,result.me.visit);
+        if(action==="join")depart(payload.session,result.me.visit,run.ticket);
         return;
       }
       run.rejoin=false;
@@ -1353,6 +1360,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(visiting!==run)return;
       const code=e?.message;
       if(["session","version","full","replaced","moderated"].includes(code)){onDisconnect(code,run.session);return;}
+      if(code==="rejoin"&&run.ticket){onDisconnect("arena",run.session);return;}
       if(code==="rejoin"&&!run.rejoin)run.rejoin=true;
       else if(++run.losses>=6||stamp-run.lastReply>32000){
         onDisconnect("network",run.session);return;
@@ -1365,31 +1373,31 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
       if(visiting===run){
         // Only one request in flight. Missed frames or a slow link cannot
         // produce a burst of old positions behind the newest one.
+        if(run.ticket&&run.duelPhase==="result")return;
         const cadence=run.losses?Math.min(4200,360*2**run.losses):
-          run.rejoin||run.queued||run.puffQueued?0:run.paused||document.hidden?1650:
+          run.rejoin||run.queued||run.puffQueued?0:run.ticket?(run.paused?480:155):run.paused||document.hidden?1650:
           // Match peer polling to visible swimmers. Never queue overlapping
           // authoritative actions, and don't hammer a busy/slow endpoint.
           players.size>0&&poseClock.rtt<225?170:250;
-        schedule(run,Math.max(run.losses?350:12,cadence-(now()-stamp)));
+        schedule(run,Math.max(run.losses?350:run.ticket?82:12,cadence-(now()-stamp)));
       }
     }
   }
-  async function join(session){
+  async function join(session,ticket=null,initial=null){
     if(!session||pending||visiting)return false;
     const ctrl=pending=new AbortController();
     try{
-      display.pending.showModal();
-      flow.warm();
+      if(!ticket){display.pending.showModal();flow.warm();}
       const sentAt=now();
-      const result=await request({a:"join",session},ctrl);
-      if(result.piranhas?.length)await nightPacks.prewarm(renderer,camera);
-      else if(!nightPacks.inspect().prepared){
+      const result=ticket&&initial?initial:await request({a:"join",session},ctrl,ticket);
+      if(!ticket&&result.piranhas?.length)await nightPacks.prewarm(renderer,camera);
+      else if(!ticket&&!nightPacks.inspect().prepared){
         const warm=()=>{if(visiting)nightPacks.prewarm(renderer,camera);};
         if(globalThis.requestIdleCallback)globalThis.requestIdleCallback(warm,{timeout:1350});
         else setTimeout(warm,350);
       }
-      if(ctrl!==pending||ctrl.signal.aborted){depart(session,result.me.visit);return false;}
-      const run=visiting={session,seq:0,readyAt:0,losses:0,paused:false};
+      if(ctrl!==pending||ctrl.signal.aborted){depart(session,result.me.visit,ticket);return false;}
+      const run=visiting={session,ticket,seq:0,readyAt:0,losses:0,paused:false};
       display.active(true);
       ingest(run,result,"join",null,sentAt);
       schedule(run,200);
@@ -1405,7 +1413,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     }
   }
   function ready(run,stamp){
-    return healthOf(run.me)!==0&&!run.paused&&stamp>=run.readyAt&&!run.queued&&!run.attack&&!run.claiming&&
+    return (!run.ticket||run.duelPhase==="fight")&&healthOf(run.me)!==0&&!run.paused&&stamp>=run.readyAt&&!run.queued&&!run.attack&&!run.claiming&&
       run.gulpAge>=SWALLOW_TIME&&(!run.change||run.change.swapped);
   }
   function bite(){
@@ -1417,12 +1425,14 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     const pose=readPose(),target=selectTarget(pose,true);
     if(!target?.inReach){
       ui.actionFeedback("Подплыви ближе к добыче",720);
+      if(run.ticket){run.duelBiteAt=stamp;run.readyAt=stamp+310;return true;}
       if(run.me.species===PIRANHA){run.snapAt=stamp;run.readyAt=stamp+500;return true;}
       return;
     }
     if(target.npc&&!assisted(target))target.startle=.32;
-    if(run.me.species===EEL||!onStrikeStep){
-      run.readyAt=stamp+(run.me.species===EEL?2800:580);
+    if(run.ticket||run.me.species===EEL||!onStrikeStep){
+      if(run.ticket)run.duelBiteAt=stamp;
+      run.readyAt=stamp+(run.ticket?650:run.me.species===EEL?2800:580);
       run.queued={id:target.id,time:stamp,peer:!target.npc,strikeAt:contactTime(target,stamp)};
       schedule(run,0);
       if(run.me.species===EEL)return target.actor.root.position.clone();
@@ -1477,7 +1487,7 @@ export function makeEvolution({T,scene,camera,renderer,species,makeFish,makeScho
     visiting=null;
     npcImpacts.length=0;npcHitSeen.clear();
     clearTimeout(run.timer);run.inFlight?.abort();run.moderating?.abort();cancelWarm(run);
-    depart(run.session,run.visit);
+    depart(run.session,run.visit,run.ticket);
     nightPacks.setSchools([]);
     nightPacks.update(.2,0);nightPacks.update(.2,0);
     removeAll();poseClock.reset();display.active(false);
